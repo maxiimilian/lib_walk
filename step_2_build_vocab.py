@@ -1,0 +1,297 @@
+"""Step 2 (1000+ papers): Extract terms, pre-cluster per facet, and build vocabulary.json."""
+
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from difflib import SequenceMatcher
+import hashlib
+import json
+from pathlib import Path
+
+from docling_core.types.doc import DoclingDocument
+from openai import OpenAI
+from pydantic import BaseModel, Field
+from sentence_transformers import SentenceTransformer
+from sklearn.cluster import AgglomerativeClustering
+from tqdm import tqdm
+
+INPUT_DIR = Path("data/2_lib_json")
+OUTPUT_DIR = Path("data/3_vocab")
+CACHE_PATH = OUTPUT_DIR / "raw_terms_cache.json"
+CANON_CACHE_PATH = OUTPUT_DIR / "canonical_cache.json"
+VOCAB_PATH = OUTPUT_DIR / "vocabulary.json"
+
+LLM_URL = "http://localhost:8001/v1"  # start_vllm_qwen.sh
+MODEL = "qwen3.8-27b"
+EMBED_MODEL = "BAAI/bge-m3"
+
+MAX_CHARS = 12_000
+MAX_TERMS_PER_FACET = 15  # Caps each list so constrained decoding cannot run on forever
+MAX_TOKENS = 4096         # Per extraction call
+MAX_CANON_TOKENS = 8192   # Per canonicalization call; split groups make long answers
+LLM_CONCURRENCY = 48      # Requests in flight; vLLM batches them on the GPUs
+MIN_FREQ = 2              # Min. number of papers per synonym cluster; set to 1 to keep everything
+DIST_THRESHOLD = 0.25     # Cosine distance (1 - sim) for pre-clustering synonyms
+CLUSTER_BATCH_SIZE = 25   # Candidate clusters per LLM call
+MIN_SPELLING_SIMILARITY = 0.8  # For reattaching terms the LLM reworded (difflib ratio)
+
+FACETS = ("goals", "methods", "data_regimes")
+client = OpenAI(base_url=LLM_URL, api_key="not-needed", max_retries=3, timeout=600)
+
+
+class PaperTerms(BaseModel):
+    goals: list[str] = Field(
+        max_length=MAX_TERMS_PER_FACET,
+        description="Target quantities, research problems, or physical phenomena.",
+    )
+    methods: list[str] = Field(
+        max_length=MAX_TERMS_PER_FACET,
+        description="Algorithms, model architectures, solvers, or mathematical frameworks.",
+    )
+    data_regimes: list[str] = Field(
+        max_length=MAX_TERMS_PER_FACET,
+        description="Datasets, benchmarks, simulation types, or physical regimes.",
+    )
+
+
+class VocabEntry(BaseModel):
+    canonical: str = Field(description="Preferred standard term.")
+    aliases: list[str] = Field(description="Synonyms, abbreviations, or variant spellings.")
+    definition: str = Field(description="One-line domain definition.")
+
+
+class FacetBatch(BaseModel):
+    entries: list[VocabEntry]
+    dropped: list[str] = Field(description="Input terms deliberately dropped as overly generic.")
+
+
+def norm(term: str) -> str:
+    """Key for counting and matching terms: case and whitespace insensitive."""
+    return " ".join(term.split()).casefold()
+
+
+def parse(messages: list[dict], response_format: type[BaseModel], max_tokens: int = MAX_TOKENS) -> BaseModel:
+    resp = client.chat.completions.parse(
+        model=MODEL,
+        temperature=0.0,
+        max_tokens=max_tokens,
+        messages=messages,
+        response_format=response_format,
+        # Qwen3 thinks by default; with thinking on, the answer comes back empty.
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+    )
+    parsed = resp.choices[0].message.parsed
+    if parsed is None:
+        raise ValueError(f"no parsable response (refusal: {resp.choices[0].message.refusal})")
+    return parsed
+
+
+def extract_terms(doc_path: Path) -> dict[str, list[str]]:
+    doc = DoclingDocument.load_from_json(doc_path)
+    text = doc.export_to_markdown()[:MAX_CHARS]
+    parsed = parse(
+        [
+            {
+                "role": "system",
+                "content": (
+                    "Extract the key technical concepts of this scientific paper for a controlled vocabulary "
+                    "shared across many papers.\n"
+                    "- goals: research problems, target quantities, or phenomena the paper studies.\n"
+                    "- methods: named algorithms, models, numerical schemes, parameterizations, instruments, "
+                    "or mathematical frameworks it uses or develops.\n"
+                    "- data_regimes: datasets, field campaigns, benchmark or simulation cases, and "
+                    "physical or flow regimes it works with.\n"
+                    "Rules:\n"
+                    "- Use short, reusable noun phrases (1-5 words) that other papers on the topic would also "
+                    "use, not sentences or paper-specific descriptions.\n"
+                    "- Skip generic terms (e.g. 'mathematical model', 'numerical method', 'computer program'), "
+                    "individual variables, physical constants, and coordinates.\n"
+                    "- Write lowercase except acronyms and proper names. If the paper uses an acronym, give the "
+                    "expanded form with the acronym in parentheses, e.g. 'large-eddy simulation (LES)'.\n"
+                    f"- List at most {MAX_TERMS_PER_FACET} terms per category, most important first; "
+                    "fewer is fine."
+                ),
+            },
+            {"role": "user", "content": text},
+        ],
+        PaperTerms,
+    )
+    return parsed.model_dump()
+
+
+def cluster_terms(terms: list[str], encoder: SentenceTransformer) -> list[list[str]]:
+    if len(terms) <= 1:
+        return [terms] if terms else []
+
+    embs = encoder.encode(terms, normalize_embeddings=True, show_progress_bar=False)
+    clustering = AgglomerativeClustering(
+        n_clusters=None,
+        metric="cosine",
+        linkage="average",
+        distance_threshold=DIST_THRESHOLD,
+    )
+    labels = clustering.fit_predict(embs)
+
+    groups: dict[int, list[str]] = defaultdict(list)
+    for term, label in zip(terms, labels):
+        groups[int(label)].append(term)
+    return list(groups.values())
+
+
+def canonicalize_batch(facet: str, batch: list[list[str]]) -> FacetBatch:
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                f"You are building a controlled vocabulary for the '{facet}' facet of a scientific corpus. "
+                "Each input item is a candidate synonym group. For each group, pick the clearest standard "
+                "name as `canonical`, list variants in `aliases`, and write a one-sentence definition of at most 20 words. "
+                "Split a group if it accidentally mixes distinct concepts. List overly generic input "
+                "terms in `dropped` instead. Every input term must appear exactly once, either as a "
+                "canonical, an alias, or in `dropped`."
+            ),
+        },
+        {"role": "user", "content": json.dumps(batch)},
+    ]
+    for _ in range(2):  # One retry if the model loses terms
+        result = parse(messages, FacetBatch, max_tokens=MAX_CANON_TOKENS)
+        _, missing = recover_lost_terms(batch, result)
+        if not missing:
+            break
+    if missing:
+        tqdm.write(f"WARNING {facet}: {len(missing)} terms lost in canonicalization: {sorted(missing)[:10]}")
+    return result
+
+
+def recover_lost_terms(batch: list[list[str]], result: FacetBatch) -> tuple[list[VocabEntry], set[str]]:
+    """Attach input terms the model left out (often by rewording them) back onto an entry.
+
+    A lost term goes to the entry holding the rest of its synonym group, else to the
+    entry with the most similar spelling. Returns the entries and the terms still lost.
+    """
+    entries = [e.model_copy(deep=True) for e in result.entries]
+    entry_of = {norm(t): e for e in entries for t in (e.canonical, *e.aliases)}
+    dropped = {norm(t) for t in result.dropped}
+    lost = set()
+    for group in batch:
+        for term in group:
+            key = norm(term)
+            if key in entry_of or key in dropped:
+                continue
+            target = next((entry_of[norm(t)] for t in group if norm(t) in entry_of), None)
+            if target is None:
+                score, closest = max(
+                    ((SequenceMatcher(None, key, k).ratio(), k) for k in entry_of), default=(0.0, "")
+                )
+                target = entry_of[closest] if score >= MIN_SPELLING_SIMILARITY else None
+            if target is None:
+                lost.add(key)
+                continue
+            target.aliases.append(term)
+            entry_of[key] = target
+    return entries, lost
+
+
+def merge_entries(entries: list[VocabEntry]) -> list[VocabEntry]:
+    """Merge entries from different batches that ended up with the same canonical name."""
+    merged: dict[str, VocabEntry] = {}
+    for e in entries:
+        key = norm(e.canonical)
+        if key not in merged:
+            merged[key] = e.model_copy(update={"aliases": []})
+        target = merged[key]
+        for alias in (e.canonical, *e.aliases):
+            if norm(alias) != key and norm(alias) not in {norm(a) for a in target.aliases}:
+                target.aliases.append(alias)
+    return list(merged.values())
+
+
+def canonicalize_facet(
+    facet: str,
+    cache: dict[str, dict[str, list[str]]],
+    canon_cache: dict[str, dict],
+    encoder: SentenceTransformer,
+) -> list[dict]:
+    # Count papers per normalized term and keep the most common spelling for display.
+    papers_per_term: dict[str, set[str]] = defaultdict(set)
+    spellings: dict[str, Counter] = defaultdict(Counter)
+    for paper_id, paper in cache.items():
+        for t in paper[facet]:
+            if key := norm(t):
+                papers_per_term[key].add(paper_id)
+                spellings[key][" ".join(t.split())] += 1
+    if not papers_per_term:
+        return []
+
+    # Filter on cluster frequency, not term frequency, so rare spellings of a common concept survive.
+    keys = sorted(papers_per_term)
+    clusters = []
+    for group in cluster_terms(keys, encoder):
+        if len(set().union(*(papers_per_term[k] for k in group))) >= MIN_FREQ:
+            group.sort(key=lambda k: -len(papers_per_term[k]))
+            clusters.append([spellings[k].most_common(1)[0][0] for k in group])
+
+    batches = [clusters[i : i + CLUSTER_BATCH_SIZE] for i in range(0, len(clusters), CLUSTER_BATCH_SIZE)]
+    batch_keys = [hashlib.sha256(json.dumps([facet, b]).encode()).hexdigest() for b in batches]
+    todo = [(k, b) for k, b in zip(batch_keys, batches) if k not in canon_cache]
+
+    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+        futures = {pool.submit(canonicalize_batch, facet, b): k for k, b in todo}
+        for fut in tqdm(as_completed(futures), total=len(futures), desc=f"Canonicalizing {facet}", unit="batch"):
+            try:
+                canon_cache[futures[fut]] = fut.result().model_dump()
+            except Exception as exc:
+                tqdm.write(f"FAILED {facet} batch: {exc}")
+                continue
+            CANON_CACHE_PATH.write_text(json.dumps(canon_cache, indent=2), encoding="utf-8")
+
+    entries = []
+    lost: set[str] = set()
+    for k, b in zip(batch_keys, batches):
+        if k in canon_cache:
+            batch_entries, batch_lost = recover_lost_terms(b, FacetBatch.model_validate(canon_cache[k]))
+            entries.extend(batch_entries)
+            lost |= batch_lost
+    if lost:
+        tqdm.write(f"WARNING {facet}: {len(lost)} terms not in the vocabulary: {sorted(lost)[:20]}")
+    out = []
+    for e in merge_entries(entries):
+        papers = set().union(*(papers_per_term.get(norm(t), set()) for t in (e.canonical, *e.aliases)))
+        # Splitting a mixed cluster can leave fragments that fall below MIN_FREQ again.
+        if len(papers) >= MIN_FREQ:
+            out.append({"facet": facet, **e.model_dump(), "n_papers": len(papers)})
+    return sorted(out, key=lambda e: -e["n_papers"])
+
+
+def main() -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    cache: dict[str, dict[str, list[str]]] = (
+        json.loads(CACHE_PATH.read_text(encoding="utf-8")) if CACHE_PATH.exists() else {}
+    )
+    canon_cache: dict[str, dict] = (
+        json.loads(CANON_CACHE_PATH.read_text(encoding="utf-8")) if CANON_CACHE_PATH.exists() else {}
+    )
+
+    pending = [p for p in sorted(INPUT_DIR.glob("*.json")) if p.stem not in cache]
+    if pending:
+        with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+            futures = {pool.submit(extract_terms, p): p for p in pending}
+            for fut in tqdm(as_completed(futures), total=len(futures), desc="Extracting terms", unit="paper"):
+                doc_path = futures[fut]
+                try:
+                    cache[doc_path.stem] = fut.result()
+                except Exception as exc:
+                    tqdm.write(f"FAILED {doc_path.name}: {exc}")
+                    continue
+                CACHE_PATH.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+
+    encoder = SentenceTransformer(EMBED_MODEL)
+    all_entries: list[dict] = []
+    for facet in FACETS:
+        all_entries.extend(canonicalize_facet(facet, cache, canon_cache, encoder))
+
+    VOCAB_PATH.write_text(json.dumps({"entries": all_entries}, indent=2), encoding="utf-8")
+    print(f"Saved {len(all_entries)} canonical entries to {VOCAB_PATH}")
+
+
+if __name__ == "__main__":
+    main()

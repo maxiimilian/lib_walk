@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Pipeline inputs and outputs (PDF library, converted documents, vocabulary)
+data/
