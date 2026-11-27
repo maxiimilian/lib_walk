@@ -1,5 +1,6 @@
 #!/bin/bash
-# Serves Qwen3.8-27B for step 2 (term extraction and vocabulary canonicalization).
+# Serves Qwen3.8-27B for step 2 (term extraction and vocabulary canonicalization)
+# and step 3 (summaries; the context length fits its MAX_PAPER_TOKENS).
 # Runs in the same environment as start_vllm.sh, but not at the same time: both
 # reserve most of every GPU's memory. Stop the docling vLLM server once step 1 is done.
 #
@@ -16,7 +17,7 @@ VLLM_USE_FLASHINFER_SAMPLER=0 \
         --host 127.0.0.1 --port 8001 \
         --data-parallel-size 3 \
         --language-model-only \
-        --max-model-len 16384 \
+        --max-model-len 32768 \
         --max-num-seqs 128 \
         --default-chat-template-kwargs '{"enable_thinking": false}' \
         --gpu-memory-utilization 0.85
