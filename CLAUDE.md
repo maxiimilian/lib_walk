@@ -43,7 +43,9 @@ output already exists, so they can be stopped and rerun.
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
   Qwen splits each group into vocabulary entries (canonical, aliases, definition), merging only
-  spelling variants, abbreviations and true synonyms. Entries need at least 2 papers.
+  spelling variants, abbreviations and true synonyms. A second pass checks every alias against its
+  canonical term and drops anything narrower, broader or merely related (about 75% of aliases;
+  "when in doubt, reject"). Entries need at least 2 papers. Unmapped terms keep the paper's wording.
 - Step 3: each prompt carries only the vocabulary entries for that paper's own step 2 terms. The
   full vocabulary is ~160k tokens. Papers are cut to 24k tokens, keeping the start and the end.
 - Step 5: a Flask server computes the hierarchical cluster trees (15-D UMAP space, four
@@ -105,5 +107,7 @@ each GPU's memory, so they cannot run at the same time.
 
 - 11 PDFs fail inside docling's VLM pipeline every time; retry them with `--pipeline standard`.
 - Step 2 only reads the first 12k characters of each paper.
+- Step 2 is not incremental: new papers change the term clusters and thus most canonicalization
+  batches, so adding papers recomputes most of the vocabulary (~1.5 h on one GPU).
 - UMAP layouts and cluster numbers change on every rerun of step 4, so saved clusters are not
   stable as the library grows.
