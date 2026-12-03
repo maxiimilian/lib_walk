@@ -1,26 +1,35 @@
 """Step 5: Interactive clustering UI. Pick a facet, tune the distance threshold live, and save the clusters.
 
 Papers are clustered hierarchically in step 4's 15-D UMAP space and drawn on its 2-D UMAP.
-Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>).
+Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
+or set CLUSTER_UI_HOST to the Tailscale address).
 """
 
+import base64
 from collections import Counter
 from functools import lru_cache
+import io
 import json
 import math
+import os
 from pathlib import Path
 import textwrap
 
 from dash import Dash, Input, Output, Patch, State, ctx, dash_table, dcc, html
 import numpy as np
+from PIL import Image
 import plotly.express as px
+from plotly.colors import hex_to_rgb
 import plotly.graph_objects as go
 from scipy.cluster.hierarchy import fcluster, linkage
+from scipy.ndimage import gaussian_filter
 
 from step_4_embed import FACETS as ALL_FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
 
 OUTPUT_DIR = Path("data/6_clusters")
-HOST, PORT = "127.0.0.1", 8050
+# e.g. CLUSTER_UI_HOST=$(tailscale ip -4) to reach the UI over Tailscale
+HOST = os.environ.get("CLUSTER_UI_HOST", "127.0.0.1")
+PORT = int(os.environ.get("CLUSTER_UI_PORT", "8050"))
 
 FACET_NAMES = {
     "goal": "Goal", "method": "Method", "datasets": "Datasets", "data_and_regime": "Data & regime",
@@ -40,6 +49,11 @@ DEFAULT_MIN_SIZE = 5   # Clusters with fewer papers are drawn grey as unclustere
 TOP_TERMS = 6
 NOISE_COLOR = "#c8c8c8"
 PALETTE = px.colors.qualitative.Dark24 + px.colors.qualitative.Light24
+# Cluster shading behind the points: smoothed point density per cluster on a grid.
+SHADE_GRID = 300      # Pixels per side
+SHADE_SIGMA = 0.015   # Smoothing radius as a fraction of the plot width
+SHADE_LEVEL = 0.25    # Shade where density exceeds this fraction of a lone point's peak
+SHADE_ALPHA = 0.3
 
 papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
 # Step 4 skips facets that too few papers have.
@@ -119,12 +133,53 @@ def label_trace(facet: str, labels: np.ndarray) -> go.Scatter:
     )
 
 
+@lru_cache
+def plot_extent(facet: str) -> tuple[float, float, float, float]:
+    """Bounds of the 2-D layout with a margin, so the shading around edge points is not cut off."""
+    xy = DATA[facet]["plot_space"]
+    lo, hi = xy.min(axis=0), xy.max(axis=0)
+    pad = 0.05 * (hi - lo)
+    return lo[0] - pad[0], hi[0] + pad[0], lo[1] - pad[1], hi[1] + pad[1]
+
+
+def shading_image(facet: str, labels: np.ndarray) -> list[dict]:
+    """Translucent region per cluster, as a layout image behind the points.
+
+    Each grid cell takes the color of the cluster with the highest smoothed point density there,
+    so neighboring clusters split the space between them instead of overlapping.
+    """
+    ks = sorted(set(labels.tolist()) - {-1})
+    if not ks:
+        return []
+    xy = DATA[facet]["plot_space"]
+    x0, x1, y0, y1 = plot_extent(facet)
+    sigma = SHADE_SIGMA * SHADE_GRID
+    density = np.empty((len(ks), SHADE_GRID, SHADE_GRID), dtype=np.float32)
+    for j, k in enumerate(ks):
+        pts = xy[labels == k]
+        counts, _, _ = np.histogram2d(pts[:, 1], pts[:, 0], bins=SHADE_GRID, range=[[y0, y1], [x0, x1]])
+        density[j] = gaussian_filter(counts, sigma)
+    # A lone point smoothed with a normalized Gaussian peaks at 1 / (2 pi sigma^2).
+    shaded = density.max(axis=0) > SHADE_LEVEL / (2 * np.pi * sigma**2)
+    rgb = np.array([hex_to_rgb(PALETTE[k % len(PALETTE)]) for k in ks], dtype=np.uint8)
+    rgba = np.zeros((SHADE_GRID, SHADE_GRID, 4), dtype=np.uint8)
+    rgba[..., :3] = rgb[density.argmax(axis=0)]
+    rgba[..., 3] = shaded * round(255 * SHADE_ALPHA)
+    png = io.BytesIO()
+    Image.fromarray(np.flipud(rgba)).save(png, format="PNG")  # image rows run top to bottom
+    return [{
+        "source": "data:image/png;base64," + base64.b64encode(png.getvalue()).decode(),
+        "xref": "x", "yref": "y", "x": x0, "y": y1, "sizex": x1 - x0, "sizey": y1 - y0,
+        "xanchor": "left", "yanchor": "top", "sizing": "stretch", "layer": "below",
+    }]
+
+
 def scatter_figure(facet: str, labels: np.ndarray) -> go.Figure:
     xy = DATA[facet]["plot_space"]
     fig = go.Figure([
         go.Scattergl(
             x=xy[:, 0], y=xy[:, 1], mode="markers",
-            marker={"color": colors(labels), "size": 7, "line": {"width": 0}},
+            marker={"color": colors(labels), "size": 7, "line": {"width": 0.6, "color": "white"}},
             customdata=DATA[facet]["ids"], hovertext=hover_text(facet), hoverinfo="text",
         ),
         label_trace(facet, labels),
@@ -132,7 +187,7 @@ def scatter_figure(facet: str, labels: np.ndarray) -> go.Figure:
     fig.update_layout(
         margin={"l": 0, "r": 0, "t": 0, "b": 0}, showlegend=False, plot_bgcolor="white",
         xaxis={"visible": False}, yaxis={"visible": False, "scaleanchor": "x"},
-        hoverlabel={"align": "left"}, uirevision=facet,
+        hoverlabel={"align": "left"}, uirevision=facet, images=shading_image(facet, labels),
     )
     return fig
 
@@ -274,6 +329,7 @@ def update_view(facet, method, log_threshold, min_size, drawn_facet):
         scatter = Patch()
         scatter["data"][0]["marker"]["color"] = colors(labels)
         scatter["data"][1] = label_trace(facet, labels).to_plotly_json()
+        scatter["layout"]["images"] = shading_image(facet, labels)
     else:
         scatter = scatter_figure(facet, labels)
 
