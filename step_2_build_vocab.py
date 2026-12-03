@@ -32,6 +32,7 @@ LLM_CONCURRENCY = 48      # Requests in flight; vLLM batches them on the GPUs
 MIN_FREQ = 2              # Min. number of papers per synonym cluster; set to 1 to keep everything
 DIST_THRESHOLD = 0.25     # Cosine distance (1 - sim) for pre-clustering synonyms
 CLUSTER_BATCH_SIZE = 25   # Candidate clusters per LLM call
+CHECK_BATCH_SIZE = 20     # Vocabulary entries per alias check call
 
 FACETS = ("goals", "methods", "data_regimes")
 client = OpenAI(base_url=LLM_URL, api_key="not-needed", max_retries=3, timeout=600)
@@ -61,6 +62,10 @@ class VocabEntry(BaseModel):
 class FacetBatch(BaseModel):
     entries: list[VocabEntry]
     dropped: list[str] = Field(description="Input terms deliberately dropped as overly generic.")
+
+
+class AliasCheck(BaseModel):
+    rejected: list[str] = Field(description="Aliases that do not name exactly the same concept as their canonical term.")
 
 
 def norm(term: str) -> str:
@@ -163,6 +168,72 @@ write a one-sentence definition of at most 20 words. List overly generic input t
 'analysis', 'data', 'numerical model') in `dropped`. Every input term must appear exactly once, \
 either as a canonical, an alias, or in `dropped`.\
 """
+
+
+# Judging whole synonym groups at once, the model still lets narrower or related terms through.
+# A second pass that looks at one canonical-alias pair at a time catches most of them.
+CHECK_PROMPT = """\
+You are checking a controlled vocabulary for the '{facet}' facet of a scientific corpus. Each entry \
+has a canonical term and aliases that will be replaced by the canonical term in paper summaries.
+
+Check every alias against its own canonical term. An alias is valid ONLY if it names exactly the \
+same concept: a spelling, hyphenation, capitalization, or singular/plural variant, an abbreviation \
+or its expansion, or an established synonym.
+
+Reject an alias if it is:
+- narrower: it adds a qualifier such as a region, regime strength, setting, or application \
+(very stable boundary layer / stable boundary layer; Arctic sea ice / sea ice; forecast uncertainty / \
+uncertainty quantification)
+- broader, a sibling, or an opposite (Kolmogorov-von Karman spectrum / Kolmogorov spectrum; \
+gust-front winds / wind gusts)
+- a different version, dataset, or product (ERA-15 / ERA5 reanalysis)
+- merely related (cross-entropy coding / cross-entropy optimization)
+
+List the rejected aliases exactly as written, and nothing else. When in doubt, reject.\
+"""
+
+
+def check_aliases(facet: str, batch: list[VocabEntry]) -> AliasCheck:
+    messages = [
+        {"role": "system", "content": CHECK_PROMPT.format(facet=facet)},
+        {"role": "user", "content": json.dumps([{"canonical": e.canonical, "aliases": e.aliases} for e in batch])},
+    ]
+    return parse(messages, AliasCheck)
+
+
+def remove_rejected_aliases(facet: str, entries: list[VocabEntry], canon_cache: dict[str, dict]) -> list[VocabEntry]:
+    """Second pass over the merged entries: drop aliases that are not the same concept.
+
+    Dropped aliases leave the vocabulary, so papers using them keep their own wording.
+    """
+    with_aliases = [e for e in entries if e.aliases]
+    batches = [with_aliases[i : i + CHECK_BATCH_SIZE] for i in range(0, len(with_aliases), CHECK_BATCH_SIZE)]
+    batch_keys = [
+        hashlib.sha256(json.dumps([facet, [[e.canonical, e.aliases] for e in b], CHECK_PROMPT]).encode()).hexdigest()
+        for b in batches
+    ]
+    todo = [(k, b) for k, b in zip(batch_keys, batches) if k not in canon_cache]
+    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+        futures = {pool.submit(check_aliases, facet, b): k for k, b in todo}
+        for fut in tqdm(as_completed(futures), total=len(futures), desc=f"Checking {facet} aliases", unit="batch"):
+            try:
+                canon_cache[futures[fut]] = fut.result().model_dump()
+            except Exception as exc:
+                tqdm.write(f"FAILED {facet} alias check: {exc}")
+                continue
+            CANON_CACHE_PATH.write_text(json.dumps(canon_cache, indent=2), encoding="utf-8")
+
+    removed = []
+    for k, b in zip(batch_keys, batches):
+        if k not in canon_cache:
+            continue
+        rejected = {norm(t) for t in canon_cache[k]["rejected"]}
+        for e in b:
+            removed += [(a, e.canonical) for a in e.aliases if norm(a) in rejected]
+            e.aliases = [a for a in e.aliases if norm(a) not in rejected]
+    n_aliases = sum(len(e.aliases) for e in entries) + len(removed)
+    tqdm.write(f"{facet}: alias check removed {len(removed)} of {n_aliases} aliases, e.g. {removed[:8]}")
+    return entries
 
 
 def canonicalize_batch(facet: str, batch: list[list[str]]) -> FacetBatch:
@@ -276,7 +347,7 @@ def canonicalize_facet(
     if lost:
         tqdm.write(f"WARNING {facet}: {len(lost)} terms not in the vocabulary: {sorted(lost)[:20]}")
     out = []
-    for e in merge_entries(entries):
+    for e in remove_rejected_aliases(facet, merge_entries(entries), canon_cache):
         papers = set().union(*(papers_per_term.get(norm(t), set()) for t in (e.canonical, *e.aliases)))
         # Splitting a mixed cluster can leave fragments that fall below MIN_FREQ again.
         if len(papers) >= MIN_FREQ:
