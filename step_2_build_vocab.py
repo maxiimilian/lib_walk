@@ -2,10 +2,10 @@
 
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from difflib import SequenceMatcher
 import hashlib
 import json
 from pathlib import Path
+import re
 
 from docling_core.types.doc import DoclingDocument
 from openai import OpenAI
@@ -32,7 +32,6 @@ LLM_CONCURRENCY = 48      # Requests in flight; vLLM batches them on the GPUs
 MIN_FREQ = 2              # Min. number of papers per synonym cluster; set to 1 to keep everything
 DIST_THRESHOLD = 0.25     # Cosine distance (1 - sim) for pre-clustering synonyms
 CLUSTER_BATCH_SIZE = 25   # Candidate clusters per LLM call
-MIN_SPELLING_SIMILARITY = 0.8  # For reattaching terms the LLM reworded (difflib ratio)
 
 FACETS = ("goals", "methods", "data_regimes")
 client = OpenAI(base_url=LLM_URL, api_key="not-needed", max_retries=3, timeout=600)
@@ -137,19 +136,38 @@ def cluster_terms(terms: list[str], encoder: SentenceTransformer) -> list[list[s
     return list(groups.values())
 
 
+# The vocabulary only unifies names of the same concept. Merging related concepts would erase the
+# distinctions the clustering should find, so the prompt forbids it explicitly.
+CANON_PROMPT = """\
+You are building a controlled vocabulary for the '{facet}' facet of a scientific corpus. Its only \
+purpose is to give each concept one name, so that papers using different wording for the SAME \
+concept can be matched.
+
+Each input item is a group of terms that an embedding model found similar. Many groups mix identical \
+concepts with related but distinct ones; split those into separate entries.
+
+Merge terms into one entry ONLY if they name exactly the same concept:
+- spelling, hyphenation, capitalization, or singular/plural variants (large eddy simulations / large-eddy simulation)
+- an abbreviation and its expansion (LES / large-eddy simulation)
+- established synonyms (refractive index structure constant / refractive index structure parameter)
+
+NEVER merge:
+- broader and narrower terms (machine learning / deep learning; boundary layer / marine boundary layer)
+- siblings or opposites (stable / unstable stratification; sea ice thickness / sea ice concentration; ERA5 / ERA-Interim)
+- a concept and an aspect, task, or property of it (optical turbulence / optical turbulence forecasting)
+When in doubt, keep terms as separate entries. Entries without aliases are fine.
+
+For each entry, pick the clearest standard name as `canonical`, adding the acronym in parentheses \
+if one is common (e.g. 'large-eddy simulation (LES)'). List the exact variants in `aliases` and \
+write a one-sentence definition of at most 20 words. List overly generic input terms (e.g. \
+'analysis', 'data', 'numerical model') in `dropped`. Every input term must appear exactly once, \
+either as a canonical, an alias, or in `dropped`.\
+"""
+
+
 def canonicalize_batch(facet: str, batch: list[list[str]]) -> FacetBatch:
     messages = [
-        {
-            "role": "system",
-            "content": (
-                f"You are building a controlled vocabulary for the '{facet}' facet of a scientific corpus. "
-                "Each input item is a candidate synonym group. For each group, pick the clearest standard "
-                "name as `canonical`, list variants in `aliases`, and write a one-sentence definition of at most 20 words. "
-                "Split a group if it accidentally mixes distinct concepts. List overly generic input "
-                "terms in `dropped` instead. Every input term must appear exactly once, either as a "
-                "canonical, an alias, or in `dropped`."
-            ),
-        },
+        {"role": "system", "content": CANON_PROMPT.format(facet=facet)},
         {"role": "user", "content": json.dumps(batch)},
     ]
     for _ in range(2):  # One retry if the model loses terms
@@ -162,14 +180,22 @@ def canonicalize_batch(facet: str, batch: list[list[str]]) -> FacetBatch:
     return result
 
 
+def spelling_key(term: str) -> str:
+    """Key under which spelling variants coincide: no acronym in parentheses, hyphens, or plural s."""
+    words = re.sub(r"\s*\([^)]*\)", "", term).replace("-", " ").casefold().split()
+    return " ".join(w.removesuffix("s") for w in words)
+
+
 def recover_lost_terms(batch: list[list[str]], result: FacetBatch) -> tuple[list[VocabEntry], set[str]]:
     """Attach input terms the model left out (often by rewording them) back onto an entry.
 
-    A lost term goes to the entry holding the rest of its synonym group, else to the
-    entry with the most similar spelling. Returns the entries and the terms still lost.
+    Only spelling variants of an entry's terms are attached. Anything else stays out of the
+    vocabulary, where papers simply keep their own wording. Returns the entries and the terms
+    still lost.
     """
     entries = [e.model_copy(deep=True) for e in result.entries]
     entry_of = {norm(t): e for e in entries for t in (e.canonical, *e.aliases)}
+    entry_of_spelling = {spelling_key(t): e for e in entries for t in (e.canonical, *e.aliases)}
     dropped = {norm(t) for t in result.dropped}
     lost = set()
     for group in batch:
@@ -177,12 +203,7 @@ def recover_lost_terms(batch: list[list[str]], result: FacetBatch) -> tuple[list
             key = norm(term)
             if key in entry_of or key in dropped:
                 continue
-            target = next((entry_of[norm(t)] for t in group if norm(t) in entry_of), None)
-            if target is None:
-                score, closest = max(
-                    ((SequenceMatcher(None, key, k).ratio(), k) for k in entry_of), default=(0.0, "")
-                )
-                target = entry_of[closest] if score >= MIN_SPELLING_SIMILARITY else None
+            target = entry_of_spelling.get(spelling_key(term))
             if target is None:
                 lost.add(key)
                 continue
@@ -231,7 +252,8 @@ def canonicalize_facet(
             clusters.append([spellings[k].most_common(1)[0][0] for k in group])
 
     batches = [clusters[i : i + CLUSTER_BATCH_SIZE] for i in range(0, len(clusters), CLUSTER_BATCH_SIZE)]
-    batch_keys = [hashlib.sha256(json.dumps([facet, b]).encode()).hexdigest() for b in batches]
+    # The prompt is part of the key, so editing it invalidates the cached answers.
+    batch_keys = [hashlib.sha256(json.dumps([facet, b, CANON_PROMPT]).encode()).hexdigest() for b in batches]
     todo = [(k, b) for k, b in zip(batch_keys, batches) if k not in canon_cache]
 
     with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:

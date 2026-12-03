@@ -5,10 +5,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
 import re
+from typing import Annotated
 
 from docling_core.types.doc import DoclingDocument
 from openai import OpenAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 from transformers import AutoTokenizer
 
@@ -26,6 +27,8 @@ SAVE_REASONING = False  # Set True if you want to inspect the scratchpad later
 MAX_PAPER_TOKENS = 24_000
 HEAD_FRACTION = 0.75  # Of a truncated paper, keep this share from the start and the rest from the end
 MAX_TOKENS = 3072     # Per summary
+MAX_DATASETS = 8      # Caps the list so constrained decoding cannot run on forever
+MAX_DATASET_CHARS = 80  # Per dataset name; keeps the model from writing its deliberation into the list
 LLM_CONCURRENCY = 32  # Requests in flight; vLLM batches them on the GPUs
 
 client = OpenAI(base_url=LLM_URL, api_key="not-needed", max_retries=3, timeout=1200)
@@ -42,7 +45,7 @@ class PaperSummary(BaseModel):
     reasoning: str = Field(
         description=(
             "Brief scratchpad before writing summaries:\n"
-            "1. Vocab mapping: paper terms -> canonical terms.\n"
+            "1. Vocab mapping: paper terms that are listed aliases -> their canonical terms.\n"
             "2. Core problem/target (no method).\n"
             "3. Core technical mechanism (no domain/dataset names).\n"
             "4. Data sources, scales, and test regimes.\n"
@@ -67,13 +70,26 @@ class PaperSummary(BaseModel):
             "performance metrics."
         )
     )
+    datasets: list[Annotated[str, StringConstraints(max_length=MAX_DATASET_CHARS)]] = Field(
+        max_length=MAX_DATASETS,
+        description=(
+            "Datasets, field campaigns, benchmarks, reanalyses, observation networks, or reference "
+            "simulation cases that the text names explicitly and uses, a few words each, e.g. "
+            "'ERA5 reanalysis', 'CASES-99 field campaign', 'GABLS1 intercomparison case', "
+            "'WeatherBench 2'. Most important first; use an empty list if none is named. Do NOT list "
+            "generic descriptions ('sonic anemometer measurements', 'LES output'), earlier studies "
+            "cited by author ('Smith et al. (1970) data'), instruments, computers, software, "
+            "standards, or funding programmes."
+        ),
+    )
     data_and_regime: str = Field(
         description=(
-            "2-3 sentences specifying datasets, experimental/simulation setup, spatial/temporal "
-            "scales, and physical or operational regimes evaluated. Lead with the data or setup, e.g. "
-            "'Scintillometer measurements over 635 m transects above irrigated cropland, in unstable "
-            "daytime conditions.' "
-            "Do NOT describe the model architecture or accuracy results."
+            "2-3 sentences characterizing the kind of data, the experimental/simulation setup, "
+            "spatial/temporal scales, and physical or operational regimes evaluated. Lead with the data "
+            "or setup, e.g. 'Scintillometer measurements over 635 m transects above irrigated cropland, "
+            "in unstable daytime conditions.' "
+            "Do NOT name specific datasets or campaigns (they go in `datasets`), and do NOT describe "
+            "the model architecture or accuracy results."
         )
     )
     findings: str = Field(
@@ -96,10 +112,11 @@ You are a scientific information extractor producing facet-separated summaries f
 
 Rules:
 1. Ground every statement strictly in the provided text.
-2. Always replace aliases with their canonical terms from the Controlled Vocabulary below.
-3. Write in direct, declarative prose about the subject matter. Never refer to the paper, its authors, or the work itself: no openers such as "The research", "The study", "The paper", "This work", "The authors", "The objective", "The approach", or "The method", and no "In this study". Every field must open with a content word.
-4. Enforce strict facet separation: do not leak information across fields. Follow each field's exclusion rules strictly.
-5. Complete `reasoning` first, then write the summary fields.
+2. Where the text uses a term listed as an alias in the Controlled Vocabulary below, write its canonical term instead. Never replace a term with a broader, narrower, or merely related entry: if no entry names exactly the same concept, keep the paper's own, most specific term.
+3. Write out acronyms with the acronym in parentheses, e.g. 'large-eddy simulation (LES)', never a bare 'LES'. Do the same for symbols that name a quantity, e.g. 'refractive index structure parameter (Cn2)'.
+4. Write in direct, declarative prose about the subject matter. Never refer to the paper, its authors, or the work itself: no openers such as "The research", "The study", "The paper", "This work", "The authors", "The objective", "The approach", or "The method", and no "In this study". Every field must open with a content word.
+5. Enforce strict facet separation: do not leak information across fields. Follow each field's exclusion rules strictly.
+6. Complete `reasoning` first, then write the summary fields.
 
 Fields:
 {field_block}

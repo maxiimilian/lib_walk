@@ -1,5 +1,10 @@
-"""Batch-convert unprocessed PDFs to Markdown via remote docling-serve (VLM pipeline)."""
+"""Step 1: Batch-convert unprocessed PDFs to DoclingDocument JSON via docling-serve.
 
+The VLM pipeline is the default. PDFs it fails on can be retried with --pipeline standard
+(layout model + OCR), which needs no vLLM server.
+"""
+
+import argparse
 from io import BytesIO
 from pathlib import Path
 from tqdm import tqdm
@@ -17,12 +22,11 @@ OUTPUT_DIR = Path("data/2_lib_json")
 NUM_WORKERS = 6
 JOB_TIMEOUT = 3600  # seconds per document; VLM on long PDFs exceeds the 300s default
 
-OPTIONS = ConvertDocumentsOptions(
-    pipeline="vlm",
+PIPELINE_OPTIONS = {
     # The server's default preset sends pages to vLLM (see start_docling.sh).
-    vlm_pipeline_preset="default",
-    to_formats=["json"],
-)
+    "vlm": ConvertDocumentsOptions(pipeline="vlm", vlm_pipeline_preset="default", to_formats=["json"]),
+    "standard": ConvertDocumentsOptions(pipeline="standard", to_formats=["json"]),
+}
 
 
 def find_pdf_in_zip(zf: zipfile.ZipFile) -> str | None:
@@ -33,7 +37,7 @@ def find_pdf_in_zip(zf: zipfile.ZipFile) -> str | None:
     return None
 
 
-def process_batch() -> None:
+def process_batch(pipeline: str = "vlm") -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     pending = sorted(
@@ -66,7 +70,7 @@ def process_batch() -> None:
         url=DOCLING_URL, max_concurrency=NUM_WORKERS, job_timeout=JOB_TIMEOUT
     ) as client:
         # convert_all yields results in input order, so they line up with jobs.
-        results = client.convert_all(sources(), options=OPTIONS)
+        results = client.convert_all(sources(), options=PIPELINE_OPTIONS[pipeline])
         for (zip_path, _), result in tqdm(
             zip(jobs, results), total=len(jobs), desc="Converting ZIPs", unit="zip"
         ):
@@ -81,4 +85,6 @@ def process_batch() -> None:
 
 
 if __name__ == "__main__":
-    process_batch()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pipeline", choices=PIPELINE_OPTIONS, default="vlm")
+    process_batch(parser.parse_args().pipeline)
