@@ -61,10 +61,9 @@ database, step 4 guesses the title from the docling JSON.
 ## Running
 
 ```bash
-./start_vllm_qwen.sh                                              # Qwen on all 3 GPUs, port 8001
-CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on one GPU
-uv run python step_3_summarize.py --limit 20
-uv run python step_4_embed.py
+CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on GPU 2, port 8001
+CUDA_VISIBLE_DEVICES=2 uv run python step_3_summarize.py --limit 20
+CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
 uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>
 CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale
 ```
@@ -75,8 +74,9 @@ each GPU's memory, so they cannot run at the same time.
 ## Environment
 
 - Workstation: 3x RTX A6000 (48 GB, Ampere), NVIDIA driver 550 (CUDA ≤ 12.4). **Shared with other
-  users.** Check `nvidia-smi` before starting GPU work, use free GPUs only, never touch other
-  users' processes.
+  users. Use only GPU 2** (`CUDA_VISIBLE_DEVICES=2`, Qwen with `--data-parallel-size 1`); GPUs 0
+  and 1 belong to others. Never touch other users' processes. When Qwen fills GPU 2, run small
+  embedding jobs on CPU (`CUDA_VISIBLE_DEVICES=""`).
 - Two uv projects:
   - Root: Python 3.14, docling, torch from the cu126 index.
   - `vllm_server/`: Python 3.13, vLLM 0.32 cu129 wheel, torch/torchaudio/torchcodec from the
@@ -100,8 +100,8 @@ each GPU's memory, so they cannot run at the same time.
 - `uv add`/`uv remove` once deleted `nvidia/cudnn` from the venv while the package stayed registered
   (torch: `libcudnn.so.9: cannot open shared object file`). Fix: `uv sync` with
   `--reinstall-package=<pkg>` for every `nvidia-*` package.
-- Throughput: step 3 is bound by long prompts; on 3 GPUs it takes ~4.5 h for the library. Step 2
-  extraction takes ~18 min.
+- Throughput on GPU 2 alone: step 3 ~13 h for the library (bound by long prompts), step 2 ~1.5 h
+  (extraction ~1 h, merging and alias check the rest).
 
 ## Known issues
 
