@@ -17,16 +17,20 @@ import plotly.express as px
 import plotly.graph_objects as go
 from scipy.cluster.hierarchy import fcluster, linkage
 
-from step_4_embed import FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH
+from step_4_embed import FACETS as ALL_FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
 
 OUTPUT_DIR = Path("data/6_clusters")
 HOST, PORT = "127.0.0.1", 8050
 
-FACET_NAMES = {"goal": "Goal", "method": "Method", "data_and_regime": "Data & regime", "findings": "Findings"}
+FACET_NAMES = {
+    "goal": "Goal", "method": "Method", "datasets": "Datasets", "data_and_regime": "Data & regime",
+    "findings": "Findings",
+}
 # Vocabulary facets from step 2 that label the clusters of each summary facet.
 FACET_TERMS = {
     "goal": ("goals",),
     "method": ("methods",),
+    "datasets": ("data_regimes",),
     "data_and_regime": ("data_regimes",),
     "findings": ("goals", "methods", "data_regimes"),
 }
@@ -38,6 +42,8 @@ NOISE_COLOR = "#c8c8c8"
 PALETTE = px.colors.qualitative.Dark24 + px.colors.qualitative.Light24
 
 papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
+# Step 4 skips facets that too few papers have.
+FACETS = [f for f in ALL_FACETS if (EMBED_DIR / f"{f}.npz").exists()]
 DATA = {}
 for facet in FACETS:
     npz = np.load(EMBED_DIR / f"{facet}.npz")
@@ -57,9 +63,10 @@ def get_linkage(facet: str, method: str) -> np.ndarray:
 
 
 def default_threshold(facet: str, method: str) -> float:
-    """Threshold that cuts the tree into about DEFAULT_CLUSTERS clusters."""
+    """Threshold that cuts the tree into about DEFAULT_CLUSTERS clusters, fewer for small libraries."""
     heights = np.sort(get_linkage(facet, method)[:, 2])
-    return float(heights[max(len(heights) - DEFAULT_CLUSTERS, 0)])
+    n_clusters = max(2, min(DEFAULT_CLUSTERS, (len(heights) + 1) // 10))
+    return float(heights[max(len(heights) - n_clusters, 0)])
 
 
 def cluster(facet: str, method: str, threshold: float, min_size: int) -> np.ndarray:
@@ -85,9 +92,20 @@ def wrap(text: str) -> str:
     return "<br>".join(textwrap.wrap(text, 90))
 
 
+def byline(p: dict) -> str:
+    """'Smith, Jones et al. (2021)' from the Zotero metadata."""
+    authors = p.get("authors") or []
+    names = ", ".join(authors[:2]) + (" et al." if len(authors) > 2 else "")
+    year = f" ({p['year']})" if p.get("year") else ""
+    return (names + year).strip() or p.get("item_type", "")
+
+
 @lru_cache
 def hover_text(facet: str) -> tuple[str, ...]:
-    return tuple(f"<b>{wrap(papers[i]['title'])}</b><br>{i}<br><br>{wrap(papers[i][facet])}" for i in DATA[facet]["ids"])
+    return tuple(
+        f"<b>{wrap(papers[i]['title'])}</b><br>{byline(papers[i])}<br><br>{wrap(facet_text(papers[i], facet))}"
+        for i in DATA[facet]["ids"]
+    )
 
 
 def label_trace(facet: str, labels: np.ndarray) -> go.Scatter:
@@ -285,13 +303,18 @@ def show_details(click, facet):
     paper_id = click["points"][0]["customdata"]
     p = papers[paper_id]
     sections = []
-    for f in FACETS:
+    for f in ALL_FACETS:
         style = {"fontWeight": 600} if f == facet else {}
-        sections += [html.Div(FACET_NAMES[f], style={**LABEL, "marginTop": "8px"}), html.Div(p[f], style=style)]
+        text = facet_text(p, f) or "—"
+        sections += [html.Div(FACET_NAMES[f], style={**LABEL, "marginTop": "8px"}), html.Div(text, style=style)]
     terms = "; ".join(t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf])
+    links = [html.A("Open in Zotero", href=f"zotero://select/library/items/{p['zotero_key']}")]
+    if p.get("doi"):
+        links += [" · ", html.A("DOI", href=f"https://doi.org/{p['doi']}", target="_blank")]
     return [
         html.Div(p["title"], style={"fontWeight": 700, "fontSize": "15px"}),
-        html.A(paper_id, href=f"zotero://select/library/items/{paper_id}", title="Open in Zotero"),
+        html.Div(" · ".join(filter(None, [byline(p), p.get("venue"), p.get("item_type")])), style={"color": "#555"}),
+        html.Div(links),
         *sections,
         html.Div("Vocabulary terms", style={**LABEL, "marginTop": "8px"}),
         html.Div(terms, style={"color": "#555"}),
