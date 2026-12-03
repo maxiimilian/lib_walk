@@ -10,6 +10,9 @@
 # which caps --max-num-seqs (the default 256 does not fit next to the KV cache).
 # FlashInfer's sampler is JIT-compiled with the system nvcc, which is too old for
 # its flags; vLLM's built-in sampler needs no compilation.
+#
+# Extra arguments override the flags below, e.g. to use only GPU 2:
+#   CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1
 cd "$(dirname "$0")/vllm_server" && \
 VLLM_USE_FLASHINFER_SAMPLER=0 \
     uv run vllm serve Qwen/Qwen3.8-27B-FP8 \
@@ -20,4 +23,5 @@ VLLM_USE_FLASHINFER_SAMPLER=0 \
         --max-model-len 32768 \
         --max-num-seqs 128 \
         --default-chat-template-kwargs '{"enable_thinking": false}' \
-        --gpu-memory-utilization 0.85
+        --gpu-memory-utilization 0.85 \
+        "$@"

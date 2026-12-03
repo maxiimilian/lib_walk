@@ -1,5 +1,6 @@
 """Step 3: Summarize each DoclingDocument JSON into facet-separated fields using vocabulary.json."""
 
+import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
@@ -175,7 +176,7 @@ def summarize_paper(doc_path: Path, vocab: list[dict]) -> PaperSummary:
     return parsed
 
 
-def main() -> None:
+def main(limit: int | None = None) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     paper_vocab = load_paper_vocab()
 
@@ -187,6 +188,7 @@ def main() -> None:
             tqdm.write(f"SKIPPED {p.name}: no terms from step 2, run it first")
             continue
         pending.append(p)
+    pending = pending[:limit]
     if not pending:
         print("No new papers to summarize.")
         return
@@ -213,4 +215,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--limit", type=int, help="summarize at most this many pending papers")
+    main(parser.parse_args().limit)
