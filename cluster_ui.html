@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper clusters</title>
+<style>
+  :root { --border: #ddd; --muted: #666; --accent: #6d4bd8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; color: #222; background: #fff; }
+  body { display: flex; }
+  #side { width: 360px; flex: none; padding: 12px 16px; overflow-y: auto; border-right: 1px solid var(--border); }
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #plot { position: relative; flex: 0 0 64%; border-bottom: 1px solid var(--border); }
+  #canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #canvas.dragging { cursor: grabbing; }
+  #tablewrap { flex: 1; overflow-y: auto; padding: 0 12px 12px; }
+  label.h { display: block; font-weight: 600; margin: 14px 0 4px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .val { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+  #facets label { margin-right: 10px; white-space: nowrap; }
+  select, input[type=search] { width: 100%; padding: 5px 6px; font: inherit; }
+  #summary { margin-top: 12px; color: #333; }
+  #curve { width: 100%; height: 150px; display: block; margin-top: 8px; cursor: crosshair; }
+  .hint { color: var(--muted); font-size: 12px; }
+  button { font: inherit; padding: 4px 10px; }
+  #details { overflow-wrap: anywhere; margin-top: 14px; border-top: 1px solid var(--border); padding-top: 8px; }
+  #details .title { font-weight: 700; font-size: 15px; }
+  #details .facet { font-weight: 600; margin-top: 8px; }
+  #details .cur { font-weight: 600; }
+  #tip { position: absolute; pointer-events: none; background: rgba(255,255,255,.97); border: 1px solid #bbb;
+         border-radius: 4px; padding: 6px 8px; max-width: 460px; font-size: 12.5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); display: none; }
+  #tip b { display: block; margin-bottom: 2px; }
+  #plotbar { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { position: sticky; top: 0; background: #fafafa; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 4px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  tr.cl { cursor: pointer; }
+  tr.cl:hover { background: #f5f3ff; }
+  tr.cl.active { background: #ece7ff; }
+  .sw { display: inline-block; min-width: 30px; padding: 1px 6px; border-radius: 3px; color: #fff; font-weight: 600; text-align: center; }
+</style>
+</head>
+<body>
+<div id="side">
+  <label class="h">Facet</label>
+  <div id="facets"></div>
+  <label class="h">Linkage</label>
+  <select id="linkage"></select>
+  <label class="h">Distance threshold</label>
+  <div class="row"><input type="range" id="threshold" min="0" max="1000"><span class="val" id="threshold-val"></span></div>
+  <label class="h">Minimum cluster size</label>
+  <div class="row"><input type="range" id="minsize" min="1" max="30" value="5"><span class="val" id="minsize-val"></span></div>
+  <label class="h">Cluster gravity</label>
+  <div class="row"><input type="range" id="gravity" min="0" max="95" value="0"><span class="val" id="gravity-val"></span></div>
+  <div class="hint">Pulls each cluster's papers toward its center; 0 is the UMAP layout.</div>
+  <label class="h">Search titles and authors</label>
+  <input type="search" id="search" placeholder="e.g. scintillometer, Wyngaard">
+  <div id="summary"></div>
+  <canvas id="curve"></canvas>
+  <div class="hint">Clusters per distance threshold; click to set it.</div>
+  <div style="margin-top:10px"><button id="save">Save clusters</button> <span id="save-status" class="hint"></span></div>
+  <div id="details"><i>Click a paper to see its summary.</i></div>
+</div>
+<div id="main">
+  <div id="plot">
+    <canvas id="canvas"></canvas>
+    <div id="plotbar"><button id="fit" title="Show all papers (Esc)">Show all</button></div>
+    <div id="tip"></div>
+  </div>
+  <div id="tablewrap">
+    <table>
+      <thead><tr><th>Cluster</th><th>Papers</th><th>Distinctive terms (click a row to zoom in)</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+<script>
+"use strict";
+const PALETTE = ["#2E91E5","#E15F99","#1CA71C","#FB0D0D","#DA16FF","#222A2A","#B68100","#750D86","#EB663B","#511CFB",
+  "#00A08B","#FB00D1","#FC0080","#B2828D","#6C7C32","#778AAE","#862A16","#A777F1","#620042","#1616A7","#DA60CA",
+  "#6C4516","#0D2A63","#AF0038","#FD3216","#00FE35","#6A76FC","#FED4C4","#FE00CE","#0DF9FF","#F6F926","#FF9616",
+  "#479B55","#EEA6FB","#DC587D","#D626FF","#6E899C","#00B5F7","#B68E00","#C9FBE5","#FF0092","#22FFA7","#E3EE9E",
+  "#86CE00","#BC7196","#7E7DCD","#FC6955","#E48F72"];
+const NOISE = "#c4c4c4";
+const DEFAULT_CLUSTERS = 20, TITLE_LIMIT = 120, SHADE_ALPHA = 0.22;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
+
+let D;  // payload from the server
+const S = { facet: null, method: "ward", minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
+            pos: null, focus: -1, hover: -1, selected: -1, search: "", matches: null,
+            view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
+let F;  // current facet's data
+
+// ---------- clustering ----------
+function heights(method) { return F.linkages[method].map(r => r[2]); }
+
+function cutTree(Z, n, t) {
+  // Merges with distance <= t, in order; scipy's linkages for these methods are monotone.
+  const parent = new Int32Array(n).map((_, i) => i);
+  const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const rep = new Int32Array(2 * n);
+  for (let i = 0; i < n; i++) rep[i] = i;
+  for (let i = 0; i < Z.length && Z[i][2] <= t; i++) {
+    const a = find(rep[Z[i][0]]), b = find(rep[Z[i][1]]);
+    parent[b] = a; rep[n + i] = a;
+  }
+  return Array.from({ length: n }, (_, i) => find(i));
+}
+
+function recluster() {
+  const n = F.ids.length;
+  const raw = cutTree(F.linkages[S.method], n, S.threshold);
+  const members = new Map();
+  raw.forEach((r, i) => { if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
+  const groups = [...members.values()].filter(m => m.length >= S.minSize).sort((a, b) => b.length - a.length);
+  S.labels = new Int32Array(n).fill(-1);
+  S.clusters = groups.map((m, k) => {
+    m.forEach(i => S.labels[i] = k);
+    let cx = 0, cy = 0;
+    m.forEach(i => { cx += F.xy[i][0]; cy += F.xy[i][1]; });
+    return { k, members: m, cx: cx / m.length, cy: cy / m.length };
+  });
+  if (S.focus >= S.clusters.length) S.focus = -1;
+  layout();
+  renderTable();
+  renderSummary();
+  drawCurve();
+  draw();
+}
+
+function layout() {
+  // Cluster gravity: move each clustered point part of the way toward its cluster center.
+  const g = S.gravity, n = F.ids.length;
+  S.pos = new Float64Array(2 * n);
+  for (let i = 0; i < n; i++) {
+    const k = S.labels[i], [x, y] = F.xy[i];
+    if (k < 0 || g === 0) { S.pos[2 * i] = x; S.pos[2 * i + 1] = y; continue; }
+    const c = S.clusters[k];
+    S.pos[2 * i] = x + g * (c.cx - x); S.pos[2 * i + 1] = y + g * (c.cy - y);
+  }
+}
+
+// ---------- threshold slider (log scale from ~n/2 clusters to 1) ----------
+function thresholdRange() {
+  const h = heights(S.method).slice().sort((a, b) => a - b);
+  const hi = h[h.length - 1];
+  return [Math.max(h[Math.floor(h.length / 2)], hi / 1e4), hi];
+}
+function defaultThreshold() {
+  const h = heights(S.method).slice().sort((a, b) => a - b);
+  const k = Math.max(2, Math.min(DEFAULT_CLUSTERS, Math.floor((h.length + 1) / 10)));
+  return h[Math.max(h.length - k, 0)];
+}
+function setThreshold(t) {
+  const [lo, hi] = thresholdRange();
+  S.threshold = Math.min(Math.max(t, lo), hi);
+  $("threshold").value = Math.round(1000 * Math.log(S.threshold / lo) / Math.log(hi / lo));
+  $("threshold-val").textContent = S.threshold.toPrecision(3);
+}
+$("threshold").addEventListener("input", e => {
+  const [lo, hi] = thresholdRange();
+  S.threshold = lo * Math.pow(hi / lo, e.target.value / 1000);
+  $("threshold-val").textContent = S.threshold.toPrecision(3);
+  recluster();
+});
+$("minsize").addEventListener("input", e => { S.minSize = +e.target.value; $("minsize-val").textContent = S.minSize; recluster(); });
+$("gravity").addEventListener("input", e => {
+  S.gravity = e.target.value / 100; $("gravity-val").textContent = S.gravity.toFixed(2);
+  layout(); draw();
+});
+$("linkage").addEventListener("change", e => { S.method = e.target.value; setThreshold(defaultThreshold()); recluster(); });
+$("search").addEventListener("input", e => {
+  const q = e.target.value.trim().toLowerCase();
+  S.matches = q ? new Set(F.ids.map((id, i) => {
+    const p = D.papers[id]; return (p.title + " " + (p.authors || []).join(" ")).toLowerCase().includes(q) ? i : -1;
+  }).filter(i => i >= 0)) : null;
+  renderSummary(); draw();
+});
+
+// ---------- facet switch ----------
+function setFacet(f) {
+  S.facet = f; F = D.facets[f]; S.focus = -1; S.hover = -1; S.selected = -1;
+  F.df = new Map();
+  F.terms.forEach(ts => ts.forEach(t => F.df.set(t, (F.df.get(t) || 0) + 1)));
+  setThreshold(S.threshold ?? defaultThreshold());
+  recluster();
+  $("search").dispatchEvent(new Event("input"));
+  fitView(false);
+  renderDetails();
+}
+
+// ---------- view: zoom and pan ----------
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+const shade = document.createElement("canvas"), sctx = shade.getContext("2d");
+const toScreen = (x, y) => [(x - S.view.x) * S.view.scale + S.W / 2, S.H / 2 - (y - S.view.y) * S.view.scale];
+const toWorld = (sx, sy) => [S.view.x + (sx - S.W / 2) / S.view.scale, S.view.y - (sy - S.H / 2) / S.view.scale];
+
+function boundsOf(idx) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  idx.forEach(i => { const x = S.pos[2 * i], y = S.pos[2 * i + 1];
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+  return [x0, x1, y0, y1];
+}
+function viewFor([x0, x1, y0, y1]) {
+  const dx = Math.max(x1 - x0, 1e-3), dy = Math.max(y1 - y0, 1e-3);
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: 0.85 * Math.min(S.W / dx, S.H / dy) };
+}
+let anim = null, animTarget = null;
+function animateTo(v) {
+  const from = { ...S.view }, t0 = performance.now(), T = 350;
+  cancelAnimationFrame(anim);
+  animTarget = v;
+  // Land on the target even if the browser throttles animation frames (e.g. a background tab).
+  setTimeout(() => { if (animTarget === v) { cancelAnimationFrame(anim); S.view = v; animTarget = null; draw(); } }, T + 100);
+  const step = () => {
+    if (animTarget !== v) return;
+    const u = Math.min((performance.now() - t0) / T, 1), e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    const ls = Math.log(from.scale) + e * (Math.log(v.scale) - Math.log(from.scale));
+    S.view = { x: from.x + e * (v.x - from.x), y: from.y + e * (v.y - from.y), scale: Math.exp(ls) };
+    draw();
+    if (u < 1) anim = requestAnimationFrame(step); else animTarget = null;
+  };
+  anim = requestAnimationFrame(step);
+}
+function fitView(animate = true) {
+  const v = viewFor(boundsOf(F.ids.map((_, i) => i)));
+  F.fullScale = v.scale;
+  if (animate) animateTo(v); else { S.view = v; draw(); }
+}
+function focusCluster(k) {
+  S.focus = (S.focus === k) ? -1 : k;
+  renderTable();
+  if (S.focus < 0) fitView(); else animateTo(viewFor(boundsOf(S.clusters[k].members)));
+}
+$("fit").addEventListener("click", () => { S.focus = -1; renderTable(); fitView(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { S.focus = -1; renderTable(); fitView(); } });
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault(); animTarget = null;
+  const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const [wx, wy] = toWorld(mx, my);
+  S.view.scale *= Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015));
+  S.view.x = wx - (mx - S.W / 2) / S.view.scale; S.view.y = wy + (my - S.H / 2) / S.view.scale;
+  draw();
+}, { passive: false });
+let drag = null;
+canvas.addEventListener("mousedown", e => { animTarget = null; drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.classList.add("dragging"); });
+window.addEventListener("mouseup", e => {
+  if (drag && !drag.moved) { S.selected = S.hover; renderDetails(); draw(); }
+  drag = null; canvas.classList.remove("dragging");
+});
+window.addEventListener("mousemove", e => {
+  const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+    S.view.x -= dx / S.view.scale; S.view.y += dy / S.view.scale; drag.x = e.clientX; drag.y = e.clientY;
+    $("tip").style.display = "none"; draw(); return;
+  }
+  if (mx < 0 || my < 0 || mx > S.W || my > S.H) { if (S.hover >= 0) { S.hover = -1; $("tip").style.display = "none"; draw(); } return; }
+  let best = -1, bd = 10 * 10;
+  for (let i = 0; i < F.ids.length; i++) {
+    const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]), d = (sx - mx) ** 2 + (sy - my) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best !== S.hover) { S.hover = best; draw(); }
+  showTip(best, mx, my);
+});
+canvas.addEventListener("dblclick", e => {
+  const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
+  animateTo({ x: wx, y: wy, scale: S.view.scale * 2.5 });
+});
+
+function showTip(i, mx, my) {
+  const tip = $("tip");
+  if (i < 0) { tip.style.display = "none"; return; }
+  const p = D.papers[F.ids[i]], text = p.facets[S.facet] || "";
+  const k = S.labels[i];
+  tip.innerHTML = `<b>${esc(p.title)}</b><span class="hint">${esc(p.byline)}${k >= 0 ? " · cluster " + k : ""}</span>` +
+                  `<div style="margin-top:4px">${esc(text.length > 420 ? text.slice(0, 420) + "…" : text)}</div>`;
+  tip.style.display = "block";
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = (mx + 14 + tw > S.W ? mx - tw - 14 : mx + 14) + "px";
+  tip.style.top = Math.min(my + 14, S.H - th - 4) + "px";
+}
+
+// ---------- drawing ----------
+let pending = false;
+function draw() { if (!pending) { pending = true; requestAnimationFrame(render); } }
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const first = !S.W;
+  S.W = r.width; S.H = r.height;
+  for (const c of [canvas, shade]) { c.width = S.W * dpr; c.height = S.H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (F && first) fitView(false); else draw();
+}
+new ResizeObserver(resize).observe($("plot"));
+
+function render() {
+  pending = false;
+  if (!F) return;
+  const n = F.ids.length, zoom = S.view.scale / F.fullScale;
+  ctx.clearRect(0, 0, S.W, S.H);
+
+  // Cluster regions: union of disks around each clustered point, drawn opaque offscreen and then
+  // blended in once, so overlapping disks of one cluster do not darken.
+  sctx.clearRect(0, 0, S.W, S.H);
+  const shadeR = Math.min(Math.max(F.shadeRadius * S.view.scale, 7), 30);
+  for (let i = 0; i < n; i++) {
+    const k = S.labels[i];
+    if (k < 0 || (S.focus >= 0 && k !== S.focus)) continue;
+    const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]);
+    if (sx < -shadeR || sy < -shadeR || sx > S.W + shadeR || sy > S.H + shadeR) continue;
+    sctx.fillStyle = color(k); sctx.beginPath(); sctx.arc(sx, sy, shadeR, 0, 2 * Math.PI); sctx.fill();
+  }
+  ctx.globalAlpha = SHADE_ALPHA; ctx.drawImage(shade, 0, 0, S.W, S.H); ctx.globalAlpha = 1;
+
+  // Points, noise first so clusters stay on top.
+  const r = Math.min(3.5 + Math.log2(Math.max(zoom, 1)), 7);
+  const visible = [];
+  for (const pass of [0, 1]) {
+    for (let i = 0; i < n; i++) {
+      const k = S.labels[i];
+      if ((pass === 0) !== (k < 0)) continue;
+      const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]);
+      if (sx < -10 || sy < -10 || sx > S.W + 10 || sy > S.H + 10) continue;
+      visible.push(i);
+      const dim = (S.focus >= 0 && k !== S.focus) || (S.matches && !S.matches.has(i));
+      ctx.globalAlpha = dim ? 0.15 : 1;
+      ctx.fillStyle = color(k); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  if (S.matches) for (const i of S.matches) ring(i, r + 3, "#000", 1.5);
+  if (S.selected >= 0) ring(S.selected, r + 4, "#000", 2.5);
+  if (S.hover >= 0) ring(S.hover, r + 3, "#555", 1.5);
+
+  // Paper titles once few enough papers are in view.
+  const shown = visible.filter(i => !(S.focus >= 0 && S.labels[i] !== S.focus));
+  if (shown.length <= TITLE_LIMIT) {
+    ctx.font = "11.5px system-ui, sans-serif"; ctx.textBaseline = "middle";
+    const taken = [];
+    for (const i of shown) {
+      const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]);
+      const t = D.papers[F.ids[i]].title, label = t.length > 48 ? t.slice(0, 46) + "…" : t;
+      const w = ctx.measureText(label).width, box = [sx + r + 4, sy - 7, sx + r + 4 + w, sy + 7];
+      if (taken.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      taken.push(box);
+      halo(label, box[0], sy, "#333");
+    }
+  }
+
+  // Cluster numbers at the centers.
+  ctx.font = "bold 14px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const c of S.clusters) {
+    if (S.focus >= 0 && c.k !== S.focus) continue;
+    let x = 0, y = 0;
+    c.members.forEach(i => { x += S.pos[2 * i]; y += S.pos[2 * i + 1]; });
+    const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
+    halo(String(c.k), sx, sy, "#000");
+  }
+  ctx.textAlign = "left";
+}
+function ring(i, rad, col, lw) {
+  const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]);
+  ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(sx, sy, rad, 0, 2 * Math.PI); ctx.stroke();
+}
+function halo(text, x, y, col) {
+  ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.strokeText(text, x, y);
+  ctx.fillStyle = col; ctx.fillText(text, x, y);
+}
+
+// ---------- curve of clusters per threshold ----------
+const curve = $("curve"), cctx = curve.getContext("2d");
+function drawCurve() {
+  const dpr = window.devicePixelRatio || 1, w = curve.clientWidth, h = curve.clientHeight;
+  curve.width = w * dpr; curve.height = h * dpr; cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const hs = heights(S.method).slice().sort((a, b) => a - b), [lo, hi] = thresholdRange(), n = hs.length + 1;
+  const L = 34, R = 6, T = 6, B = 18;
+  const X = t => L + (w - L - R) * Math.log(t / lo) / Math.log(hi / lo);
+  const Y = c => T + (h - T - B) * (1 - Math.log(c) / Math.log(n));
+  cctx.clearRect(0, 0, w, h);
+  cctx.strokeStyle = "#eee"; cctx.fillStyle = "#888"; cctx.font = "10px system-ui"; cctx.lineWidth = 1;
+  for (const c of [1, 10, 100, 1000].filter(c => c <= n)) {
+    cctx.beginPath(); cctx.moveTo(L, Y(c)); cctx.lineTo(w - R, Y(c)); cctx.stroke(); cctx.fillText(c, 4, Y(c) + 3);
+  }
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) {
+    const v = m * 10 ** e; if (v < lo || v > hi) continue;
+    cctx.fillText(+v.toPrecision(2), X(v) - 6, h - 4);
+  }
+  // Step line: merge i (sorted by distance) takes the count from n - i to n - i - 1 clusters.
+  cctx.strokeStyle = "#5b6ee1"; cctx.lineWidth = 1.5; cctx.beginPath();
+  const first = hs.findIndex(t => t >= lo);
+  cctx.moveTo(L, Y(n - first));
+  for (let i = first; i < hs.length; i++) { cctx.lineTo(X(hs[i]), Y(n - i)); cctx.lineTo(X(hs[i]), Y(Math.max(n - i - 1, 1))); }
+  cctx.stroke();
+  cctx.strokeStyle = "red"; cctx.beginPath(); cctx.moveTo(X(S.threshold), T); cctx.lineTo(X(S.threshold), h - B); cctx.stroke();
+  curve.onclick = e => {
+    const x = e.offsetX, t = lo * Math.pow(hi / lo, (x - L) / (w - L - R));
+    setThreshold(t); recluster();
+  };
+}
+
+// ---------- table, summary, details ----------
+function distinctiveTerms(members) {
+  const counts = new Map(), N = F.terms.length;
+  members.forEach(i => F.terms[i].forEach(t => counts.set(t, (counts.get(t) || 0) + 1)));
+  return [...counts].map(([t, c]) => [t, c, c * Math.log(N / F.df.get(t))])
+    .sort((a, b) => b[2] - a[2]).slice(0, 6).map(([t, c]) => `${t} (${c})`).join(", ");
+}
+function renderTable() {
+  $("tbody").innerHTML = S.clusters.map(c =>
+    `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${c.k}</span></td>` +
+    `<td>${c.members.length}</td><td>${esc(distinctiveTerms(c.members))}</td></tr>`).join("");
+}
+$("tbody").addEventListener("click", e => { const tr = e.target.closest("tr.cl"); if (tr) focusCluster(+tr.dataset.k); });
+function renderSummary() {
+  const n = F.ids.length, noise = S.labels.filter(k => k < 0).length;
+  $("summary").textContent = `${S.clusters.length} clusters with at least ${S.minSize} papers; ` +
+    `${n - noise} of ${n} papers clustered, ${noise} unclustered (grey).` +
+    (S.matches ? ` Search: ${S.matches.size} matches.` : "");
+}
+function renderDetails() {
+  if (S.selected < 0) { $("details").innerHTML = "<i>Click a paper to see its summary.</i>"; return; }
+  const id = F.ids[S.selected], p = D.papers[id], k = S.labels[S.selected];
+  const links = [`<a href="zotero://select/library/items/${esc(p.zotero_key)}">Open in Zotero</a>`];
+  if (p.doi) links.push(`<a href="https://doi.org/${esc(p.doi)}" target="_blank">DOI</a>`);
+  $("details").innerHTML =
+    `<div class="title">${esc(p.title)}</div>` +
+    `<div class="hint">${esc([p.byline, p.venue, p.item_type].filter(Boolean).join(" · "))}${k >= 0 ? " · cluster " + k : ""}</div>` +
+    `<div>${links.join(" · ")}</div>` +
+    D.facet_order.map(f => `<div class="facet">${esc(D.facet_names[f])}</div>` +
+      `<div class="${f === S.facet ? "cur" : ""}">${esc(p.facets[f] || "—")}</div>`).join("") +
+    `<div class="facet">Vocabulary terms</div><div class="hint">${esc(p.terms.join("; "))}</div>`;
+}
+
+// ---------- save ----------
+$("save").addEventListener("click", async () => {
+  const clusters = Object.fromEntries(F.ids.map((id, i) => [id, S.labels[i]]));
+  const body = { facet: S.facet, linkage: S.method, threshold: S.threshold, min_size: S.minSize, clusters };
+  const r = await fetch("save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  $("save-status").textContent = r.ok ? (await r.json()).message : "Saving failed: " + r.status;
+});
+
+// ---------- start ----------
+fetch("data").then(r => r.json()).then(data => {
+  D = data;
+  $("facets").innerHTML = D.facet_order.filter(f => D.facets[f]).map((f, i) =>
+    `<label><input type="radio" name="facet" value="${f}"${i ? "" : " checked"}> ${esc(D.facet_names[f])}</label>`).join("");
+  $("facets").addEventListener("change", e => setFacet(e.target.value));
+  $("linkage").innerHTML = D.linkages.map(m => `<option>${m}</option>`).join("");
+  $("minsize-val").textContent = S.minSize; $("gravity-val").textContent = "0.00";
+  for (const f of Object.values(D.facets)) {
+    // Shading radius in layout units: a few percent of the layout's size.
+    const xs = f.xy.map(p => p[0]), ys = f.xy.map(p => p[1]);
+    f.shadeRadius = 0.025 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  }
+  resize();
+  setFacet(D.facet_order.find(f => D.facets[f]));
+});
+</script>
+</body>
+</html>

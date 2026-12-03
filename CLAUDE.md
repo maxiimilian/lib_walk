@@ -1,10 +1,31 @@
 # zotero_cluster
 
-Clusters a Zotero library of ~1150 papers (atmospheric turbulence, boundary-layer meteorology,
-optical propagation, weather/climate ML, plus some textbooks) by research facet: what a paper
-studies (goal), how (method), on what data and regime (data_and_regime), and what it found
-(findings). Each paper gets an LLM-written summary per facet; clustering runs on embeddings of
-those summaries only, one facet at a time, tuned by hand in an interactive UI.
+Clusters a Zotero library of ~1150 items (atmospheric turbulence, boundary-layer meteorology,
+optical propagation, weather/climate ML; ~200 are books) by research facet:
+- `goal`: what a paper studies
+- `method`: how
+- `datasets`: named datasets, campaigns and benchmarks, a few words each
+- `data_and_regime`: the kind of data, setup, scales and physical regime, described conceptually
+- `findings`: what it found
+
+Each paper gets an LLM-written summary per facet. Clustering runs on embeddings of those summaries
+only, one facet at a time, tuned by hand in an interactive UI.
+
+## Goals and decisions
+
+- Purpose: interactively browse the library one facet at a time and find synergies between papers
+  that are not directly linked (e.g. the same method used in unrelated fields).
+- Separate clusterings per facet; no combined clustering for now.
+- `findings` is mostly metadata, but clustering it can still surface papers with similar
+  conclusions. Books, manuals and software (`NO_FINDINGS_TYPES` in step 4) are left out of
+  `findings` but kept in every other facet.
+- The library will grow. Once the pipeline is stable it should rerun incrementally on new papers.
+- Vocabulary purpose: bge-m3 sees bare acronyms as unrelated to their expansions (cosine ~0.3),
+  so summaries name each concept the same way. The vocabulary must only unify names of the same
+  concept, never generalize: bge already scores distinct concepts such as stable vs. unstable
+  stratification above 0.8.
+- Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, path from `ZOTERO_DB`, default
+  `data/zotero.sqlite`). Production will point it at the live library.
 
 ## Pipeline
 
@@ -13,23 +34,27 @@ output already exists, so they can be stopped and rerun.
 
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
-| 1 | `step_1_pdf_to_md.py` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` |
+| 1 | `step_1_pdf_to_md.py [--pipeline standard]` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `step_2_build_vocab.py` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
-| 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (4 facet texts + canonical `terms`) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries → `data/5_embeddings/<facet>.npz` (bge-m3, UMAP 15-D and 2-D) + `papers.json` | GPU optional |
-| 5 | `step_5_cluster_ui.py` | embeddings → Dash UI on :8050, saves `data/6_clusters/<facet>.json` | — |
+| 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
+| 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3, UMAP 15-D and 2-D) + `papers.json` | GPU optional |
+| 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
-  Qwen canonicalizes each group into vocabulary entries (canonical, aliases, definition). Entries
-  need at least 2 papers.
+  Qwen splits each group into vocabulary entries (canonical, aliases, definition), merging only
+  spelling variants, abbreviations and true synonyms. Entries need at least 2 papers.
 - Step 3: each prompt carries only the vocabulary entries for that paper's own step 2 terms. The
   full vocabulary is ~160k tokens. Papers are cut to 24k tokens, keeping the start and the end.
-- Step 5: hierarchical clustering in the 15-D UMAP space with a log-scaled distance-threshold
-  slider; plotted on the 2-D UMAP.
+- Step 5: a Flask server computes the hierarchical cluster trees (15-D UMAP space, four
+  linkages) once and serves them with the paper data. `cluster_ui.html` does everything else in the
+  browser on a canvas: cutting the tree at the threshold, cluster shading, cluster gravity (pulling
+  points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
+  when zoomed in, and search.
 
-Paper keys are Zotero attachment keys (the zip names). There is no Zotero metadata. Titles are
-guessed from the first long section header in the docling JSON.
+Paper ids are Zotero attachment keys (the zip names). `zotero_db.py` maps them to the parent
+item's key, title, authors, year, venue, DOI and item type. When an item is missing from the
+database, step 4 guesses the title from the docling JSON.
 
 ## Running
 
@@ -39,6 +64,7 @@ CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on one
 uv run python step_3_summarize.py --limit 20
 uv run python step_4_embed.py
 uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>
+CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale
 ```
 
 The granite-docling server (`start_vllm.sh`, port 8000) and the Qwen server both claim most of
@@ -69,14 +95,15 @@ each GPU's memory, so they cannot run at the same time.
 - docling VLM output needs `skip_special_tokens: false` (DocTags), and the client must request
   `vlm_pipeline_preset="default"` to pick up the custom vLLM preset.
 - `pkill -f "vllm serve"` also matches the shell running it. Use `pkill -f "[v]llm serve"`.
+- `uv add`/`uv remove` once deleted `nvidia/cudnn` from the venv while the package stayed registered
+  (torch: `libcudnn.so.9: cannot open shared object file`). Fix: `uv sync` with
+  `--reinstall-package=<pkg>` for every `nvidia-*` package.
 - Throughput: step 3 is bound by long prompts; on 3 GPUs it takes ~4.5 h for the library. Step 2
   extraction takes ~18 min.
 
 ## Known issues
 
-- 11 PDFs fail inside docling every time (listed in the step 1 logs).
-- Step 2 synonym groups often merge broader, narrower or sibling concepts (e.g. stable and unstable
-  stratification, ERA-15 into ERA5). Step 3 tells the model to always use canonical names, which
-  writes those merges into the summaries. Normalizing is still wanted: bge-m3 scores bare acronyms
-  only ~0.3 against their expansions, while distinct concepts score > 0.8 against each other.
+- 11 PDFs fail inside docling's VLM pipeline every time; retry them with `--pipeline standard`.
 - Step 2 only reads the first 12k characters of each paper.
+- UMAP layouts and cluster numbers change on every rerun of step 4, so saved clusters are not
+  stable as the library grows.
