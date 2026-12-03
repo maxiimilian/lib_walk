@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "dash>=4.5.1",
     "docling>=2.154.0",
     "docling-serve>=1.40.0",
     "openai>=3.60.0",
@@ -13,6 +14,7 @@ dependencies = [
     "torch>=2.14.1",
     "torchvision>=0.29.1",
     "tqdm>=4.70.1",
+    "umap-learn>=0.6.0",
 ]
 
 # Driver 550 only supports CUDA <= 12.4, so pull torch from the CUDA 12.6 index
