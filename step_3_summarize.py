@@ -116,7 +116,8 @@ Rules:
 3. Write out acronyms with the acronym in parentheses, e.g. 'large-eddy simulation (LES)', never a bare 'LES'. Do the same for symbols that name a quantity, e.g. 'refractive index structure parameter (Cn2)'.
 4. Write in direct, declarative prose about the subject matter. Never refer to the paper, its authors, or the work itself: no openers such as "The research", "The study", "The paper", "This work", "The authors", "The objective", "The approach", or "The method", and no "In this study". Every field must open with a content word.
 5. Enforce strict facet separation: do not leak information across fields. Follow each field's exclusion rules strictly.
-6. Complete `reasoning` first, then write the summary fields.
+6. If the text has nothing for a field (e.g. it is only front matter, a table of contents, or an index), leave that field empty instead of saying so.
+7. Complete `reasoning` first, then write the summary fields.
 
 Fields:
 {field_block}

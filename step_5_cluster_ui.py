@@ -48,6 +48,10 @@ FACET_TERMS = {
     "findings": ("goals", "methods", "data_regimes"),
 }
 LINKAGES = ("ward", "average", "complete", "single")
+# Spaces to cluster in (step 4); the consensus space is a finished tree with a single linkage.
+SPACES = {"umap": "UMAP 15-D", "consensus": "UMAP consensus (8 seeds)", "pca": "PCA 50-D"}
+BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
+BRIDGE_PAIRS = 100
 
 
 def byline(p: dict) -> str:
@@ -71,13 +75,17 @@ def build_payload() -> dict:
             "ids": ids,
             "xy": np.round(npz["plot_space"].astype(float), 4).tolist(),
             # Rows [cluster a, cluster b, distance, size] in scipy's format; the browser cuts them.
-            "linkages": {m: np.round(linkage(npz["cluster_space"], method=m), 6).tolist() for m in LINKAGES},
+            "linkages": {
+                "umap": {m: np.round(linkage(npz["cluster_space"], method=m), 6).tolist() for m in LINKAGES},
+                "consensus": {"average": np.round(npz["consensus_linkage"], 6).tolist()},
+                "pca": {m: np.round(linkage(npz["pca_space"], method=m), 6).tolist() for m in LINKAGES},
+            },
             "terms": [sorted({t for vf in FACET_TERMS[facet] for t in papers[i]["terms"][vf]}) for i in ids],
         }
     return {
         "facet_order": list(FACETS),
         "facet_names": FACET_NAMES,
-        "linkages": list(LINKAGES),
+        "spaces": SPACES,
         "facets": facets,
         "papers": {
             i: {
@@ -98,6 +106,7 @@ embeddings: dict[str, np.ndarray] = {}    # facet -> normalized bge-m3 embedding
 row_of: dict[str, dict[str, int]] = {}    # facet -> paper id -> row
 encoder: SentenceTransformer | None = None  # loaded in the background at startup
 acronyms: dict[str, str] = {}               # short form -> long form, from the summaries and vocabulary
+paper_parent: dict[str, str] = {}           # paper id -> Zotero item key (chapters share their book's)
 
 
 def load_encoder() -> None:
@@ -142,6 +151,37 @@ def search():
     return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
 
 
+@app.get("/bridges")
+def bridges():
+    """Unexpected neighbours: pairs close in `facet` but far apart in `other`.
+
+    Candidates are each paper's nearest neighbours in `facet`; they are ranked by how much more
+    similar they are there than in `other`, both as z-scores over all pairs. Chapters of the same
+    Zotero item are skipped.
+    """
+    facet, other = request.args.get("facet"), request.args.get("other")
+    if facet not in embeddings or other not in embeddings or facet == other:
+        abort(400)
+    ids = [i for i in row_of[facet] if i in row_of[other]]
+    a = embeddings[facet][[row_of[facet][i] for i in ids]]
+    b = embeddings[other][[row_of[other][i] for i in ids]]
+    sim_a, sim_b = a @ a.T, b @ b.T
+    off = ~np.eye(len(ids), dtype=bool)
+    z = (sim_a - sim_a[off].mean()) / sim_a[off].std() - (sim_b - sim_b[off].mean()) / sim_b[off].std()
+    np.fill_diagonal(sim_a, -np.inf)
+    parent = [paper_parent[i] for i in ids]
+    pairs = {}
+    for x, row in enumerate(sim_a):
+        for y in np.argpartition(-row, BRIDGE_NEIGHBORS)[:BRIDGE_NEIGHBORS]:
+            if parent[x] != parent[y]:
+                pairs[(min(x, y), max(x, y))] = z[x, y]
+    top = sorted(pairs, key=pairs.get, reverse=True)[:BRIDGE_PAIRS]
+    return {"pairs": [
+        {"a": ids[x], "b": ids[y], "sim": round(float(sim_a[x, y]), 3), "sim_other": round(float(sim_b[x, y]), 3)}
+        for x, y in top
+    ]}
+
+
 @app.post("/save")
 def save():
     record = request.get_json()
@@ -165,6 +205,7 @@ def main() -> None:
     Thread(target=load_encoder, daemon=True).start()
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
+    paper_parent.update({i: p.get("zotero_key", i) for i, p in papers.items()})
     acronyms.update(build_acronyms(
         [facet_text(p, f) for p in papers.values() for f in FACETS],
         json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"] if VOCAB_PATH.exists() else [],
