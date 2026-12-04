@@ -33,6 +33,11 @@
          border-radius: 4px; padding: 6px 8px; max-width: 460px; font-size: 12.5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); display: none; }
   #tip b { display: block; margin-bottom: 2px; }
   #plotbar { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+  #crumbs { position: absolute; top: 8px; left: 8px; background: rgba(255,255,255,.92); border-radius: 4px;
+            padding: 3px 8px; font-size: 13px; display: none; }
+  #crumbs a { color: var(--accent); cursor: pointer; text-decoration: none; }
+  #crumbs a:hover { text-decoration: underline; }
+  #modes label { margin-right: 10px; white-space: nowrap; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th { position: sticky; top: 0; background: #fafafa; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
   td { padding: 4px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
@@ -46,10 +51,23 @@
 <div id="side">
   <label class="h">Facet</label>
   <div id="facets"></div>
+  <label class="h">Clustering</label>
+  <div id="modes">
+    <label><input type="radio" name="mode" value="flat" checked> Flat cut</label>
+    <label><input type="radio" name="mode" value="drill"> Drill-down</label>
+  </div>
   <label class="h">Linkage</label>
   <select id="linkage"></select>
-  <label class="h">Distance threshold</label>
-  <div class="row"><input type="range" id="threshold" min="0" max="1000"><span class="val" id="threshold-val"></span></div>
+  <div id="flat-settings">
+    <label class="h">Distance threshold</label>
+    <div class="row"><input type="range" id="threshold" min="0" max="1000"><span class="val" id="threshold-val"></span></div>
+  </div>
+  <div id="drill-settings" style="display:none">
+    <label class="h">Clusters per level</label>
+    <div class="row"><input type="range" id="perlevel" min="2" max="15" value="6"><span class="val" id="perlevel-val"></span></div>
+    <div class="hint">Splits the open cluster into its largest branches of the cluster tree. Click a cluster
+      (table row, or double-click a paper) to open its sub-clusters; Esc goes up a level.</div>
+  </div>
   <label class="h">Minimum cluster size</label>
   <div class="row"><input type="range" id="minsize" min="1" max="30" value="5"><span class="val" id="minsize-val"></span></div>
   <label class="h">Cluster gravity</label>
@@ -58,20 +76,23 @@
   <label class="h">Search titles and authors</label>
   <input type="search" id="search" placeholder="e.g. scintillometer, Wyngaard">
   <div id="summary"></div>
-  <canvas id="curve"></canvas>
-  <div class="hint">Clusters per distance threshold; click to set it.</div>
+  <div id="curve-wrap">
+    <canvas id="curve"></canvas>
+    <div class="hint">Clusters per distance threshold; click to set it.</div>
+  </div>
   <div style="margin-top:10px"><button id="save">Save clusters</button> <span id="save-status" class="hint"></span></div>
   <div id="details"><i>Click a paper to see its summary.</i></div>
 </div>
 <div id="main">
   <div id="plot">
     <canvas id="canvas"></canvas>
+    <div id="crumbs"></div>
     <div id="plotbar"><button id="fit" title="Show all papers (Esc)">Show all</button></div>
     <div id="tip"></div>
   </div>
   <div id="tablewrap">
     <table>
-      <thead><tr><th>Cluster</th><th>Papers</th><th>Distinctive terms (click a row to zoom in)</th></tr></thead>
+      <thead><tr><th>Cluster</th><th>Papers</th><th id="terms-head">Distinctive terms (click a row to zoom in)</th></tr></thead>
       <tbody id="tbody"></tbody>
     </table>
   </div>
@@ -84,6 +105,7 @@ const PALETTE = ["#2E91E5","#E15F99","#1CA71C","#FB0D0D","#DA16FF","#222A2A","#B
   "#479B55","#EEA6FB","#DC587D","#D626FF","#6E899C","#00B5F7","#B68E00","#C9FBE5","#FF0092","#22FFA7","#E3EE9E",
   "#86CE00","#BC7196","#7E7DCD","#FC6955","#E48F72"];
 const NOISE = "#c4c4c4";
+const HIDDEN = -2;  // label of papers outside the open cluster in drill-down mode
 const DEFAULT_CLUSTERS = 20, TITLE_LIMIT = 120, SHADE_ALPHA = 0.22;
 
 const $ = id => document.getElementById(id);
@@ -91,7 +113,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
 
 let D;  // payload from the server
-const S = { facet: null, method: "ward", minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
+const S = { facet: null, mode: "flat", path: [], perLevel: 6, method: "ward", minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
             pos: null, focus: -1, hover: -1, selected: -1, search: "", matches: null,
             view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
 let F;  // current facet's data
@@ -112,24 +134,56 @@ function cutTree(Z, n, t) {
   return Array.from({ length: n }, (_, i) => find(i));
 }
 
-function recluster() {
-  const n = F.ids.length;
+// Drill-down: tree node ids follow scipy, leaves 0..n-1 and merge row i as node n + i.
+function leavesOf(Z, n, v) {
+  const out = [], stack = [v];
+  while (stack.length) { const u = stack.pop(); if (u < n) out.push(u); else stack.push(Z[u - n][0], Z[u - n][1]); }
+  return out;
+}
+function splitNode(Z, n, root, k, minSize) {
+  // Split the highest merge among the current branches until there are k of at least minSize papers.
+  // Smaller branches split off on the way stay unclustered.
+  const size = v => v < n ? 1 : Z[v - n][3], big = [root], final = new Set();
+  while (big.length < k) {
+    let j = -1;
+    big.forEach((v, i) => { if (v >= n && !final.has(v) && (j < 0 || Z[v - n][2] > Z[big[j] - n][2])) j = i; });
+    if (j < 0) break;
+    const v = big[j], kids = Z[v - n].slice(0, 2).filter(c => size(c) >= minSize);
+    if (kids.length) big.splice(j, 1, ...kids); else final.add(v);  // keep it whole rather than dissolve it
+  }
+  return big;
+}
+function groupsFlat(n) {
   const raw = cutTree(F.linkages[S.method], n, S.threshold);
   const members = new Map();
   raw.forEach((r, i) => { if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
-  const groups = [...members.values()].filter(m => m.length >= S.minSize).sort((a, b) => b.length - a.length);
-  S.labels = new Int32Array(n).fill(-1);
-  S.clusters = groups.map((m, k) => {
+  return { scope: null, groups: [...members.values()].filter(m => m.length >= S.minSize).map(m => ({ members: m })) };
+}
+function groupsDrill(n) {
+  const Z = F.linkages[S.method], root = S.path.length ? S.path.at(-1).node : 2 * n - 2;
+  const nodes = splitNode(Z, n, root, S.perLevel, S.minSize);
+  return { scope: leavesOf(Z, n, root), groups: nodes.map(v => ({ node: v, members: leavesOf(Z, n, v) })) };
+}
+
+function recluster() {
+  const n = F.ids.length, drill = S.mode === "drill";
+  const { scope, groups } = drill ? groupsDrill(n) : groupsFlat(n);
+  groups.sort((a, b) => b.members.length - a.members.length);
+  S.labels = new Int32Array(n).fill(drill ? HIDDEN : -1);
+  if (scope) scope.forEach(i => S.labels[i] = -1);
+  const prefix = drill && S.path.length ? S.path.at(-1).name + "." : "";
+  S.clusters = groups.map(({ node, members: m }, k) => {
     m.forEach(i => S.labels[i] = k);
     let cx = 0, cy = 0;
     m.forEach(i => { cx += F.xy[i][0]; cy += F.xy[i][1]; });
-    return { k, members: m, cx: cx / m.length, cy: cy / m.length };
+    return { k, node, name: drill ? prefix + (k + 1) : String(k), members: m, cx: cx / m.length, cy: cy / m.length };
   });
   if (S.focus >= S.clusters.length) S.focus = -1;
   layout();
   renderTable();
   renderSummary();
-  drawCurve();
+  renderCrumbs();
+  if (!drill) drawCurve();
   draw();
 }
 
@@ -173,7 +227,18 @@ $("gravity").addEventListener("input", e => {
   S.gravity = e.target.value / 100; $("gravity-val").textContent = S.gravity.toFixed(2);
   layout(); draw();
 });
-$("linkage").addEventListener("change", e => { S.method = e.target.value; setThreshold(defaultThreshold()); recluster(); });
+$("perlevel").addEventListener("input", e => { S.perLevel = +e.target.value; $("perlevel-val").textContent = S.perLevel; recluster(); });
+$("linkage").addEventListener("change", e => {
+  S.method = e.target.value; S.path = []; setThreshold(defaultThreshold()); recluster();
+  if (S.mode === "drill") fitView();
+});
+$("modes").addEventListener("change", e => {
+  S.mode = e.target.value; S.path = []; S.focus = -1;
+  $("flat-settings").style.display = $("curve-wrap").style.display = S.mode === "flat" ? "" : "none";
+  $("drill-settings").style.display = S.mode === "drill" ? "" : "none";
+  $("terms-head").textContent = "Distinctive terms (click a row to " + (S.mode === "drill" ? "open its sub-clusters)" : "zoom in)");
+  recluster(); fitView(); renderDetails();
+});
 $("search").addEventListener("input", e => {
   const q = e.target.value.trim().toLowerCase();
   S.matches = q ? new Set(F.ids.map((id, i) => {
@@ -184,7 +249,7 @@ $("search").addEventListener("input", e => {
 
 // ---------- facet switch ----------
 function setFacet(f) {
-  S.facet = f; F = D.facets[f]; S.focus = -1; S.hover = -1; S.selected = -1;
+  S.facet = f; F = D.facets[f]; S.path = []; S.focus = -1; S.hover = -1; S.selected = -1;
   F.df = new Map();
   F.terms.forEach(ts => ts.forEach(t => F.df.set(t, (F.df.get(t) || 0) + 1)));
   setThreshold(S.threshold ?? defaultThreshold());
@@ -228,17 +293,44 @@ function animateTo(v) {
   anim = requestAnimationFrame(step);
 }
 function fitView(animate = true) {
-  const v = viewFor(boundsOf(F.ids.map((_, i) => i)));
-  F.fullScale = v.scale;
+  // The whole facet in flat mode, the open cluster in drill-down mode.
+  const all = F.ids.map((_, i) => i);
+  F.fullScale = viewFor(boundsOf(all)).scale;
+  const v = viewFor(boundsOf(all.filter(i => S.labels[i] !== HIDDEN)));
   if (animate) animateTo(v); else { S.view = v; draw(); }
 }
+function drillInto(k) {
+  const c = S.clusters[k];
+  if (c.members.length < 2) return;
+  S.path.push({ node: c.node, name: c.name, size: c.members.length });
+  S.hover = -1; recluster(); fitView();
+}
+function drillTo(level) {
+  if (level >= S.path.length) return;
+  S.path.length = level; S.hover = -1; recluster(); fitView();
+}
+function renderCrumbs() {
+  const el = $("crumbs");
+  if (S.mode !== "drill") { el.style.display = "none"; return; }
+  const parts = [{ name: `All (${F.ids.length})` }, ...S.path.map(p => ({ name: `${p.name} (${p.size})` }))];
+  el.innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p.name)}</b>` : `<a data-level="${i}">${esc(p.name)}</a>`).join(" › ");
+  el.style.display = "block";
+}
+$("crumbs").addEventListener("click", e => { const a = e.target.closest("a"); if (a) drillTo(+a.dataset.level); });
 function focusCluster(k) {
   S.focus = (S.focus === k) ? -1 : k;
   renderTable();
   if (S.focus < 0) fitView(); else animateTo(viewFor(boundsOf(S.clusters[k].members)));
 }
-$("fit").addEventListener("click", () => { S.focus = -1; renderTable(); fitView(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") { S.focus = -1; renderTable(); fitView(); } });
+$("fit").addEventListener("click", () => {
+  if (S.mode === "drill") { if (S.path.length) drillTo(0); else fitView(); return; }
+  S.focus = -1; renderTable(); fitView();
+});
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.target.tagName === "INPUT" && e.target.type === "search") return;
+  if (S.mode === "drill") { if (S.path.length) drillTo(S.path.length - 1); else fitView(); return; }
+  S.focus = -1; renderTable(); fitView();
+});
 
 canvas.addEventListener("wheel", e => {
   e.preventDefault(); animTarget = null;
@@ -265,6 +357,7 @@ window.addEventListener("mousemove", e => {
   if (mx < 0 || my < 0 || mx > S.W || my > S.H) { if (S.hover >= 0) { S.hover = -1; $("tip").style.display = "none"; draw(); } return; }
   let best = -1, bd = 10 * 10;
   for (let i = 0; i < F.ids.length; i++) {
+    if (S.labels[i] === HIDDEN) continue;
     const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]), d = (sx - mx) ** 2 + (sy - my) ** 2;
     if (d < bd) { bd = d; best = i; }
   }
@@ -272,6 +365,7 @@ window.addEventListener("mousemove", e => {
   showTip(best, mx, my);
 });
 canvas.addEventListener("dblclick", e => {
+  if (S.mode === "drill" && S.hover >= 0 && S.labels[S.hover] >= 0) { drillInto(S.labels[S.hover]); return; }
   const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
   animateTo({ x: wx, y: wy, scale: S.view.scale * 2.5 });
 });
@@ -281,7 +375,7 @@ function showTip(i, mx, my) {
   if (i < 0) { tip.style.display = "none"; return; }
   const p = D.papers[F.ids[i]], text = p.facets[S.facet] || "";
   const k = S.labels[i];
-  tip.innerHTML = `<b>${esc(p.title)}</b><span class="hint">${esc(p.byline)}${k >= 0 ? " · cluster " + k : ""}</span>` +
+  tip.innerHTML = `<b>${esc(p.title)}</b><span class="hint">${esc(p.byline)}${k >= 0 ? " · cluster " + S.clusters[k].name : ""}</span>` +
                   `<div style="margin-top:4px">${esc(text.length > 420 ? text.slice(0, 420) + "…" : text)}</div>`;
   tip.style.display = "block";
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -330,6 +424,11 @@ function render() {
       if ((pass === 0) !== (k < 0)) continue;
       const [sx, sy] = toScreen(S.pos[2 * i], S.pos[2 * i + 1]);
       if (sx < -10 || sy < -10 || sx > S.W + 10 || sy > S.H + 10) continue;
+      if (k === HIDDEN) {  // context outside the open cluster
+        ctx.globalAlpha = 0.07; ctx.fillStyle = NOISE;
+        ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.fill();
+        continue;
+      }
       visible.push(i);
       const dim = (S.focus >= 0 && k !== S.focus) || (S.matches && !S.matches.has(i));
       ctx.globalAlpha = dim ? 0.15 : 1;
@@ -338,7 +437,7 @@ function render() {
     }
   }
   ctx.globalAlpha = 1;
-  if (S.matches) for (const i of S.matches) ring(i, r + 3, "#000", 1.5);
+  if (S.matches) for (const i of S.matches) if (S.labels[i] !== HIDDEN) ring(i, r + 3, "#000", 1.5);
   if (S.selected >= 0) ring(S.selected, r + 4, "#000", 2.5);
   if (S.hover >= 0) ring(S.hover, r + 3, "#555", 1.5);
 
@@ -364,7 +463,7 @@ function render() {
     let x = 0, y = 0;
     c.members.forEach(i => { x += S.pos[2 * i]; y += S.pos[2 * i + 1]; });
     const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
-    halo(String(c.k), sx, sy, "#000");
+    halo(c.name, sx, sy, "#000");
   }
   ctx.textAlign = "left";
 }
@@ -417,13 +516,17 @@ function distinctiveTerms(members) {
 }
 function renderTable() {
   $("tbody").innerHTML = S.clusters.map(c =>
-    `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${c.k}</span></td>` +
+    `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${esc(c.name)}</span></td>` +
     `<td>${c.members.length}</td><td>${esc(distinctiveTerms(c.members))}</td></tr>`).join("");
 }
-$("tbody").addEventListener("click", e => { const tr = e.target.closest("tr.cl"); if (tr) focusCluster(+tr.dataset.k); });
+$("tbody").addEventListener("click", e => {
+  const tr = e.target.closest("tr.cl");
+  if (tr) (S.mode === "drill" ? drillInto : focusCluster)(+tr.dataset.k);
+});
 function renderSummary() {
-  const n = F.ids.length, noise = S.labels.filter(k => k < 0).length;
-  $("summary").textContent = `${S.clusters.length} clusters with at least ${S.minSize} papers; ` +
+  const n = S.labels.filter(k => k !== HIDDEN).length, noise = S.labels.filter(k => k === -1).length;
+  const where = S.mode === "drill" && S.path.length ? ` in cluster ${S.path.at(-1).name}` : "";
+  $("summary").textContent = `${S.clusters.length} clusters${where} with at least ${S.minSize} papers; ` +
     `${n - noise} of ${n} papers clustered, ${noise} unclustered (grey).` +
     (S.matches ? ` Search: ${S.matches.size} matches.` : "");
 }
@@ -434,7 +537,7 @@ function renderDetails() {
   if (p.doi) links.push(`<a href="https://doi.org/${esc(p.doi)}" target="_blank">DOI</a>`);
   $("details").innerHTML =
     `<div class="title">${esc(p.title)}</div>` +
-    `<div class="hint">${esc([p.byline, p.venue, p.item_type].filter(Boolean).join(" · "))}${k >= 0 ? " · cluster " + k : ""}</div>` +
+    `<div class="hint">${esc([p.byline, p.venue, p.item_type].filter(Boolean).join(" · "))}${k >= 0 ? " · cluster " + esc(S.clusters[k].name) : ""}</div>` +
     `<div>${links.join(" · ")}</div>` +
     D.facet_order.map(f => `<div class="facet">${esc(D.facet_names[f])}</div>` +
       `<div class="${f === S.facet ? "cur" : ""}">${esc(p.facets[f] || "—")}</div>`).join("") +
@@ -443,8 +546,15 @@ function renderDetails() {
 
 // ---------- save ----------
 $("save").addEventListener("click", async () => {
-  const clusters = Object.fromEntries(F.ids.map((id, i) => [id, S.labels[i]]));
-  const body = { facet: S.facet, linkage: S.method, threshold: S.threshold, min_size: S.minSize, clusters };
+  // Drill-down saves the open level: its papers with their cluster names, -1 for unclustered.
+  const clusters = Object.fromEntries(F.ids.flatMap((id, i) => {
+    const k = S.labels[i];
+    return k === HIDDEN ? [] : [[id, k < 0 ? -1 : S.mode === "drill" ? S.clusters[k].name : k]];
+  }));
+  const body = S.mode === "drill"
+    ? { facet: S.facet, mode: "drill", linkage: S.method, parent: S.path.at(-1)?.name ?? null,
+        clusters_per_level: S.perLevel, min_size: S.minSize, clusters }
+    : { facet: S.facet, mode: "flat", linkage: S.method, threshold: S.threshold, min_size: S.minSize, clusters };
   const r = await fetch("save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   $("save-status").textContent = r.ok ? (await r.json()).message : "Saving failed: " + r.status;
 });
@@ -456,7 +566,7 @@ fetch("data").then(r => r.json()).then(data => {
     `<label><input type="radio" name="facet" value="${f}"${i ? "" : " checked"}> ${esc(D.facet_names[f])}</label>`).join("");
   $("facets").addEventListener("change", e => setFacet(e.target.value));
   $("linkage").innerHTML = D.linkages.map(m => `<option>${m}</option>`).join("");
-  $("minsize-val").textContent = S.minSize; $("gravity-val").textContent = "0.00";
+  $("minsize-val").textContent = S.minSize; $("perlevel-val").textContent = S.perLevel; $("gravity-val").textContent = "0.00";
   for (const f of Object.values(D.facets)) {
     // Shading radius in layout units: a few percent of the layout's size.
     const xs = f.xy.map(p => p[0]), ys = f.xy.map(p => p[1]);

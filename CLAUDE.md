@@ -38,7 +38,7 @@ output already exists, so they can be stopped and rerun.
 | 2 | `step_2_build_vocab.py` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3, UMAP 15-D and 2-D) + `papers.json` | GPU optional |
-| 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` | — |
+| 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (drill-down: `<facet>_drill_<cluster>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
@@ -50,7 +50,9 @@ output already exists, so they can be stopped and rerun.
   full vocabulary is ~160k tokens. Papers are cut to 24k tokens, keeping the start and the end.
 - Step 5: a Flask server computes the hierarchical cluster trees (15-D UMAP space, four
   linkages) once and serves them with the paper data. `cluster_ui.html` does everything else in the
-  browser on a canvas: cutting the tree at the threshold, cluster shading, cluster gravity (pulling
+  browser on a canvas. Two modes: a flat cut of the tree at one distance threshold, or drill-down,
+  which splits the tree into a few large clusters (its highest merges) and opens any of them into its
+  own sub-clusters (named 2, 2.3, 2.3.1, ...; Esc or the breadcrumb goes back up). Also cluster shading, cluster gravity (pulling
   points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
   when zoomed in, and search.
 

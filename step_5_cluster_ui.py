@@ -2,13 +2,16 @@
 
 Papers are clustered hierarchically in step 4's 15-D UMAP space and drawn on its 2-D UMAP.
 This server computes the cluster trees once; cluster_ui.html cuts them, draws and zooms in the
-browser, so every slider updates instantly. Run it, then open http://localhost:8050 (from another
-machine: ssh -L 8050:localhost:8050 <host>, or set CLUSTER_UI_HOST to the Tailscale address).
+browser, so every slider updates instantly. Two modes: a flat cut of the tree at one distance, or
+drill-down, which splits the tree into a few large clusters and opens each into its sub-clusters.
+Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
+or set CLUSTER_UI_HOST to the Tailscale address).
 """
 
 import gzip
 import json
 import os
+import re
 from pathlib import Path
 
 from flask import Flask, Response, abort, request, send_file
@@ -99,8 +102,14 @@ def save():
     record = request.get_json()
     if record.get("facet") not in FACETS:
         abort(400)
+    name = record["facet"]
+    if record.get("mode") == "drill":  # one file per opened cluster, e.g. method_drill_3.2.json
+        parent = record.get("parent") or "all"
+        if not re.fullmatch(r"all|\d+(\.\d+)*", parent):
+            abort(400)
+        name += f"_drill_{parent}"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    path = OUTPUT_DIR / f"{record['facet']}.json"
+    path = OUTPUT_DIR / f"{name}.json"
     path.write_text(json.dumps(record, indent=2), encoding="utf-8")
     n = len(set(record["clusters"].values()) - {-1})
     return {"message": f"Saved {n} clusters to {path}"}
