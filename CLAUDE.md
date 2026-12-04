@@ -37,7 +37,7 @@ output already exists, so they can be stopped and rerun.
 | 1 | `step_1_pdf_to_md.py [--pipeline standard]` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `step_2_build_vocab.py` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; UMAP 15-D, consensus tree over 8 UMAP seeds, PCA 50-D, UMAP 2-D) + `papers.json` | GPU optional |
+| 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; UMAP 15-D, consensus tree over 8 UMAP seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (drill-down: `<facet>_drill_<cluster>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
@@ -53,7 +53,9 @@ output already exists, so they can be stopped and rerun.
   artificial cluster. Step 3 now asks for an empty field instead.
 - Cluster spaces, measured on goal/method (20 ward clusters): UMAP 15-D keeps 62-67% of the
   clustering when 10% of papers are dropped and 71-76% across seeds; the consensus tree 65-73% and
-  80-84%. PCA and the raw embeddings are less stable (34-53%): the raw space is a near-continuum.
+  80-84%. PCA 50-D and the raw embeddings were less stable (34-53%) and were dropped: distances in
+  that many dimensions barely separate clusters, so ward splits a near-continuum. Cluster only after
+  strong reduction (UMAP to 15-D).
 - Step 5: a Flask server computes the hierarchical cluster trees (15-D UMAP space, four
   linkages) once and serves them with the paper data. `cluster_ui.html` does everything else in the
   browser on a canvas. Two modes: a flat cut of the tree at one distance threshold, or drill-down,

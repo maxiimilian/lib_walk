@@ -49,7 +49,7 @@ FACET_TERMS = {
 }
 LINKAGES = ("ward", "average", "complete", "single")
 # Spaces to cluster in (step 4); the consensus space is a finished tree with a single linkage.
-SPACES = {"umap": "UMAP 15-D", "consensus": "UMAP consensus (8 seeds)", "pca": "PCA 50-D"}
+SPACES = {"umap": "UMAP 15-D", "consensus": "UMAP consensus (8 seeds)"}
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
 
@@ -78,7 +78,6 @@ def build_payload() -> dict:
             "linkages": {
                 "umap": {m: np.round(linkage(npz["cluster_space"], method=m), 6).tolist() for m in LINKAGES},
                 "consensus": {"average": np.round(npz["consensus_linkage"], 6).tolist()},
-                "pca": {m: np.round(linkage(npz["pca_space"], method=m), 6).tolist() for m in LINKAGES},
             },
             "terms": [sorted({t for vf in FACET_TERMS[facet] for t in papers[i]["terms"][vf]}) for i in ids],
         }

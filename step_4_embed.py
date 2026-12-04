@@ -1,8 +1,8 @@
 """Step 4: Embed each summary facet and reduce it with UMAP for clustering and plotting.
 
-Three spaces to cluster in, chosen in the UI: UMAP 15-D (one seed), a consensus tree over several
-UMAP seeds (more stable, same character), and PCA 50-D (deterministic, but its clusters are less
-stable: the raw embeddings form a near-continuum that ward splits arbitrarily).
+Two spaces to cluster in, chosen in the UI: UMAP 15-D (one seed) and a consensus tree over several
+UMAP seeds (more stable, same character). PCA was tried and dropped: its clusters were far less
+stable, as ward splits the near-continuum of the raw embeddings arbitrarily.
 """
 
 import json
@@ -14,7 +14,6 @@ import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
 from sentence_transformers import SentenceTransformer
-from sklearn.decomposition import PCA
 from umap import UMAP
 
 from zotero_db import load_metadata
@@ -45,7 +44,6 @@ CLUSTER_DIMS = 15     # UMAP target dimensions for clustering
 CLUSTER_MIN_DIST = 0.0  # Packs neighbors tightly, which helps clustering
 PLOT_MIN_DIST = 0.1     # Spreads points a little for a readable 2D plot
 SEED = 42
-PCA_DIMS = 50
 CONSENSUS_SEEDS = 8                    # UMAP runs whose clusterings are combined
 CONSENSUS_CUTS = (10, 15, 20, 30, 40)  # Cluster counts per run that vote on which papers belong together
 
@@ -103,11 +101,6 @@ def consensus_linkage(emb: np.ndarray) -> np.ndarray:
     return linkage(squareform(dist, checks=False), "average")
 
 
-def extra_spaces(emb: np.ndarray) -> dict[str, np.ndarray]:
-    return {
-        "pca_space": PCA(PCA_DIMS, random_state=SEED).fit_transform(emb).astype(np.float32),
-        "consensus_linkage": consensus_linkage(emb),
-    }
 
 
 def main() -> None:
@@ -146,7 +139,7 @@ def main() -> None:
             embedding=emb,
             cluster_space=reduce(emb, CLUSTER_DIMS, CLUSTER_MIN_DIST),
             plot_space=reduce(emb, 2, PLOT_MIN_DIST),
-            **extra_spaces(emb),
+            consensus_linkage=consensus_linkage(emb),
         )
     print(f"Saved embeddings of {len(papers)} papers to {OUTPUT_DIR}")
 
