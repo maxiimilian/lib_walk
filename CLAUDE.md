@@ -100,7 +100,7 @@ each GPU's memory, so they cannot run at the same time.
 - `uv add`/`uv remove` once deleted `nvidia/cudnn` from the venv while the package stayed registered
   (torch: `libcudnn.so.9: cannot open shared object file`). Fix: `uv sync` with
   `--reinstall-package=<pkg>` for every `nvidia-*` package.
-- Throughput on GPU 2 alone: step 3 ~13 h for the library (bound by long prompts), step 2 ~1.5 h
+- Throughput on GPU 2 alone: step 3 ~5.5 h for the library (bound by long prompts), step 2 ~1.5 h
   (extraction ~1 h, merging and alias check the rest).
 
 ## Known issues
