@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 from transformers import AutoTokenizer
 
-from step_2_build_vocab import CACHE_PATH, VOCAB_PATH, norm
+from step_2_build_vocab import CACHE_PATH, VOCAB_PATH, entry_lookup
 
 INPUT_DIR = Path("data/2_lib_json")
 OUTPUT_DIR = Path("data/4_summaries")
@@ -133,14 +133,13 @@ def load_paper_vocab() -> dict[str, list[dict]]:
     The whole vocabulary is far too long for one prompt, so each paper only sees the
     entries for its own terms.
     """
-    entries = json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"]
-    entry_of = {(e["facet"], norm(t)): e for e in entries for t in (e["canonical"], *e["aliases"])}
+    lookup = entry_lookup(json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"])
     paper_vocab = {}
     for paper_id, terms in json.loads(CACHE_PATH.read_text(encoding="utf-8")).items():
         found = {}
         for facet, facet_terms in terms.items():
             for t in facet_terms:
-                if e := entry_of.get((facet, norm(t))):
+                if e := lookup(facet, t):
                     found[(facet, e["canonical"])] = e
         paper_vocab[paper_id] = list(found.values())
     return paper_vocab

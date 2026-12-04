@@ -24,6 +24,11 @@ only, one facet at a time, tuned by hand in an interactive UI.
   so summaries name each concept the same way. The vocabulary must only unify names of the same
   concept, never generalize: bge already scores distinct concepts such as stable vs. unstable
   stratification above 0.8.
+- Vocabulary ablation (100 papers): without it, 10-23 percentage points more of each paper's
+  nearest neighbours change than with a plain rerun, and canonical names appear half as often (27%
+  vs. 59%). Neighbours do not agree better with the papers' own text either way, and acronyms are
+  written out equally well without it (step 3's prompt rule). So it keeps wording consistent across
+  the library; it is kept, but frozen, so new papers need no rebuild.
 - Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, path from `ZOTERO_DB`, default
   `data/zotero.sqlite`). Production will point it at the live library.
 
@@ -35,7 +40,7 @@ output already exists, so they can be stopped and rerun.
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
 | 1 | `step_1_pdf_to_md.py [--pipeline standard]` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
-| 2 | `step_2_build_vocab.py` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
+| 2 | `step_2_build_vocab.py [--rebuild]` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (drill-down: `<facet>_drill_<cluster>.json`) | — |
@@ -46,6 +51,12 @@ output already exists, so they can be stopped and rerun.
   spelling variants, abbreviations and true synonyms. A second pass checks every alias against its
   canonical term and drops anything narrower, broader or merely related (about 75% of aliases;
   "when in doubt, reject"). Entries need at least 2 papers. Unmapped terms keep the paper's wording.
+  Once `vocabulary.json` exists, it is frozen: a rerun only extracts terms for new papers and prints
+  the share of their terms that have an entry next to the library's. `--rebuild` recomputes the
+  vocabulary from all papers (~1.5 h); worth it when new papers' coverage drops well below the
+  library's (~43%), but it also changes the wording of later summaries relative to earlier ones.
+- Terms map to entries by exact match or, failing that, a spelling variant (hyphens, plurals, an
+  acronym in parentheses) that points to only one entry (`entry_lookup` in step 2).
 - Step 3: each prompt carries only the vocabulary entries for that paper's own step 2 terms. The
   full vocabulary is ~160k tokens. Papers are cut to 24k tokens, keeping the start and the end.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
@@ -126,7 +137,7 @@ each GPU's memory, so they cannot run at the same time.
 
 - 11 PDFs fail inside docling's VLM pipeline every time; retry them with `--pipeline standard`.
 - Step 2 only reads the first 12k characters of each paper.
-- Step 2 is not incremental: new papers change the term clusters and thus most canonicalization
-  batches, so adding papers recomputes most of the vocabulary (~1.5 h on one GPU).
+- A vocabulary rebuild is not incremental: new papers change the term clusters and thus most
+  canonicalization batches, so `--rebuild` recomputes most of the vocabulary (~1.5 h on one GPU).
 - UMAP layouts and cluster numbers change when papers are added, so saved clusters are not stable
   as the library grows. The consensus tree reduces but does not remove this.

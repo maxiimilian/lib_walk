@@ -1,6 +1,13 @@
-"""Step 2 (1000+ papers): Extract terms, pre-cluster per facet, and build vocabulary.json."""
+"""Step 2 (1000+ papers): Extract terms, pre-cluster per facet, and build vocabulary.json.
 
+Once vocabulary.json exists, the vocabulary is frozen: new papers only get their terms extracted, and
+step 3 maps those onto the existing entries. Rebuilding (--rebuild) changes most entries and takes
+~1.5 h on one GPU, so do it only when new papers' coverage drops well below the library's.
+"""
+
+import argparse
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
@@ -283,6 +290,27 @@ def recover_lost_terms(batch: list[list[str]], result: FacetBatch) -> tuple[list
     return entries, lost
 
 
+def entry_lookup(entries: list[dict]) -> Callable[[str, str], dict | None]:
+    """Find the vocabulary entry for a (facet, term): exact match, else a spelling variant.
+
+    Spelling variants that would match more than one entry are left out.
+    """
+    exact = {(e["facet"], norm(t)): e for e in entries for t in (e["canonical"], *e["aliases"])}
+    by_spelling: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for e in entries:
+        for t in (e["canonical"], *e["aliases"]):
+            if e not in by_spelling[(e["facet"], spelling_key(t))]:
+                by_spelling[(e["facet"], spelling_key(t))].append(e)
+    spelling = {k: es[0] for k, es in by_spelling.items() if len(es) == 1}
+    return lambda facet, term: exact.get((facet, norm(term))) or spelling.get((facet, spelling_key(term)))
+
+
+def coverage(papers: list[dict[str, list[str]]], lookup: Callable[[str, str], dict | None]) -> float:
+    """Share of the papers' extracted terms that have a vocabulary entry."""
+    found = [lookup(f, t) is not None for p in papers for f in FACETS for t in p[f]]
+    return sum(found) / max(len(found), 1)
+
+
 def merge_entries(entries: list[VocabEntry]) -> list[VocabEntry]:
     """Merge entries from different batches that ended up with the same canonical name."""
     merged: dict[str, VocabEntry] = {}
@@ -355,7 +383,7 @@ def canonicalize_facet(
     return sorted(out, key=lambda e: -e["n_papers"])
 
 
-def main() -> None:
+def main(rebuild: bool = False) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     cache: dict[str, dict[str, list[str]]] = (
         json.loads(CACHE_PATH.read_text(encoding="utf-8")) if CACHE_PATH.exists() else {}
@@ -365,6 +393,7 @@ def main() -> None:
     )
 
     pending = [p for p in sorted(INPUT_DIR.glob("*.json")) if p.stem not in cache]
+    new = []
     if pending:
         with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
             futures = {pool.submit(extract_terms, p): p for p in pending}
@@ -372,10 +401,19 @@ def main() -> None:
                 doc_path = futures[fut]
                 try:
                     cache[doc_path.stem] = fut.result()
+                    new.append(doc_path.stem)
                 except Exception as exc:
                     tqdm.write(f"FAILED {doc_path.name}: {exc}")
                     continue
                 CACHE_PATH.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+
+    if VOCAB_PATH.exists() and not rebuild:
+        lookup = entry_lookup(json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"])
+        library = coverage(list(cache.values()), lookup)
+        print(f"Vocabulary frozen: kept {VOCAB_PATH}. Terms with an entry: {library:.0%} in the library", end="")
+        print(f", {coverage([cache[i] for i in new], lookup):.0%} in the {len(new)} new papers." if new else ".")
+        print("Run with --rebuild to recompute the vocabulary from all papers.")
+        return
 
     encoder = SentenceTransformer(EMBED_MODEL)
     all_entries: list[dict] = []
@@ -387,4 +425,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rebuild", action="store_true", help="recompute vocabulary.json from all papers' terms")
+    main(parser.parse_args().rebuild)
