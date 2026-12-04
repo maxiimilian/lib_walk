@@ -1,7 +1,7 @@
 """Step 4: Embed each summary facet and reduce it with UMAP for clustering and plotting.
 
-Two spaces to cluster in, chosen in the UI: UMAP 15-D (one seed) and a consensus tree over several
-UMAP seeds (more stable, same character). PCA was tried and dropped: its clusters were far less
+Papers are clustered by a consensus tree over several UMAP 15-D runs with different seeds, which
+is more stable than any single run. PCA 50-D was tried and dropped: its clusters were far less
 stable, as ward splits the near-continuum of the raw embeddings arbitrarily.
 """
 
@@ -137,7 +137,6 @@ def main() -> None:
             OUTPUT_DIR / f"{facet}.npz",
             ids=np.array(ids),
             embedding=emb,
-            cluster_space=reduce(emb, CLUSTER_DIMS, CLUSTER_MIN_DIST),
             plot_space=reduce(emb, 2, PLOT_MIN_DIST),
             consensus_linkage=consensus_linkage(emb),
         )

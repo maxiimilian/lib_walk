@@ -37,7 +37,7 @@ output already exists, so they can be stopped and rerun.
 | 1 | `step_1_pdf_to_md.py [--pipeline standard]` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `step_2_build_vocab.py` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; UMAP 15-D, consensus tree over 8 UMAP seeds, UMAP 2-D) + `papers.json` | GPU optional |
+| 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (drill-down: `<facet>_drill_<cluster>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
@@ -51,13 +51,14 @@ output already exists, so they can be stopped and rerun.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
   text.', from book front matter and indexes) are left out of that facet; they formed one
   artificial cluster. Step 3 now asks for an empty field instead.
-- Cluster spaces, measured on goal/method (20 ward clusters): UMAP 15-D keeps 62-67% of the
-  clustering when 10% of papers are dropped and 71-76% across seeds; the consensus tree 65-73% and
-  80-84%. PCA 50-D and the raw embeddings were less stable (34-53%) and were dropped: distances in
-  that many dimensions barely separate clusters, so ward splits a near-continuum. Cluster only after
-  strong reduction (UMAP to 15-D).
-- Step 5: a Flask server computes the hierarchical cluster trees (15-D UMAP space, four
-  linkages) once and serves them with the paper data. `cluster_ui.html` does everything else in the
+- Clustering: step 4 runs UMAP to 15-D with 8 seeds, cuts each run's ward tree at 10-40 clusters,
+  and builds an average-linkage tree over how often two papers share a cluster (the consensus
+  tree). It is the only clustering. Measured on goal/method (20 clusters): a single UMAP run keeps
+  62-67% of the clustering when 10% of papers are dropped and 71-76% across seeds; the consensus
+  tree 65-73% and 80-84%. PCA 50-D and the raw embeddings were less stable (34-53%) and were
+  dropped: distances in that many dimensions barely separate clusters, so ward splits a
+  near-continuum. Cluster only after strong reduction.
+- Step 5: a Flask server serves step 4's consensus trees with the paper data. `cluster_ui.html` does everything else in the
   browser on a canvas. Two modes: a flat cut of the tree at one distance threshold, or drill-down,
   which splits the tree into a few large clusters (its highest merges) and opens any of them into its
   own sub-clusters (named 2, 2.3, 2.3.1, ...; Esc or the breadcrumb goes back up). Also cluster shading, cluster gravity (pulling
@@ -128,4 +129,4 @@ each GPU's memory, so they cannot run at the same time.
 - Step 2 is not incremental: new papers change the term clusters and thus most canonicalization
   batches, so adding papers recomputes most of the vocabulary (~1.5 h on one GPU).
 - UMAP layouts and cluster numbers change when papers are added, so saved clusters are not stable
-  as the library grows. The consensus space reduces but does not remove this.
+  as the library grows. The consensus tree reduces but does not remove this.

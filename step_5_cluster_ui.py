@@ -1,6 +1,6 @@
 """Step 5: Interactive clustering UI. Pick a facet, tune the clustering live, and save the clusters.
 
-Papers are clustered hierarchically in step 4's 15-D UMAP space and drawn on its 2-D UMAP.
+Papers are clustered by step 4's consensus tree (over 8 UMAP 15-D runs) and drawn on its 2-D UMAP.
 This server computes the cluster trees once; cluster_ui.html cuts them, draws and zooms in the
 browser, so every slider updates instantly. Two modes: a flat cut of the tree at one distance, or
 drill-down, which splits the tree into a few large clusters and opens each into its sub-clusters.
@@ -21,7 +21,6 @@ from threading import Thread
 
 from flask import Flask, Response, abort, request, send_file
 import numpy as np
-from scipy.cluster.hierarchy import linkage
 from sentence_transformers import SentenceTransformer
 
 from acronyms import build_acronyms, expand
@@ -47,9 +46,6 @@ FACET_TERMS = {
     "data_and_regime": ("data_regimes",),
     "findings": ("goals", "methods", "data_regimes"),
 }
-LINKAGES = ("ward", "average", "complete", "single")
-# Spaces to cluster in (step 4); the consensus space is a finished tree with a single linkage.
-SPACES = {"umap": "UMAP 15-D", "consensus": "UMAP consensus (8 seeds)"}
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
 
@@ -75,16 +71,12 @@ def build_payload() -> dict:
             "ids": ids,
             "xy": np.round(npz["plot_space"].astype(float), 4).tolist(),
             # Rows [cluster a, cluster b, distance, size] in scipy's format; the browser cuts them.
-            "linkages": {
-                "umap": {m: np.round(linkage(npz["cluster_space"], method=m), 6).tolist() for m in LINKAGES},
-                "consensus": {"average": np.round(npz["consensus_linkage"], 6).tolist()},
-            },
+            "linkage": np.round(npz["consensus_linkage"], 6).tolist(),
             "terms": [sorted({t for vf in FACET_TERMS[facet] for t in papers[i]["terms"][vf]}) for i in ids],
         }
     return {
         "facet_order": list(FACETS),
         "facet_names": FACET_NAMES,
-        "spaces": SPACES,
         "facets": facets,
         "papers": {
             i: {

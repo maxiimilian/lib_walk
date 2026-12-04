@@ -62,10 +62,6 @@
     <label><input type="radio" name="mode" value="flat" checked> Flat cut</label>
     <label><input type="radio" name="mode" value="drill"> Drill-down</label>
   </div>
-  <label class="h">Cluster space</label>
-  <select id="space"></select>
-  <label class="h">Linkage</label>
-  <select id="linkage"></select>
   <div id="flat-settings">
     <label class="h">Distance threshold</label>
     <div class="row"><input type="range" id="threshold" min="0" max="1000"><span class="val" id="threshold-val"></span></div>
@@ -132,25 +128,26 @@ const PALETTE = ["#2E91E5","#E15F99","#1CA71C","#FB0D0D","#DA16FF","#222A2A","#B
   "#86CE00","#BC7196","#7E7DCD","#FC6955","#E48F72"];
 const NOISE = "#c4c4c4";
 const HIDDEN = -2;  // label of papers outside the open cluster in drill-down mode
-const DEFAULT_CLUSTERS = 20, TITLE_LIMIT = 120, SHADE_ALPHA = 0.22;
+const DEFAULT_CLUSTERS = 20, MAX_CLUSTERS = 150, TITLE_LIMIT = 120, SHADE_ALPHA = 0.22;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
 
 let D;  // payload from the server
-const S = { facet: null, space: "umap", compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, method: "ward", minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
+const S = { facet: null, compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
             pos: null, focus: -1, hover: -1, selected: -1, matches: null,
             query: { kind: "text", q: "" }, ranked: null, topK: 20,
             view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
 let F;  // current facet's data
 
 // ---------- clustering ----------
-const tree = (G = F) => G.linkages[S.space][S.method];
+// Consensus tree from step 4: average linkage over how often papers share a cluster across UMAP seeds.
+const tree = (G = F) => G.linkage;
 function heights() { return tree().map(r => r[2]); }
 
 function cutTree(Z, n, t, maxMerges = Infinity) {
-  // Merges with distance <= t, in order; scipy's linkages for these methods are monotone.
+  // Merges with distance <= t, in order; average linkage is monotone.
   const parent = new Int32Array(n).map((_, i) => i);
   const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
   const rep = new Int32Array(2 * n);
@@ -250,11 +247,11 @@ function layout() {
   }
 }
 
-// ---------- threshold slider (log scale from ~n/2 clusters to 1) ----------
+// ---------- threshold slider (linear, from MAX_CLUSTERS clusters to 1) ----------
+// Consensus distances are the share of UMAP runs that keep two papers apart, so 0-1 and linear.
 function thresholdRange() {
   const h = heights().slice().sort((a, b) => a - b);
-  const hi = h[h.length - 1];
-  return [Math.max(h[Math.floor(h.length / 2)], hi / 1e4), hi];
+  return [h[Math.max(h.length - MAX_CLUSTERS, 0)], h[h.length - 1]];
 }
 function defaultThreshold() {
   const h = heights().slice().sort((a, b) => a - b);
@@ -264,12 +261,12 @@ function defaultThreshold() {
 function setThreshold(t) {
   const [lo, hi] = thresholdRange();
   S.threshold = Math.min(Math.max(t, lo), hi);
-  $("threshold").value = Math.round(1000 * Math.log(S.threshold / lo) / Math.log(hi / lo));
+  $("threshold").value = Math.round(1000 * (S.threshold - lo) / (hi - lo));
   $("threshold-val").textContent = S.threshold.toPrecision(3);
 }
 $("threshold").addEventListener("input", e => {
   const [lo, hi] = thresholdRange();
-  S.threshold = lo * Math.pow(hi / lo, e.target.value / 1000);
+  S.threshold = lo + (hi - lo) * e.target.value / 1000;
   $("threshold-val").textContent = S.threshold.toPrecision(3);
   recluster();
 });
@@ -279,14 +276,6 @@ $("gravity").addEventListener("input", e => {
   layout(); draw();
 });
 $("perlevel").addEventListener("input", e => { S.perLevel = +e.target.value; $("perlevel-val").textContent = S.perLevel; recluster(); });
-$("space").addEventListener("change", e => {
-  S.space = e.target.value;
-  const methods = Object.keys(F.linkages[S.space]);
-  if (!methods.includes(S.method)) S.method = methods[0];
-  $("linkage").innerHTML = methods.map(m => `<option${m === S.method ? " selected" : ""}>${m}</option>`).join("");
-  S.path = []; setThreshold(defaultThreshold()); recluster();
-  if (S.mode === "drill") fitView();
-});
 $("compare").addEventListener("change", e => {
   S.compare = e.target.value; S.bridges = null; S.partner = -1;
   $("bridge-row").style.display = S.compare ? "" : "none";
@@ -317,10 +306,6 @@ $("bridges").addEventListener("click", e => {
   S.selected = a; S.partner = b; renderDetails();
   const v = viewFor(boundsOf([a, b]));
   animateTo({ ...v, scale: Math.min(v.scale, 8 * F.fullScale) });
-});
-$("linkage").addEventListener("change", e => {
-  S.method = e.target.value; S.path = []; setThreshold(defaultThreshold()); recluster();
-  if (S.mode === "drill") fitView();
 });
 $("modes").addEventListener("change", e => {
   S.mode = e.target.value; S.path = []; S.focus = -1;
@@ -652,16 +637,16 @@ function drawCurve() {
   curve.width = w * dpr; curve.height = h * dpr; cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const hs = heights().slice().sort((a, b) => a - b), [lo, hi] = thresholdRange(), n = hs.length + 1;
   const L = 34, R = 6, T = 6, B = 18;
-  const X = t => L + (w - L - R) * Math.log(t / lo) / Math.log(hi / lo);
+  const X = t => L + (w - L - R) * (t - lo) / (hi - lo);
   const Y = c => T + (h - T - B) * (1 - Math.log(c) / Math.log(n));
   cctx.clearRect(0, 0, w, h);
   cctx.strokeStyle = "#eee"; cctx.fillStyle = "#888"; cctx.font = "10px system-ui"; cctx.lineWidth = 1;
   for (const c of [1, 10, 100, 1000].filter(c => c <= n)) {
     cctx.beginPath(); cctx.moveTo(L, Y(c)); cctx.lineTo(w - R, Y(c)); cctx.stroke(); cctx.fillText(c, 4, Y(c) + 3);
   }
-  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) {
-    const v = m * 10 ** e; if (v < lo || v > hi) continue;
-    cctx.fillText(+v.toPrecision(2), X(v) - 6, h - 4);
+  for (let j = 0; j <= 4; j++) {
+    const v = lo + (hi - lo) * j / 4;
+    cctx.fillText(v.toFixed(2), Math.min(X(v) - 8, w - 24), h - 4);
   }
   // Step line: merge i (sorted by distance) takes the count from n - i to n - i - 1 clusters.
   cctx.strokeStyle = "#5b6ee1"; cctx.lineWidth = 1.5; cctx.beginPath();
@@ -671,7 +656,7 @@ function drawCurve() {
   cctx.stroke();
   cctx.strokeStyle = "red"; cctx.beginPath(); cctx.moveTo(X(S.threshold), T); cctx.lineTo(X(S.threshold), h - B); cctx.stroke();
   curve.onclick = e => {
-    const x = e.offsetX, t = lo * Math.pow(hi / lo, (x - L) / (w - L - R));
+    const x = e.offsetX, t = lo + (hi - lo) * (x - L) / (w - L - R);
     setThreshold(t); recluster();
   };
 }
@@ -735,9 +720,9 @@ $("save").addEventListener("click", async () => {
     return k === HIDDEN ? [] : [[id, k < 0 ? -1 : S.mode === "drill" ? S.clusters[k].name : k]];
   }));
   const body = S.mode === "drill"
-    ? { facet: S.facet, mode: "drill", space: S.space, linkage: S.method, parent: S.path.at(-1)?.name ?? null,
+    ? { facet: S.facet, mode: "drill", parent: S.path.at(-1)?.name ?? null,
         clusters_per_level: S.perLevel, min_size: S.minSize, clusters }
-    : { facet: S.facet, mode: "flat", space: S.space, linkage: S.method, threshold: S.threshold, min_size: S.minSize, clusters };
+    : { facet: S.facet, mode: "flat", threshold: S.threshold, min_size: S.minSize, clusters };
   const r = await fetch("save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   $("save-status").textContent = r.ok ? (await r.json()).message : "Saving failed: " + r.status;
 });
@@ -748,8 +733,6 @@ fetch("data").then(r => r.json()).then(data => {
   $("facets").innerHTML = D.facet_order.filter(f => D.facets[f]).map((f, i) =>
     `<label><input type="radio" name="facet" value="${f}"${i ? "" : " checked"}> ${esc(D.facet_names[f])}</label>`).join("");
   $("facets").addEventListener("change", e => setFacet(e.target.value));
-  $("space").innerHTML = Object.entries(D.spaces).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
-  $("linkage").innerHTML = Object.keys(Object.values(D.facets)[0].linkages[S.space]).map(m => `<option>${m}</option>`).join("");
   $("minsize-val").textContent = S.minSize; $("perlevel-val").textContent = S.perLevel; $("topk-val").textContent = S.topK; $("gravity-val").textContent = "0.00";
   for (const f of Object.values(D.facets)) {
     // Shading radius in layout units: a few percent of the layout's size.
