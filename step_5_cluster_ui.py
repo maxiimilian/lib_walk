@@ -6,6 +6,9 @@ browser, so every slider updates instantly. Two modes: a flat cut of the tree at
 drill-down, which splits the tree into a few large clusters and opens each into its sub-clusters.
 Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
 or set CLUSTER_UI_HOST to the Tailscale address).
+
+Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
+on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU.
 """
 
 import gzip
@@ -13,18 +16,21 @@ import json
 import os
 import re
 from pathlib import Path
+from threading import Thread
 
 from flask import Flask, Response, abort, request, send_file
 import numpy as np
 from scipy.cluster.hierarchy import linkage
+from sentence_transformers import SentenceTransformer
 
-from step_4_embed import FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
+from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
 
 OUTPUT_DIR = Path("data/6_clusters")
 PAGE = Path(__file__).with_name("cluster_ui.html")
 # e.g. CLUSTER_UI_HOST=$(tailscale ip -4) to reach the UI over Tailscale
 HOST = os.environ.get("CLUSTER_UI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CLUSTER_UI_PORT", "8050"))
+SEARCH_DEVICE = "cpu"  # One short query at a time is fast enough on CPU and keeps the GPUs free
 
 FACET_NAMES = {
     "goal": "Goal", "method": "Method", "datasets": "Datasets", "data_and_regime": "Data & regime",
@@ -85,6 +91,14 @@ def build_payload() -> dict:
 
 app = Flask(__name__)
 payload_gz = b""
+embeddings: dict[str, np.ndarray] = {}    # facet -> normalized bge-m3 embeddings, rows in payload order
+row_of: dict[str, dict[str, int]] = {}    # facet -> paper id -> row
+encoder: SentenceTransformer | None = None  # loaded in the background at startup
+
+
+def load_encoder() -> None:
+    global encoder
+    encoder = SentenceTransformer(EMBED_MODEL, device=SEARCH_DEVICE)
 
 
 @app.get("/")
@@ -95,6 +109,27 @@ def page():
 @app.get("/data")
 def data():
     return Response(payload_gz, mimetype="application/json", headers={"Content-Encoding": "gzip"})
+
+
+@app.get("/search")
+def search():
+    """Cosine similarity of every paper in the facet to a text query (q) or to one paper (paper)."""
+    facet = request.args.get("facet")
+    if facet not in embeddings:
+        abort(400)
+    emb = embeddings[facet]
+    if paper := request.args.get("paper"):
+        if paper not in row_of[facet]:
+            abort(404)
+        query = emb[row_of[facet][paper]]
+    else:
+        q = request.args.get("q", "").strip()
+        if not q:
+            abort(400)
+        if encoder is None:
+            abort(503)  # still loading
+        query = encoder.encode(q, normalize_embeddings=True)
+    return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
 
 
 @app.post("/save")
@@ -117,7 +152,14 @@ def save():
 
 def main() -> None:
     global payload_gz
+    Thread(target=load_encoder, daemon=True).start()
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
+    for facet in FACETS:
+        path = EMBED_DIR / f"{facet}.npz"
+        if path.exists():
+            npz = np.load(path)
+            embeddings[facet] = npz["embedding"]
+            row_of[facet] = {i: r for r, i in enumerate(npz["ids"].tolist())}
     print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{HOST}:{PORT}")
     app.run(host=HOST, port=PORT)
 

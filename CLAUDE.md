@@ -54,7 +54,9 @@ output already exists, so they can be stopped and rerun.
   which splits the tree into a few large clusters (its highest merges) and opens any of them into its
   own sub-clusters (named 2, 2.3, 2.3.1, ...; Esc or the breadcrumb goes back up). Also cluster shading, cluster gravity (pulling
   points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
-  when zoomed in, and search.
+  when zoomed in, and search. Search matches titles and authors, or, by meaning, embeds the query
+  with bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity; "Similar papers"
+  ranks the facet by the selected paper's own embedding.
 
 Paper ids are Zotero attachment keys (the zip names). `zotero_db.py` maps them to the parent
 item's key, title, authors, year, venue, DOI and item type. When an item is missing from the

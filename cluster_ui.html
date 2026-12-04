@@ -37,7 +37,13 @@
             padding: 3px 8px; font-size: 13px; display: none; }
   #crumbs a { color: var(--accent); cursor: pointer; text-decoration: none; }
   #crumbs a:hover { text-decoration: underline; }
-  #modes label { margin-right: 10px; white-space: nowrap; }
+  #modes label, #search-modes label { margin-right: 10px; white-space: nowrap; }
+  #search-modes { margin-bottom: 4px; }
+  #results { max-height: 300px; overflow-y: auto; margin-top: 6px; font-size: 12.5px; }
+  .res { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; cursor: pointer; }
+  .res:hover { background: #f5f3ff; }
+  .res .score { flex: none; width: 30px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .res .tag { flex: none; min-width: 34px; padding: 0 4px; border-radius: 3px; color: #fff; font-size: 11px; text-align: center; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th { position: sticky; top: 0; background: #fafafa; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
   td { padding: 4px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
@@ -73,8 +79,15 @@
   <label class="h">Cluster gravity</label>
   <div class="row"><input type="range" id="gravity" min="0" max="95" value="0"><span class="val" id="gravity-val"></span></div>
   <div class="hint">Pulls each cluster's papers toward its center; 0 is the UMAP layout.</div>
-  <label class="h">Search titles and authors</label>
+  <label class="h">Search</label>
+  <div id="search-modes">
+    <label><input type="radio" name="smode" value="text" checked> Titles and authors</label>
+    <label><input type="radio" name="smode" value="semantic"> Meaning, in this facet</label>
+  </div>
   <input type="search" id="search" placeholder="e.g. scintillometer, Wyngaard">
+  <div id="topk-row" class="row" style="display:none">Results
+    <input type="range" id="topk" min="5" max="100" step="5" value="20"><span class="val" id="topk-val"></span></div>
+  <div id="results"></div>
   <div id="summary"></div>
   <div id="curve-wrap">
     <canvas id="curve"></canvas>
@@ -114,7 +127,8 @@ const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
 
 let D;  // payload from the server
 const S = { facet: null, mode: "flat", path: [], perLevel: 6, method: "ward", minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
-            pos: null, focus: -1, hover: -1, selected: -1, search: "", matches: null,
+            pos: null, focus: -1, hover: -1, selected: -1, matches: null,
+            query: { kind: "text", q: "" }, ranked: null, topK: 20,
             view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
 let F;  // current facet's data
 
@@ -183,6 +197,7 @@ function recluster() {
   renderTable();
   renderSummary();
   renderCrumbs();
+  renderResults();  // cluster names
   if (!drill) drawCurve();
   draw();
 }
@@ -239,22 +254,86 @@ $("modes").addEventListener("change", e => {
   $("terms-head").textContent = "Distinctive terms (click a row to " + (S.mode === "drill" ? "open its sub-clusters)" : "zoom in)");
   recluster(); fitView(); renderDetails();
 });
-$("search").addEventListener("input", e => {
-  const q = e.target.value.trim().toLowerCase();
-  S.matches = q ? new Set(F.ids.map((id, i) => {
-    const p = D.papers[id]; return (p.title + " " + (p.authors || []).join(" ")).toLowerCase().includes(q) ? i : -1;
-  }).filter(i => i >= 0)) : null;
-  renderSummary(); draw();
+
+// ---------- search: substring of titles and authors, or semantic in the facet on screen ----------
+// S.query is {kind: "text" | "semantic", q} from the search box, or {kind: "similar", paper}.
+let searchTimer = null, searchSeq = 0;
+const PLACEHOLDER = { text: "e.g. scintillometer, Wyngaard", semantic: "e.g. turbulence closure for stable boundary layers" };
+async function runSearch() {
+  const Q = S.query, seq = ++searchSeq;
+  S.ranked = null; S.matches = null;
+  if (Q.kind === "text" && Q.q) {
+    const q = Q.q.toLowerCase();
+    S.ranked = F.ids.flatMap((id, i) => {
+      const p = D.papers[id]; return (p.title + " " + (p.authors || []).join(" ")).toLowerCase().includes(q) ? [[i, null]] : [];
+    });
+  } else if ((Q.kind === "semantic" && Q.q) || Q.kind === "similar") {
+    const params = new URLSearchParams({ facet: S.facet, ...(Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q }) });
+    $("results").innerHTML = `<span class="hint">Searching…</span>`;
+    const r = await fetch("search?" + params);
+    if (seq !== searchSeq) return;  // a newer search has started
+    if (!r.ok) {
+      $("results").innerHTML = `<span class="hint">${r.status === 503 ? "The search model is still loading; try again in a few seconds."
+        : r.status === 404 ? "That paper is not in this facet." : "Search failed: " + r.status}</span>`;
+      renderSummary(); draw(); return;
+    }
+    const { scores } = await r.json();
+    S.ranked = scores.map((s, i) => [i, s]).filter(([i]) => F.ids[i] !== Q.paper)
+      .sort((a, b) => b[1] - a[1]).slice(0, S.topK);
+  }
+  if (S.ranked) S.matches = new Set(S.ranked.map(([i]) => i));
+  renderResults(); renderSummary(); draw();
+}
+function renderResults() {
+  const Q = S.query;
+  if (!S.ranked) { $("results").innerHTML = ""; return; }
+  const facet = esc(D.facet_names[S.facet]);
+  const head = Q.kind === "similar" ? `Closest in ${facet} to <i>${esc(D.papers[Q.paper].title)}</i>`
+    : Q.kind === "semantic" ? `Closest in ${facet}` : `${S.ranked.length} matches`;
+  $("results").innerHTML = `<div class="hint">${head}</div>` + S.ranked.slice(0, 100).map(([i, s]) => {
+    const k = S.labels[i], name = k >= 0 ? S.clusters[k].name : k === HIDDEN ? "out" : "–";
+    return `<div class="res" data-i="${i}">${s === null ? "" : `<span class="score">${s.toFixed(2)}</span>`}` +
+      `<span class="tag" style="background:${color(k)}" title="cluster">${esc(name)}</span><span>${esc(D.papers[F.ids[i]].title)}</span></div>`;
+  }).join("");
+}
+function selectPaper(i) {
+  if (S.labels[i] === HIDDEN) drillTo(0);
+  if (S.focus >= 0 && S.labels[i] !== S.focus) { S.focus = -1; renderTable(); }
+  S.selected = i; renderDetails();
+  animateTo({ x: S.pos[2 * i], y: S.pos[2 * i + 1], scale: Math.max(S.view.scale, 6 * F.fullScale) });
+}
+const searchMode = () => document.querySelector("input[name=smode]:checked").value;
+$("search").addEventListener("input", () => {
+  S.query = { kind: searchMode(), q: $("search").value.trim() };
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(runSearch, S.query.kind === "semantic" ? 400 : 0);
+});
+$("search-modes").addEventListener("change", () => {
+  $("search").placeholder = PLACEHOLDER[searchMode()];
+  $("topk-row").style.display = searchMode() === "semantic" ? "" : "none";
+  $("search").dispatchEvent(new Event("input"));
+});
+$("topk").addEventListener("input", e => {
+  S.topK = +e.target.value; $("topk-val").textContent = S.topK;
+  if (S.query.kind !== "text") runSearch();
+});
+$("results").addEventListener("click", e => { const r = e.target.closest(".res"); if (r) selectPaper(+r.dataset.i); });
+$("details").addEventListener("click", e => {
+  if (e.target.id !== "similar") return;
+  S.query = { kind: "similar", paper: F.ids[S.selected] };
+  $("search").value = "";
+  runSearch();
 });
 
 // ---------- facet switch ----------
 function setFacet(f) {
   S.facet = f; F = D.facets[f]; S.path = []; S.focus = -1; S.hover = -1; S.selected = -1;
+  S.ranked = null; S.matches = null;  // rows of the previous facet; runSearch() redoes them
   F.df = new Map();
   F.terms.forEach(ts => ts.forEach(t => F.df.set(t, (F.df.get(t) || 0) + 1)));
   setThreshold(S.threshold ?? defaultThreshold());
   recluster();
-  $("search").dispatchEvent(new Event("input"));
+  runSearch();
   fitView(false);
   renderDetails();
 }
@@ -528,7 +607,7 @@ function renderSummary() {
   const where = S.mode === "drill" && S.path.length ? ` in cluster ${S.path.at(-1).name}` : "";
   $("summary").textContent = `${S.clusters.length} clusters${where} with at least ${S.minSize} papers; ` +
     `${n - noise} of ${n} papers clustered, ${noise} unclustered (grey).` +
-    (S.matches ? ` Search: ${S.matches.size} matches.` : "");
+    (S.matches ? ` ${S.matches.size} search results circled.` : "");
 }
 function renderDetails() {
   if (S.selected < 0) { $("details").innerHTML = "<i>Click a paper to see its summary.</i>"; return; }
@@ -539,6 +618,7 @@ function renderDetails() {
     `<div class="title">${esc(p.title)}</div>` +
     `<div class="hint">${esc([p.byline, p.venue, p.item_type].filter(Boolean).join(" · "))}${k >= 0 ? " · cluster " + esc(S.clusters[k].name) : ""}</div>` +
     `<div>${links.join(" · ")}</div>` +
+    `<div style="margin-top:6px"><button id="similar">Similar papers by ${esc(D.facet_names[S.facet].toLowerCase())}</button></div>` +
     D.facet_order.map(f => `<div class="facet">${esc(D.facet_names[f])}</div>` +
       `<div class="${f === S.facet ? "cur" : ""}">${esc(p.facets[f] || "—")}</div>`).join("") +
     `<div class="facet">Vocabulary terms</div><div class="hint">${esc(p.terms.join("; "))}</div>`;
@@ -566,7 +646,7 @@ fetch("data").then(r => r.json()).then(data => {
     `<label><input type="radio" name="facet" value="${f}"${i ? "" : " checked"}> ${esc(D.facet_names[f])}</label>`).join("");
   $("facets").addEventListener("change", e => setFacet(e.target.value));
   $("linkage").innerHTML = D.linkages.map(m => `<option>${m}</option>`).join("");
-  $("minsize-val").textContent = S.minSize; $("perlevel-val").textContent = S.perLevel; $("gravity-val").textContent = "0.00";
+  $("minsize-val").textContent = S.minSize; $("perlevel-val").textContent = S.perLevel; $("topk-val").textContent = S.topK; $("gravity-val").textContent = "0.00";
   for (const f of Object.values(D.facets)) {
     // Shading radius in layout units: a few percent of the layout's size.
     const xs = f.xy.map(p => p[0]), ys = f.xy.map(p => p[1]);
