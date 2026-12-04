@@ -85,8 +85,13 @@
     <label><input type="radio" name="smode" value="semantic"> Meaning, in this facet</label>
   </div>
   <input type="search" id="search" placeholder="e.g. scintillometer, Wyngaard">
-  <div id="topk-row" class="row" style="display:none">Results
-    <input type="range" id="topk" min="5" max="100" step="5" value="20"><span class="val" id="topk-val"></span></div>
+  <div id="sem-settings" style="display:none">
+    <div id="real-query" class="hint"></div>
+    <label class="hint"><input type="checkbox" id="expand" checked> Write out acronyms (LES → large-eddy simulation (LES)),
+      as the summaries do</label>
+    <div class="row">Results
+      <input type="range" id="topk" min="5" max="100" step="5" value="20"><span class="val" id="topk-val"></span></div>
+  </div>
   <div id="results"></div>
   <div id="summary"></div>
   <div id="curve-wrap">
@@ -262,13 +267,15 @@ const PLACEHOLDER = { text: "e.g. scintillometer, Wyngaard", semantic: "e.g. tur
 async function runSearch() {
   const Q = S.query, seq = ++searchSeq;
   S.ranked = null; S.matches = null;
+  $("real-query").textContent = "";
   if (Q.kind === "text" && Q.q) {
     const q = Q.q.toLowerCase();
     S.ranked = F.ids.flatMap((id, i) => {
       const p = D.papers[id]; return (p.title + " " + (p.authors || []).join(" ")).toLowerCase().includes(q) ? [[i, null]] : [];
     });
   } else if ((Q.kind === "semantic" && Q.q) || Q.kind === "similar") {
-    const params = new URLSearchParams({ facet: S.facet, ...(Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q }) });
+    const params = new URLSearchParams({ facet: S.facet,
+      ...(Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q, expand: $("expand").checked ? 1 : 0 }) });
     $("results").innerHTML = `<span class="hint">Searching…</span>`;
     const r = await fetch("search?" + params);
     if (seq !== searchSeq) return;  // a newer search has started
@@ -277,7 +284,8 @@ async function runSearch() {
         : r.status === 404 ? "That paper is not in this facet." : "Search failed: " + r.status}</span>`;
       renderSummary(); draw(); return;
     }
-    const { scores } = await r.json();
+    const { scores, query } = await r.json();
+    if (query) $("real-query").textContent = "Searched for: " + query;
     S.ranked = scores.map((s, i) => [i, s]).filter(([i]) => F.ids[i] !== Q.paper)
       .sort((a, b) => b[1] - a[1]).slice(0, S.topK);
   }
@@ -310,9 +318,10 @@ $("search").addEventListener("input", () => {
 });
 $("search-modes").addEventListener("change", () => {
   $("search").placeholder = PLACEHOLDER[searchMode()];
-  $("topk-row").style.display = searchMode() === "semantic" ? "" : "none";
+  $("sem-settings").style.display = searchMode() === "semantic" ? "" : "none";
   $("search").dispatchEvent(new Event("input"));
 });
+$("expand").addEventListener("change", () => { if (S.query.kind === "semantic") runSearch(); });
 $("topk").addEventListener("input", e => {
   S.topK = +e.target.value; $("topk-val").textContent = S.topK;
   if (S.query.kind !== "text") runSearch();

@@ -56,7 +56,10 @@ output already exists, so they can be stopped and rerun.
   points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
   when zoomed in, and search. Search matches titles and authors, or, by meaning, embeds the query
   with bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity; "Similar papers"
-  ranks the facet by the selected paper's own embedding.
+  ranks the facet by the selected paper's own embedding. An optional switch writes acronyms in the query out
+  the way the summaries do ('LES' -> 'large-eddy simulation (LES)'); `acronyms.py` mines ~790
+  short/long pairs from the summaries and vocabulary at startup (Schwartz-Hearst, with a
+  most-common-phrase fallback for forms like Cn2 or S2S).
 
 Paper ids are Zotero attachment keys (the zip names). `zotero_db.py` maps them to the parent
 item's key, title, authors, year, venue, DOI and item type. When an item is missing from the

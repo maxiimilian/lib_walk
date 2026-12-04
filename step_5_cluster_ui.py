@@ -8,7 +8,8 @@ Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:local
 or set CLUSTER_UI_HOST to the Tailscale address).
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
-on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU.
+on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU. Acronyms in the query can be
+written out the way the summaries write them ('LES' -> 'large-eddy simulation (LES)').
 """
 
 import gzip
@@ -23,6 +24,8 @@ import numpy as np
 from scipy.cluster.hierarchy import linkage
 from sentence_transformers import SentenceTransformer
 
+from acronyms import build_acronyms, expand
+from step_2_build_vocab import VOCAB_PATH
 from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
 
 OUTPUT_DIR = Path("data/6_clusters")
@@ -94,6 +97,7 @@ payload_gz = b""
 embeddings: dict[str, np.ndarray] = {}    # facet -> normalized bge-m3 embeddings, rows in payload order
 row_of: dict[str, dict[str, int]] = {}    # facet -> paper id -> row
 encoder: SentenceTransformer | None = None  # loaded in the background at startup
+acronyms: dict[str, str] = {}               # short form -> long form, from the summaries and vocabulary
 
 
 def load_encoder() -> None:
@@ -113,7 +117,10 @@ def data():
 
 @app.get("/search")
 def search():
-    """Cosine similarity of every paper in the facet to a text query (q) or to one paper (paper)."""
+    """Cosine similarity of every paper in the facet to a text query (q) or to one paper (paper).
+
+    With expand=1, acronyms in q are written out first; the reply's `query` is what was searched.
+    """
     facet = request.args.get("facet")
     if facet not in embeddings:
         abort(400)
@@ -128,7 +135,10 @@ def search():
             abort(400)
         if encoder is None:
             abort(503)  # still loading
+        if request.args.get("expand") == "1":
+            q = expand(q, acronyms)
         query = encoder.encode(q, normalize_embeddings=True)
+        return {"scores": np.round((emb @ query).astype(float), 4).tolist(), "query": q}
     return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
 
 
@@ -154,6 +164,11 @@ def main() -> None:
     global payload_gz
     Thread(target=load_encoder, daemon=True).start()
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
+    papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
+    acronyms.update(build_acronyms(
+        [facet_text(p, f) for p in papers.values() for f in FACETS],
+        json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"] if VOCAB_PATH.exists() else [],
+    ))
     for facet in FACETS:
         path = EMBED_DIR / f"{facet}.npz"
         if path.exists():
