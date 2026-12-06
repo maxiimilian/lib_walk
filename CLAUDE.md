@@ -38,6 +38,10 @@ only, one facet at a time, tuned by hand in an interactive UI.
   full text. The prompt judges by what a paper delivers, not by its verbs: classic papers present
   new schemes as "testing" or "a simulation of" a data set. Asking for contributed datasets in the
   same prompt made the method answers worse, so datasets are left out for now.
+- Topic tree: two levels of research subjects (`topic_tree.md`, kept by hand; Qwen drafted it from the
+  goal clusters). It gives the drill-down named top levels that do not move when papers are added.
+  Subjects only: how a paper works (measurement, modelling, ML) and what it contributes are separate
+  axes, so 'boundary layer > modelling' is topic > subtopic plus a contribution level, in any order.
 - Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, path from `ZOTERO_DB`, default
   `data/zotero.sqlite`). Production will point it at the live library.
 
@@ -52,7 +56,8 @@ output already exists, so they can be stopped and rerun.
 | 2 | `step_2_build_vocab.py [--rebuild]` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries + contributions + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
+| 3c | `step_3c_topics.py [--draft] [--limit N]` | `topic_tree.md` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
+| 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
@@ -72,6 +77,11 @@ output already exists, so they can be stopped and rerun.
 - Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
+- Step 3c: `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
+  and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
+  data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
+  makes all assignments stale, so the next run redoes the library (~1 h on one GPU), and step 4 drops
+  stale ones. A 'fit' of partial or poor marks papers the tree serves badly.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
   text.', from book front matter and indexes) are left out of that facet; they formed one
   artificial cluster. Step 3 now asks for an empty field instead.
@@ -85,8 +95,8 @@ output already exists, so they can be stopped and rerun.
 - Step 5: a Flask server serves step 4's consensus trees with the paper data. `cluster_ui.html` does everything else in the
   browser on a canvas. Two modes: a flat cut of the tree at one distance threshold, or drill-down,
   which splits the papers level by level and opens any group into the next level (Esc or the
-  breadcrumb goes back up). The levels are chosen in order: contribution labels (new method:
-  main/besides/none, or kind of knowledge) and other facets' largest clusters among the open group's
+  breadcrumb goes back up). The levels are chosen in order (default: topic, subtopic, new method): labels
+  (topic and subtopic from step 3c; new method: main/besides/none, or kind of knowledge, from step 3b) and other facets' largest clusters among the open group's
   papers (e.g. goal, then the method tree inside each goal group); below them this facet's own tree
   splits further (named 2, 2.3, 2.3.1, ...). Contribution is a hard split, not part of the embedding:
   bge-m3 barely separates proposing from using a method, and a weighted mix would either be drowned
@@ -103,6 +113,15 @@ output already exists, so they can be stopped and rerun.
   short/long pairs from the summaries and vocabulary at startup (Schwartz-Hearst, with a
   most-common-phrase fallback for forms like Cn2 or S2S).
 
+`mcp_server.py` serves the same data read-only to other LLMs over MCP (stdio by default; `.mcp.json`
+registers it for Claude Code in this repo; `--http --host <ip>` serves streamable HTTP on :8060/mcp).
+Tools: `library_overview` (topic tree with counts, label counts), `search_papers` (semantic, per facet,
+with acronym expansion and topic/contribution/year filters), `similar_papers`, `find_papers` (words in
+titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
+`compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to
+read) and `get_embeddings` (raw vectors, also of given texts). It loads papers.json and the
+embeddings at startup, so restart it after step 4; bge-m3 runs on CPU.
+
 Paper ids are Zotero attachment keys (the zip names). `zotero_db.py` maps them to the parent
 item's key, title, authors, year, venue, DOI and item type. When an item is missing from the
 database, step 4 guesses the title from the docling JSON.
@@ -112,8 +131,10 @@ database, step 4 guesses the title from the docling JSON.
 ```bash
 CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on GPU 2, port 8001
 CUDA_VISIBLE_DEVICES=2 uv run python step_3_summarize.py --limit 20
+uv run python step_3c_topics.py [--draft]                          # topic tree, then assignments
 CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
 uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>
+uv run python mcp_server.py --http --host $(tailscale ip -4)      # MCP for other LLMs, :8060/mcp
 CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale
 ```
 

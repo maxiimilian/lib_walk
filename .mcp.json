@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "zotero-library": {
+      "command": "uv",
+      "args": ["run", "--directory", "/home/max/projects/zotero_cluster", "python", "mcp_server.py"],
+      "env": { "CUDA_VISIBLE_DEVICES": "" }
+    }
+  }
+}

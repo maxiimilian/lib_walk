@@ -1,0 +1,328 @@
+"""MCP server: lets other LLMs query the library's facet summaries, labels, embeddings and semantic search.
+
+Serves what steps 3-4 produced (papers.json and the facet embeddings), read-only. Semantic search
+embeds the query with bge-m3 on CPU, like the clustering UI, and writes acronyms out the way the
+summaries do. Restart it after rerunning step 4.
+
+  uv run python mcp_server.py                      # stdio, e.g. for Claude Code:
+  claude mcp add zotero-library -- uv run --directory /home/max/projects/zotero_cluster python mcp_server.py
+  uv run python mcp_server.py --http --host $(tailscale ip -4)   # streamable HTTP on :8060/mcp
+"""
+
+import argparse
+from collections import Counter
+import json
+from threading import Event, Thread
+from typing import Literal
+
+import numpy as np
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+from sentence_transformers import SentenceTransformer
+
+from acronyms import build_acronyms, expand
+from step_2_build_vocab import VOCAB_PATH
+from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
+from topic_tree import load_tree
+
+PORT = 8060
+MAX_RESULTS = 100
+MAX_VECTORS = 20  # Per get_embeddings call; each vector is 1024 numbers
+
+Facet = Literal["goal", "method", "datasets", "data_and_regime", "findings"]
+NewMethod = Literal["main", "besides", "none", "any"]
+Knowledge = Literal["methods", "understanding", "data", "review", "documentation", "other"]
+
+FACET_INFO = {
+    "goal": "what a paper studies: the target quantity, phenomenon or knowledge gap",
+    "method": "how: the mathematical, algorithmic or modelling approach, without sites or datasets",
+    "datasets": "named datasets, field campaigns, reanalyses and benchmarks",
+    "data_and_regime": "the kind of data, setup, scales and physical regime",
+    "findings": "what it found (left out for books, manuals and software)",
+}
+
+INSTRUCTIONS = """\
+A personal Zotero library of ~1150 papers and books on atmospheric turbulence, boundary-layer \
+meteorology, optical propagation and machine learning for weather and climate. Each paper has an \
+LLM-written summary per facet (goal, method, datasets, data_and_regime, findings), a bge-m3 embedding \
+of each facet summary, a topic and subtopic from a hand-kept topic tree, and a contribution label: \
+whether it proposes a new method (as main contribution, besides other results, or none), the kind of \
+knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used).
+
+Start with library_overview for the topic tree and label counts. search_papers ranks papers by \
+meaning within one facet, so pick the facet that matches the question: a method question searches \
+'method', a question about what was studied searches 'goal'. find_papers matches words in titles, \
+authors, new-method names and dataset names, and lists papers by label. get_paper gives one paper's \
+full record. Paper ids are Zotero attachment keys; zotero_key is the parent item (chapters of a book \
+share it). Summaries were written by an LLM from the paper text and can be wrong in details."""
+
+mcp = MCPServer("zotero-library", instructions=INSTRUCTIONS, log_level="WARNING")
+READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+papers: dict[str, dict] = {}
+emb: dict[str, np.ndarray] = {}            # facet -> normalized embeddings
+ids: dict[str, list[str]] = {}             # facet -> paper id per row
+row: dict[str, dict[str, int]] = {}        # facet -> paper id -> row
+pair_sims: dict[str, np.ndarray] = {}      # facet -> sorted cosine similarities of all paper pairs
+acronyms: dict[str, str] = {}
+encoder: SentenceTransformer | None = None
+encoder_ready = Event()  # set once the background load at startup is done
+
+
+def load() -> None:
+    papers.update(json.loads(PAPERS_PATH.read_text(encoding="utf-8")))
+    for facet in FACETS:
+        path = EMBED_DIR / f"{facet}.npz"
+        if not path.exists():
+            continue
+        npz = np.load(path)
+        emb[facet], ids[facet] = npz["embedding"], npz["ids"].tolist()
+        row[facet] = {i: r for r, i in enumerate(ids[facet])}
+        sims = emb[facet] @ emb[facet].T
+        pair_sims[facet] = np.sort(sims[np.triu_indices(len(sims), 1)])
+    acronyms.update(build_acronyms(
+        [facet_text(p, f) for p in papers.values() for f in FACETS],
+        json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"] if VOCAB_PATH.exists() else [],
+    ))
+
+
+def load_encoder() -> None:
+    global encoder
+    encoder = SentenceTransformer(EMBED_MODEL, device="cpu")
+    encoder_ready.set()
+
+
+def encode(texts: list[str]) -> np.ndarray:
+    encoder_ready.wait()
+    return encoder.encode(texts, normalize_embeddings=True, show_progress_bar=False)
+
+
+# ---------- paper records ----------
+def new_method_label(p: dict) -> str | None:
+    c = p.get("contribution")
+    return None if not c else "none" if not c["new_method"] else "main" if c["method_is_main"] else "besides"
+
+
+def byline(p: dict) -> str:
+    authors = p.get("authors") or []
+    return ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
+
+
+def brief(paper_id: str, score: float | None = None, facet: str | None = None) -> dict:
+    """One search result: enough to judge relevance and to call get_paper."""
+    p, c, t = papers[paper_id], papers[paper_id].get("contribution"), papers[paper_id].get("topic")
+    out = {"id": paper_id, "zotero_key": p.get("zotero_key"), "title": p["title"], "authors": byline(p),
+           "year": p.get("year"), "item_type": p.get("item_type")}
+    if score is not None:
+        out["score"] = round(float(score), 3)
+    if t:
+        out["subtopic"] = t["subtopic"]
+    if c:
+        out["new_method"] = {"main": c["new_method"], "besides": c["new_method"] + " (besides other results)",
+                             "none": None}[new_method_label(p)]
+        out["knowledge"] = c["knowledge"]
+    if facet:
+        out[facet] = facet_text(p, facet)
+    return out
+
+
+def resolve(paper_id: str) -> str:
+    """An attachment key, or a Zotero item key that belongs to exactly one paper."""
+    if paper_id in papers:
+        return paper_id
+    matches = [i for i, p in papers.items() if p.get("zotero_key") == paper_id]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise ToolError(f"Zotero item {paper_id} has {len(matches)} parts (e.g. book chapters): {', '.join(matches)}")
+    raise ToolError(f"No paper with id {paper_id}")
+
+
+def keep(p: dict, topic: str | None, new_method: NewMethod | None, knowledge: Knowledge | None,
+         year_min: int | None, year_max: int | None) -> bool:
+    if topic:
+        t = p.get("topic")
+        if not t or topic.lower() not in t["subtopic"].lower():
+            return False
+    if new_method:
+        label = new_method_label(p)
+        if label is None or (label not in ("main", "besides") if new_method == "any" else label != new_method):
+            return False
+    if knowledge and (p.get("contribution") or {}).get("knowledge") != knowledge:
+        return False
+    year = int(p["year"]) if str(p.get("year") or "").isdigit() else None
+    if (year_min or year_max) and year is None:
+        return False
+    return not ((year_min and year < year_min) or (year_max and year > year_max))
+
+
+def percentile(facet: str, sim: float) -> float:
+    """Share of all paper pairs in the facet that are less similar: cosine values alone are hard to read."""
+    s = pair_sims[facet]
+    return round(100 * np.searchsorted(s, sim) / len(s), 1)
+
+
+def ranked(facet: str, query: np.ndarray, top_k: int, filters: dict, exclude: str | None = None) -> list[dict]:
+    scores = emb[facet] @ query
+    out = []
+    for r in np.argsort(-scores):
+        i = ids[facet][r]
+        if i != exclude and keep(papers[i], **filters):
+            out.append({**brief(i, scores[r], facet), "percentile": percentile(facet, scores[r])})
+            if len(out) == top_k:
+                break
+    return out
+
+
+# ---------- tools ----------
+@mcp.tool(annotations=READ_ONLY)
+def library_overview() -> dict:
+    """The library at a glance: facets, the topic tree with definitions and paper counts, and the
+    counts of each contribution label. Call this first to learn the topic names used as filters."""
+    sub = Counter(p["topic"]["subtopic"] for p in papers.values() if p.get("topic"))
+    tree = load_tree() or []
+    return {
+        "papers": len(papers),
+        "item_types": dict(Counter(p.get("item_type") for p in papers.values()).most_common()),
+        "facets": {f: {"description": FACET_INFO[f], "papers": len(ids[f])} for f in FACETS if f in emb},
+        "topic_tree": [{
+            "topic": t["name"], "definition": t["definition"],
+            "papers": sum(sub[t["name"] + " › " + s["name"]] for s in t["subtopics"]),
+            "subtopics": [{"subtopic": t["name"] + " › " + s["name"], "definition": s["definition"],
+                           "papers": sub[t["name"] + " › " + s["name"]]} for s in t["subtopics"]],
+        } for t in tree],
+        "new_method": dict(Counter(new_method_label(p) for p in papers.values() if p.get("contribution"))),
+        "knowledge": dict(Counter(p["contribution"]["knowledge"] for p in papers.values() if p.get("contribution"))),
+    }
+
+
+@mcp.tool(annotations=READ_ONLY)
+def search_papers(query: str, facet: Facet = "goal", top_k: int = 10, expand_acronyms: bool = True,
+                  topic: str | None = None, new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
+                  year_min: int | None = None, year_max: int | None = None) -> dict:
+    """Rank papers by meaning: cosine similarity of the query's bge-m3 embedding to each paper's
+    summary of one facet. Phrase the query like a summary of that facet (e.g. for 'method': 'a
+    mass-flux scheme for shallow convection'). Each result has its score, its percentile among all
+    paper pairs of the facet (above ~99 is very close) and the facet summary.
+
+    Filters: topic matches any part of 'Topic › Subtopic' (case-insensitive); new_method 'main',
+    'besides', 'none' or 'any' (main or besides); knowledge; publication years.
+    With expand_acronyms, acronyms in the query are written out as the summaries do ('LES' ->
+    'large-eddy simulation (LES)'); the reply's query_used shows what was searched."""
+    if facet not in emb:
+        raise ToolError(f"Facet {facet} has no embeddings")
+    q = expand(query, acronyms) if expand_acronyms else query
+    filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max)
+    return {"query_used": q, "facet": facet, "results": ranked(facet, encode([q])[0], min(top_k, MAX_RESULTS), filters)}
+
+
+@mcp.tool(annotations=READ_ONLY)
+def similar_papers(paper_id: str, facet: Facet = "method", top_k: int = 10, topic: str | None = None,
+                   new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
+                   year_min: int | None = None, year_max: int | None = None) -> dict:
+    """Papers whose summary of one facet is closest to this paper's, e.g. facet 'method' for papers
+    using a similar approach regardless of topic. Same filters and result format as search_papers."""
+    paper_id = resolve(paper_id)
+    if facet not in emb or paper_id not in row[facet]:
+        raise ToolError(f"Paper {paper_id} has no {facet} summary")
+    filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max)
+    return {"paper": brief(paper_id, facet=facet), "facet": facet,
+            "results": ranked(facet, emb[facet][row[facet][paper_id]], min(top_k, MAX_RESULTS), filters, exclude=paper_id)}
+
+
+@mcp.tool(annotations=READ_ONLY)
+def find_papers(text: str = "", topic: str | None = None, new_method: NewMethod | None = None,
+                knowledge: Knowledge | None = None, year_min: int | None = None, year_max: int | None = None,
+                limit: int = 50, offset: int = 0) -> dict:
+    """List papers by words and labels. text matches (case-insensitive) titles, authors, the names of
+    new methods and dataset names; leave it empty to list every paper that passes the filters. Same
+    filters as search_papers. Sorted by year, newest first; page with limit and offset."""
+    t = text.lower()
+    hits = [
+        i for i, p in papers.items()
+        if keep(p, topic, new_method, knowledge, year_min, year_max) and (not t or t in " ".join(
+            [p["title"], *(p.get("authors") or []), (p.get("contribution") or {}).get("new_method", ""),
+             *(p.get("datasets") or [])]).lower())
+    ]
+    hits.sort(key=lambda i: str(papers[i].get("year") or ""), reverse=True)
+    limit = min(limit, MAX_RESULTS)
+    return {"total": len(hits), "offset": offset, "results": [brief(i) for i in hits[offset:offset + limit]]}
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_paper(paper_id: str) -> dict:
+    """One paper's full record: Zotero metadata, the summary of every facet, named datasets, its
+    vocabulary terms, topic (subtopic, secondary subtopics, how well it fits, its subject in a few
+    words) and contribution (new method, whether it is the main contribution, kind of knowledge, role
+    of each main method, and the sentence the label rests on). paper_id is an attachment key or a
+    Zotero item key."""
+    paper_id = resolve(paper_id)
+    p = papers[paper_id]
+    return {
+        "id": paper_id, **{k: p.get(k) for k in ("zotero_key", "title", "authors", "year", "venue", "doi", "item_type")},
+        "summaries": {f: facet_text(p, f) or None for f in FACETS if f != "datasets"},
+        "datasets": p.get("datasets") or [],
+        "terms": p.get("terms"),
+        "topic": p.get("topic"),
+        "contribution": p.get("contribution"),
+    }
+
+
+@mcp.tool(annotations=READ_ONLY)
+def compare_papers(paper_ids: list[str], facets: list[Facet] | None = None) -> dict:
+    """How similar two or more papers are in each facet: cosine similarity of their summary
+    embeddings for every pair, with its percentile among all paper pairs of the facet (above ~95:
+    close; below ~50: unrelated). Shows e.g. papers with the same goal but different methods."""
+    pids = [resolve(i) for i in paper_ids]
+    if len(pids) < 2:
+        raise ToolError("Give at least two papers")
+    out = {"papers": {i: papers[i]["title"] for i in pids}, "pairs": []}
+    for a in range(len(pids)):
+        for b in range(a + 1, len(pids)):
+            sims = {}
+            for f in facets or [f for f in FACETS if f in emb]:
+                if pids[a] in row[f] and pids[b] in row[f]:
+                    s = float(emb[f][row[f][pids[a]]] @ emb[f][row[f][pids[b]]])
+                    sims[f] = {"cosine": round(s, 3), "percentile": percentile(f, s)}
+            out["pairs"].append({"a": pids[a], "b": pids[b], "facets": sims})
+    return out
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_embeddings(facet: Facet, paper_ids: list[str] | None = None, texts: list[str] | None = None) -> dict:
+    """Raw bge-m3 embeddings (1024 dimensions, L2-normalized, so the dot product is the cosine): of
+    papers' summaries of one facet, and of any texts embedded the same way (e.g. to compare your own
+    descriptions with the papers). At most 20 vectors per call; for ranking use search_papers."""
+    paper_ids, texts = [resolve(i) for i in paper_ids or []], texts or []
+    if len(paper_ids) + len(texts) > MAX_VECTORS:
+        raise ToolError(f"At most {MAX_VECTORS} vectors per call")
+    missing = [i for i in paper_ids if i not in row.get(facet, {})]
+    if missing:
+        raise ToolError(f"No {facet} summary for {', '.join(missing)}")
+    return {
+        "model": EMBED_MODEL, "facet": facet,
+        "papers": {i: np.round(emb[facet][row[facet][i]].astype(float), 5).tolist() for i in paper_ids},
+        "texts": [np.round(v.astype(float), 5).tolist() for v in encode(texts)] if texts else [],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--http", action="store_true", help="serve streamable HTTP instead of stdio")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=PORT)
+    args = parser.parse_args()
+    load()
+    Thread(target=load_encoder, daemon=True).start()
+    if args.http:
+        # Host headers this server answers to; others are refused (DNS rebinding protection).
+        security = TransportSecuritySettings(allowed_hosts=[args.host, f"{args.host}:{args.port}"])
+        mcp.run("streamable-http", host=args.host, port=args.port, transport_security=security)
+    else:
+        mcp.run()
+
+
+if __name__ == "__main__":
+    main()
