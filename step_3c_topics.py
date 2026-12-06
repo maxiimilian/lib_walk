@@ -5,7 +5,7 @@ studies), kept by hand. `--draft` asks Qwen for a first version from step 4's go
 distinctive terms and sample titles); edit it, then run without `--draft` to assign every paper.
 Assignment reads the title and the goal, method and data/regime summaries: unlike what a paper
 contributes (step 3b), its subject is what the summaries are about. Editing the tree makes all
-assignments stale, so the next run redoes them (~1 h on one GPU).
+assignments stale, so the next run redoes them (~6 min on one GPU).
 """
 
 import argparse

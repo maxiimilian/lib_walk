@@ -80,7 +80,7 @@ output already exists, so they can be stopped and rerun.
 - Step 3c: `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
   and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
   data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
-  makes all assignments stale, so the next run redoes the library (~1 h on one GPU), and step 4 drops
+  makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
   stale ones. A 'fit' of partial or poor marks papers the tree serves badly.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
   text.', from book front matter and indexes) are left out of that facet; they formed one
