@@ -29,6 +29,15 @@ only, one facet at a time, tuned by hand in an interactive UI.
   vs. 59%). Neighbours do not agree better with the papers' own text either way, and acronyms are
   written out equally well without it (step 3's prompt rule). So it keeps wording consistent across
   the library; it is kept, but frozen, so new papers need no rebuild.
+- Contribution: whether a paper proposes a new method (parameterization, scheme, formula, code,
+  instrument, ...) or only uses one is labelled separately (step 3b), not via the summaries.
+  Summaries describe a method the same way either way, and bge-m3 scores "we propose a
+  parameterization of X" and "we use a parameterization of X" (0.69-0.82) closer than two proposals
+  on different topics (0.59). In hand checks of 50 papers, labels from the summaries were clearly
+  worse than from the paper text, and the start and end of the paper (~6k tokens) did as well as the
+  full text. The prompt judges by what a paper delivers, not by its verbs: classic papers present
+  new schemes as "testing" or "a simulation of" a data set. Asking for contributed datasets in the
+  same prompt made the method answers worse, so datasets are left out for now.
 - Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, path from `ZOTERO_DB`, default
   `data/zotero.sqlite`). Production will point it at the live library.
 
@@ -42,7 +51,8 @@ output already exists, so they can be stopped and rerun.
 | 1 | `step_1_pdf_to_md.py [--pipeline standard]` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `step_2_build_vocab.py [--rebuild]` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
+| 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
+| 4 | `step_4_embed.py` | summaries + contributions + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (drill-down: `<facet>_drill_<cluster>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
@@ -59,6 +69,9 @@ output already exists, so they can be stopped and rerun.
   acronym in parentheses) that points to only one entry (`entry_lookup` in step 2).
 - Step 3: each prompt carries only the vocabulary entries for that paper's own step 2 terms. The
   full vocabulary is ~160k tokens. Papers are cut to 24k tokens, keeping the start and the end.
+- Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
+  event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
+  out of 'understanding', but hand labels did not distinguish the two.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
   text.', from book front matter and indexes) are left out of that facet; they formed one
   artificial cluster. Step 3 now asks for an empty field instead.
@@ -74,10 +87,12 @@ output already exists, so they can be stopped and rerun.
   which splits the tree into a few large clusters (its highest merges) and opens any of them into its
   own sub-clusters (named 2, 2.3, 2.3.1, ...; Esc or the breadcrumb goes back up). Also cluster shading, cluster gravity (pulling
   points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
-  when zoomed in, and search. "Compare with facet" colors the points by another facet's clusters
-  (shading keeps this facet's), adds each cluster's spread over the other facet, and lists
+  when zoomed in, and search. The "Papers" filter clusters only the papers with a given contribution
+  (e.g. a new method as main contribution): a flat cut drops the other papers from the tree's cut,
+  drill-down splits the tree by the kept papers' counts. "Compare with facet" colors the points by another facet's clusters
+  (shading keeps this facet's) or by contribution category, adds each cluster's spread over them, and lists
   "unexpected neighbours": pairs among each paper's 10 nearest in this facet that are least similar
-  in the other (z-scores; chapters of one book skipped). Search matches titles and authors, or, by meaning, embeds the query
+  in the other (z-scores; chapters of one book skipped). Search matches titles, authors and the names of new methods, or, by meaning, embeds the query
   with bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity; "Similar papers"
   ranks the facet by the selected paper's own embedding. An optional switch writes acronyms in the query out
   the way the summaries do ('LES' -> 'large-eddy simulation (LES)'); `acronyms.py` mines ~790

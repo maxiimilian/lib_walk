@@ -85,6 +85,7 @@ def build_payload() -> dict:
                 "zotero_key": p.get("zotero_key", i), "doi": p.get("doi"),
                 "facets": {f: facet_text(p, f) for f in FACETS},
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],
+                "contribution": p.get("contribution"),  # step 3b, None until it has run
             }
             for i, p in papers.items()
         },

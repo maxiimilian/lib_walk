@@ -51,12 +51,17 @@
   tr.cl:hover { background: #f5f3ff; }
   tr.cl.active { background: #ece7ff; }
   .sw { display: inline-block; min-width: 30px; padding: 1px 6px; border-radius: 3px; color: #fff; font-weight: 600; text-align: center; }
+  #cmp-legend span { display: inline-block; margin: 4px 10px 0 0; white-space: nowrap; }
+  #cmp-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
 </style>
 </head>
 <body>
 <div id="side">
   <label class="h">Facet</label>
   <div id="facets"></div>
+  <label class="h">Papers</label>
+  <select id="filter"></select>
+  <div class="hint">Clusters only these papers, by what they contribute (step 3b); the others stay on the map, faint.</div>
   <label class="h">Clustering</label>
   <div id="modes">
     <label><input type="radio" name="mode" value="flat" checked> Flat cut</label>
@@ -79,16 +84,18 @@
   <div class="hint">Pulls each cluster's papers toward its center; 0 is the UMAP layout.</div>
   <label class="h">Compare with facet</label>
   <select id="compare"></select>
-  <div class="hint">Colors the points by the other facet's clusters; the shading keeps this facet's. A cluster
-    with many point colors holds papers that share this facet but differ in the other.</div>
+  <div class="hint">Colors the points by the other facet's clusters, or by what the papers contribute; the
+    shading keeps this facet's clusters. A cluster with many point colors holds papers that share this
+    facet but differ in the other.</div>
+  <div id="cmp-legend" class="hint"></div>
   <div id="bridge-row" style="display:none; margin-top:6px"><button id="bridges-btn">Find unexpected neighbours</button></div>
   <div id="bridges" class="list"></div>
   <label class="h">Search</label>
   <div id="search-modes">
-    <label><input type="radio" name="smode" value="text" checked> Titles and authors</label>
+    <label><input type="radio" name="smode" value="text" checked> Titles, authors, new methods</label>
     <label><input type="radio" name="smode" value="semantic"> Meaning, in this facet</label>
   </div>
-  <input type="search" id="search" placeholder="e.g. scintillometer, Wyngaard">
+  <input type="search" id="search" placeholder="e.g. scintillometer, Wyngaard, mixing length">
   <div id="sem-settings" style="display:none">
     <div id="real-query" class="hint"></div>
     <label class="hint"><input type="checkbox" id="expand" checked> Write out acronyms (LES → large-eddy simulation (LES)),
@@ -134,8 +141,27 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
 
+// What a paper contributes (step 3b), as categories for the paper filter and point colors.
+const CONTRIB = {
+  "@method": { name: "New method", cats: [["New method, main contribution", "#d9480f"],
+    ["New method besides other results", "#f2a541"], ["No new method", "#4c6ef5"]],
+    of: c => !c ? -1 : !c.new_method ? 2 : c.method_is_main ? 0 : 1 },
+  "@knowledge": { name: "Kind of knowledge", cats: [["methods", "#2E91E5"], ["understanding", "#1CA71C"],
+    ["data", "#B68100"], ["review", "#750D86"], ["documentation", "#6C7C32"], ["other", "#999"]],
+    of: c => !c ? -1 : ["methods", "understanding", "data", "review", "documentation", "other"].indexOf(c.knowledge) },
+};
+// Paper filter values: "all", or "<CONTRIB key>:<category indices>", e.g. "@method:01" for any new method.
+const FILTERS = [["all", "All papers"], ["@method:01", "New method (main or besides)"], ["@method:0", "New method as main contribution"],
+  ["@method:1", "New method besides other results"], ["@method:2", "No new method"],
+  ...CONTRIB["@knowledge"].cats.map(([k], j) => [`@knowledge:${j}`, `Knowledge: ${k}`])];
+function filterKeeps(filter, paper) {
+  if (filter === "all") return true;
+  const [key, cats] = filter.split(":"), j = CONTRIB[key].of(paper.contribution);
+  return j >= 0 && cats.includes(String(j));
+}
+
 let D;  // payload from the server
-const S = { facet: null, compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
+const S = { facet: null, filter: "all", keep: null, compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
             pos: null, focus: -1, hover: -1, selected: -1, matches: null,
             query: { kind: "text", q: "" }, ranked: null, topK: 20,
             view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
@@ -165,10 +191,19 @@ function leavesOf(Z, n, v) {
   while (stack.length) { const u = stack.pop(); if (u < n) out.push(u); else stack.push(Z[u - n][0], Z[u - n][1]); }
   return out;
 }
-function splitNode(Z, n, root, k, minSize) {
+function keptCounts(Z, n) {
+  // Papers kept by the paper filter under each tree node.
+  const cnt = new Int32Array(2 * n - 1);
+  for (let i = 0; i < n; i++) cnt[i] = S.keep[i];
+  Z.forEach(([a, b], r) => cnt[n + r] = cnt[a] + cnt[b]);
+  return cnt;
+}
+function splitNode(Z, n, root, k, minSize, size) {
   // Split the highest merge among the current branches until there are k of at least minSize papers.
-  // Smaller branches split off on the way stay unclustered.
-  const size = v => v < n ? 1 : Z[v - n][3], big = [root], final = new Set();
+  // Smaller branches split off on the way stay unclustered. size(v) counts the papers kept under v,
+  // so a filter splits the tree restricted to its papers.
+  if (size(root) < minSize) return [];
+  const big = [root], final = new Set();
   while (big.length < k) {
     let j = -1;
     big.forEach((v, i) => { if (v >= n && !final.has(v) && (j < 0 || Z[v - n][2] > Z[big[j] - n][2])) j = i; });
@@ -179,21 +214,28 @@ function splitNode(Z, n, root, k, minSize) {
   return big;
 }
 function groupsFlat(n) {
+  // Cutting the whole tree and dropping filtered papers equals cutting the tree restricted to the rest.
   const raw = cutTree(tree(), n, S.threshold);
   const members = new Map();
-  raw.forEach((r, i) => { if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
-  return { scope: null, groups: [...members.values()].filter(m => m.length >= S.minSize).map(m => ({ members: m })) };
+  raw.forEach((r, i) => { if (!S.keep[i]) return; if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
+  return { scope: S.filter === "all" ? null : F.ids.flatMap((_, i) => S.keep[i] ? [i] : []),
+           groups: [...members.values()].filter(m => m.length >= S.minSize).map(m => ({ members: m })) };
 }
 function groupsDrill(n) {
-  const Z = tree(), root = S.path.length ? S.path.at(-1).node : 2 * n - 2;
-  const nodes = splitNode(Z, n, root, S.perLevel, S.minSize);
-  return { scope: leavesOf(Z, n, root), groups: nodes.map(v => ({ node: v, members: leavesOf(Z, n, v) })) };
+  const Z = tree(), root = S.path.length ? S.path.at(-1).node : 2 * n - 2, cnt = keptCounts(Z, n);
+  const kept = v => leavesOf(Z, n, v).filter(i => S.keep[i]);
+  const nodes = splitNode(Z, n, root, S.perLevel, S.minSize, v => cnt[v]);
+  return { scope: kept(root), groups: nodes.map(v => ({ node: v, members: kept(v) })) };
 }
 
-// Comparison: the other facet's tree cut into as many clusters as this facet shows, largest first.
+// Comparison: the other facet's tree cut into as many clusters as this facet shows, largest first,
+// or the papers' contribution categories.
+const cmpColor = l => l < 0 ? NOISE : CONTRIB[S.compare] ? CONTRIB[S.compare].cats[l][1] : color(l);
+const cmpName = l => CONTRIB[S.compare] ? CONTRIB[S.compare].cats[l][0] : `${D.facet_names[S.compare]} cluster ${l}`;
 function compareLabels() {
   S.cmpLabels = null;
   if (!S.compare) return;
+  if (CONTRIB[S.compare]) { S.cmpLabels = Int32Array.from(F.ids, id => CONTRIB[S.compare].of(D.papers[id].contribution)); return; }
   const G = D.facets[S.compare], n = G.ids.length, k = Math.max(2, S.clusters.length);
   const members = new Map();
   cutTree(tree(G), n, Infinity, n - k).forEach((r, i) => { if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
@@ -215,7 +257,7 @@ function recluster() {
   const n = F.ids.length, drill = S.mode === "drill";
   const { scope, groups } = drill ? groupsDrill(n) : groupsFlat(n);
   groups.sort((a, b) => b.members.length - a.members.length);
-  S.labels = new Int32Array(n).fill(drill ? HIDDEN : -1);
+  S.labels = new Int32Array(n).fill(scope ? HIDDEN : -1);
   if (scope) scope.forEach(i => S.labels[i] = -1);
   const prefix = drill && S.path.length ? S.path.at(-1).name + "." : "";
   S.clusters = groups.map(({ node, members: m }, k) => {
@@ -226,6 +268,7 @@ function recluster() {
   });
   if (S.focus >= S.clusters.length) S.focus = -1;
   compareLabels();
+  renderLegend();
   layout();
   renderTable();
   renderSummary();
@@ -278,9 +321,30 @@ $("gravity").addEventListener("input", e => {
 $("perlevel").addEventListener("input", e => { S.perLevel = +e.target.value; $("perlevel-val").textContent = S.perLevel; recluster(); });
 $("compare").addEventListener("change", e => {
   S.compare = e.target.value; S.bridges = null; S.partner = -1;
-  $("bridge-row").style.display = S.compare ? "" : "none";
+  $("bridge-row").style.display = S.compare && !CONTRIB[S.compare] ? "" : "none";
   recluster(); renderBridges(); renderDetails();
 });
+function renderLegend() {
+  if (!CONTRIB[S.compare]) { $("cmp-legend").innerHTML = ""; return; }
+  const counts = new Map();
+  S.cmpLabels.forEach((l, i) => { if (S.labels[i] !== HIDDEN) counts.set(l, (counts.get(l) || 0) + 1); });
+  $("cmp-legend").innerHTML = [...CONTRIB[S.compare].cats.map((_, l) => l), -1].filter(l => counts.get(l)).map(l =>
+    `<span><i style="background:${cmpColor(l)}"></i>${esc(l < 0 ? "not labelled" : cmpName(l))} (${counts.get(l)})</span>`).join("");
+}
+function setFilter(filter) {
+  S.filter = filter;
+  S.keep = Uint8Array.from(F.ids, id => filterKeeps(filter, D.papers[id]));
+}
+$("filter").addEventListener("change", e => {
+  setFilter(e.target.value); S.path = []; S.focus = -1;
+  recluster(); fitView(); renderDetails();
+});
+function renderFilterOptions() {
+  $("filter").innerHTML = FILTERS.map(([v, name]) => {
+    const n = F.ids.filter(id => filterKeeps(v, D.papers[id])).length;
+    return `<option value="${v}"${v === S.filter ? " selected" : ""}>${esc(name)} (${n})</option>`;
+  }).join("");
+}
 $("bridges-btn").addEventListener("click", async () => {
   $("bridges").innerHTML = `<span class="hint">Searching…</span>`;
   const facet = S.facet, other = S.compare;
@@ -317,7 +381,7 @@ $("modes").addEventListener("change", e => {
 // ---------- search: substring of titles and authors, or semantic in the facet on screen ----------
 // S.query is {kind: "text" | "semantic", q} from the search box, or {kind: "similar", paper}.
 let searchTimer = null, searchSeq = 0;
-const PLACEHOLDER = { text: "e.g. scintillometer, Wyngaard", semantic: "e.g. turbulence closure for stable boundary layers" };
+const PLACEHOLDER = { text: "e.g. scintillometer, Wyngaard, mixing length", semantic: "e.g. turbulence closure for stable boundary layers" };
 async function runSearch() {
   const Q = S.query, seq = ++searchSeq;
   S.ranked = null; S.matches = null;
@@ -325,7 +389,8 @@ async function runSearch() {
   if (Q.kind === "text" && Q.q) {
     const q = Q.q.toLowerCase();
     S.ranked = F.ids.flatMap((id, i) => {
-      const p = D.papers[id]; return (p.title + " " + (p.authors || []).join(" ")).toLowerCase().includes(q) ? [[i, null]] : [];
+      const p = D.papers[id], text = [p.title, ...(p.authors || []), p.contribution?.new_method].join(" ");
+      return text.toLowerCase().includes(q) ? [[i, null]] : [];
     });
   } else if ((Q.kind === "semantic" && Q.q) || Q.kind === "similar") {
     const params = new URLSearchParams({ facet: S.facet,
@@ -395,9 +460,13 @@ function setFacet(f) {
   S.ranked = null; S.matches = null;  // rows of the previous facet; runSearch() redoes them
   S.partner = -1; S.bridges = null; renderBridges();
   if (S.compare === f) S.compare = "";
-  $("compare").innerHTML = `<option value="">— none —</option>` + D.facet_order.filter(g => D.facets[g] && g !== f)
-    .map(g => `<option value="${g}"${g === S.compare ? " selected" : ""}>${esc(D.facet_names[g])}</option>`).join("");
-  $("bridge-row").style.display = S.compare ? "" : "none";
+  const option = (v, name) => `<option value="${v}"${v === S.compare ? " selected" : ""}>${esc(name)}</option>`;
+  $("compare").innerHTML = option("", "— none —") +
+    D.facet_order.filter(g => D.facets[g] && g !== f).map(g => option(g, D.facet_names[g])).join("") +
+    Object.entries(CONTRIB).map(([v, c]) => option(v, "Contribution: " + c.name.toLowerCase())).join("");
+  $("bridge-row").style.display = S.compare && !CONTRIB[S.compare] ? "" : "none";
+  setFilter(S.filter);
+  renderFilterOptions();
   F.df = new Map();
   F.terms.forEach(ts => ts.forEach(t => F.df.set(t, (F.df.get(t) || 0) + 1)));
   setThreshold(S.threshold ?? defaultThreshold());
@@ -441,10 +510,11 @@ function animateTo(v) {
   anim = requestAnimationFrame(step);
 }
 function fitView(animate = true) {
-  // The whole facet in flat mode, the open cluster in drill-down mode.
+  // The papers on screen: the facet (or the filter's papers) in flat mode, the open cluster in drill-down mode.
   const all = F.ids.map((_, i) => i);
   F.fullScale = viewFor(boundsOf(all)).scale;
-  const v = viewFor(boundsOf(all.filter(i => S.labels[i] !== HIDDEN)));
+  const shown = all.filter(i => S.labels[i] !== HIDDEN);
+  const v = viewFor(boundsOf(shown.length ? shown : all));
   if (animate) animateTo(v); else { S.view = v; draw(); }
 }
 function drillInto(k) {
@@ -460,7 +530,8 @@ function drillTo(level) {
 function renderCrumbs() {
   const el = $("crumbs");
   if (S.mode !== "drill") { el.style.display = "none"; return; }
-  const parts = [{ name: `All (${F.ids.length})` }, ...S.path.map(p => ({ name: `${p.name} (${p.size})` }))];
+  const all = S.filter === "all" ? "All" : FILTERS.find(([v]) => v === S.filter)[1];
+  const parts = [{ name: `${all} (${S.keep.reduce((a, b) => a + b, 0)})` }, ...S.path.map(p => ({ name: `${p.name} (${p.size})` }))];
   el.innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p.name)}</b>` : `<a data-level="${i}">${esc(p.name)}</a>`).join(" › ");
   el.style.display = "block";
 }
@@ -523,7 +594,7 @@ function showTip(i, mx, my) {
   if (i < 0) { tip.style.display = "none"; return; }
   const p = D.papers[F.ids[i]], text = p.facets[S.facet] || "";
   const k = S.labels[i];
-  tip.innerHTML = `<b>${esc(p.title)}</b><span class="hint">${esc(p.byline)}${k >= 0 ? " · cluster " + S.clusters[k].name : ""}${S.cmpLabels && S.cmpLabels[i] >= 0 ? ` · ${esc(D.facet_names[S.compare])} cluster ${S.cmpLabels[i]}` : ""}</span>` +
+  tip.innerHTML = `<b>${esc(p.title)}</b><span class="hint">${esc(p.byline)}${k >= 0 ? " · cluster " + S.clusters[k].name : ""}${S.cmpLabels && S.cmpLabels[i] >= 0 ? ` · ${esc(cmpName(S.cmpLabels[i]))}` : ""}</span>` +
                   `<div style="margin-top:4px">${esc(text.length > 420 ? text.slice(0, 420) + "…" : text)}</div>`;
   tip.style.display = "block";
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -580,7 +651,7 @@ function render() {
       visible.push(i);
       const dim = (S.focus >= 0 && k !== S.focus) || (S.matches && !S.matches.has(i));
       ctx.globalAlpha = dim ? 0.15 : 1;
-      ctx.fillStyle = color(S.cmpLabels ? S.cmpLabels[i] : k); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+      ctx.fillStyle = S.cmpLabels ? cmpColor(S.cmpLabels[i]) : color(k); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
     }
   }
@@ -669,16 +740,16 @@ function distinctiveTerms(members) {
     .sort((a, b) => b[2] - a[2]).slice(0, 6).map(([t, c]) => `${t} (${c})`).join(", ");
 }
 function renderTable() {
-  const cmp = S.cmpLabels ? esc(D.facet_names[S.compare]) : "";
+  const cmp = !S.cmpLabels ? "" : esc(CONTRIB[S.compare] ? CONTRIB[S.compare].name.toLowerCase() : D.facet_names[S.compare]);
   $("thead").innerHTML = `<tr><th>Cluster</th><th>Papers</th>` +
-    (cmp ? `<th title="Effective number of ${cmp} clusters among the members (exp of the entropy), and the largest ones">Spread over ${cmp}</th>` : "") +
+    (cmp ? `<th title="Effective number of ${cmp} ${CONTRIB[S.compare] ? "categories" : "clusters"} among the members (exp of the entropy), and the largest ones">Spread over ${cmp}</th>` : "") +
     `<th>Distinctive terms (click a row to ${S.mode === "drill" ? "open its sub-clusters" : "zoom in"})</th></tr>`;
   $("tbody").innerHTML = S.clusters.map(c => {
     let sp = "";
     if (cmp) {
       const { eff, top } = spread(c.members);
       sp = `<td style="white-space:nowrap">${eff.toFixed(1)} ` + top.map(([l, n]) =>
-        `<span class="sw" style="background:${color(l)};min-width:0;font-weight:400" title="${cmp} cluster ${l}: ${n} papers">${n}</span>`).join(" ") + `</td>`;
+        `<span class="sw" style="background:${cmpColor(l)};min-width:0;font-weight:400" title="${esc(cmpName(l))}: ${n} papers">${n}</span>`).join(" ") + `</td>`;
     }
     return `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${esc(c.name)}</span></td>` +
       `<td>${c.members.length}</td>${sp}<td>${esc(distinctiveTerms(c.members))}</td></tr>`;
@@ -691,15 +762,21 @@ $("tbody").addEventListener("click", e => {
 function renderSummary() {
   const n = S.labels.filter(k => k !== HIDDEN).length, noise = S.labels.filter(k => k === -1).length;
   const where = S.mode === "drill" && S.path.length ? ` in cluster ${S.path.at(-1).name}` : "";
-  $("summary").textContent = `${S.clusters.length} clusters${where} with at least ${S.minSize} papers; ` +
+  const papers = S.filter === "all" ? "" : `Papers: ${FILTERS.find(([v]) => v === S.filter)[1]}. `;
+  $("summary").textContent = `${papers}${S.clusters.length} clusters${where} with at least ${S.minSize} papers; ` +
     `${n - noise} of ${n} papers clustered, ${noise} unclustered (grey).` +
     (S.matches ? ` ${S.matches.size} search results circled.` : "");
 }
 function renderDetails() {
   if (S.selected < 0) { $("details").innerHTML = "<i>Click a paper to see its summary.</i>"; return; }
-  const id = F.ids[S.selected], p = D.papers[id], k = S.labels[S.selected];
+  const id = F.ids[S.selected], p = D.papers[id], k = S.labels[S.selected], c = p.contribution;
   const links = [`<a href="zotero://select/library/items/${esc(p.zotero_key)}">Open in Zotero</a>`];
   if (p.doi) links.push(`<a href="https://doi.org/${esc(p.doi)}" target="_blank">DOI</a>`);
+  const contribution = !c ? "" : `<div class="facet">Contribution</div>` +
+    `<div>${c.new_method ? `New method${c.method_is_main ? "" : " (besides other results)"}: ${esc(c.new_method)}` : "No new method"}` +
+    `; knowledge about ${esc(c.knowledge)}</div>` +
+    `<div class="hint">${c.methods.map(m => `${esc(m.name)} (${m.role})`).join("; ")}</div>` +
+    (c.evidence ? `<div class="hint">“${esc(c.evidence)}”</div>` : "");
   $("details").innerHTML =
     `<div class="title">${esc(p.title)}</div>` +
     `<div class="hint">${esc([p.byline, p.venue, p.item_type].filter(Boolean).join(" · "))}${k >= 0 ? " · cluster " + esc(S.clusters[k].name) : ""}</div>` +
@@ -707,6 +784,7 @@ function renderDetails() {
     (S.partner >= 0 ? `<div class="hint" style="margin-top:6px">Unexpected neighbour: ${esc(D.papers[F.ids[S.partner]].title)} ` +
       `<button id="swap">Show it</button></div>` : "") +
     `<div style="margin-top:6px"><button id="similar">Similar papers by ${esc(D.facet_names[S.facet].toLowerCase())}</button></div>` +
+    contribution +
     D.facet_order.map(f => `<div class="facet">${esc(D.facet_names[f])}</div>` +
       `<div class="${f === S.facet ? "cur" : ""}">${esc(p.facets[f] || "—")}</div>`).join("") +
     `<div class="facet">Vocabulary terms</div><div class="hint">${esc(p.terms.join("; "))}</div>`;
@@ -720,9 +798,9 @@ $("save").addEventListener("click", async () => {
     return k === HIDDEN ? [] : [[id, k < 0 ? -1 : S.mode === "drill" ? S.clusters[k].name : k]];
   }));
   const body = S.mode === "drill"
-    ? { facet: S.facet, mode: "drill", parent: S.path.at(-1)?.name ?? null,
+    ? { facet: S.facet, filter: S.filter, mode: "drill", parent: S.path.at(-1)?.name ?? null,
         clusters_per_level: S.perLevel, min_size: S.minSize, clusters }
-    : { facet: S.facet, mode: "flat", threshold: S.threshold, min_size: S.minSize, clusters };
+    : { facet: S.facet, filter: S.filter, mode: "flat", threshold: S.threshold, min_size: S.minSize, clusters };
   const r = await fetch("save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   $("save-status").textContent = r.ok ? (await r.json()).message : "Saving failed: " + r.status;
 });

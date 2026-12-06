@@ -19,6 +19,7 @@ from umap import UMAP
 from zotero_db import load_metadata
 
 INPUT_DIR = Path("data/4_summaries")
+CONTRIBUTION_DIR = Path("data/4_contributions")  # step 3b
 DOCLING_DIR = Path("data/2_lib_json")
 OUTPUT_DIR = Path("data/5_embeddings")
 PAPERS_PATH = OUTPUT_DIR / "papers.json"
@@ -38,6 +39,10 @@ PLACEHOLDER_RE = re.compile(
     r"|\bcontains? no\b",
     re.I,
 )
+
+# Step 3b asks for 'case' (findings about one site or event) separately, which keeps evaluation
+# papers out of 'understanding', but in hand checks the two were not told apart, so they are merged.
+KNOWLEDGE_ALIASES = {"case": "understanding"}
 
 N_NEIGHBORS = 15      # Local neighborhood size; larger values favor global structure
 CLUSTER_DIMS = 15     # UMAP target dimensions for clustering
@@ -68,6 +73,15 @@ def in_facet(paper: dict, facet: str) -> bool:
         return False
     text = facet_text(paper, facet)
     return bool(text) and not (len(text) < PLACEHOLDER_MAX_CHARS and PLACEHOLDER_RE.search(text))
+
+
+def load_contribution(paper_id: str) -> dict | None:
+    path = CONTRIBUTION_DIR / f"{paper_id}.json"
+    if not path.exists():
+        return None
+    c = json.loads(path.read_text(encoding="utf-8"))
+    c["knowledge"] = KNOWLEDGE_ALIASES.get(c["knowledge"], c["knowledge"])
+    return c
 
 
 def reduce(emb: np.ndarray, dims: int, min_dist: float, seed: int = SEED) -> np.ndarray:
@@ -118,6 +132,7 @@ def main() -> None:
             **meta,
             "title": meta.get("title") or guess_title(DOCLING_DIR / p.name),
             **json.loads(p.read_text(encoding="utf-8")),
+            "contribution": load_contribution(p.stem),
         }
     PAPERS_PATH.write_text(json.dumps(papers, indent=2), encoding="utf-8")
 
