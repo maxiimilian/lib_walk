@@ -78,8 +78,8 @@
     <label class="h">Levels</label>
     <div id="levels"></div>
     <select id="add-level"></select>
-    <div class="hint">Each level splits the open group: by what the papers contribute (step 3b), or into another
-      facet's largest clusters among them. Below the levels, this facet's own clusters split it further.
+    <div class="hint">Each level splits the open group: by topic or subtopic (step 3c), by what the papers
+      contribute (step 3b), or into another facet's largest clusters among them. Below the levels, this facet's own clusters split it further.
       Click a group (table row, or double-click a paper) to open it; Esc goes up a level. Switching to a flat
       cut keeps the open group.</div>
     <label class="h">Clusters per level</label>
@@ -92,7 +92,7 @@
   <div class="hint">Pulls each cluster's papers toward its center; 0 is the UMAP layout.</div>
   <label class="h">Compare with facet</label>
   <select id="compare"></select>
-  <div class="hint">Colors the points by the other facet's clusters, or by what the papers contribute; the
+  <div class="hint">Colors the points by the other facet's clusters, or by topic or contribution; the
     shading keeps this facet's clusters. A cluster with many point colors holds papers that share this
     facet but differ in the other.</div>
   <div id="cmp-legend" class="hint"></div>
@@ -149,19 +149,31 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
 
-// What a paper contributes (step 3b), as categories for drill-down levels and point colors:
-// [name, color, short name].
-const CONTRIB = {
-  "@method": { name: "New method", cats: [["New method, main contribution", "#d9480f", "main"],
+// Labels of each paper, as categories for drill-down levels and point colors: [name, color, short name,
+// definition]; of(paper) gives its category, -1 if unlabelled. What a paper contributes (step 3b) is
+// fixed; its topic and subtopic (step 3c) come from the topic tree at startup.
+let LABELS = {
+  "@method": { name: "New method", menu: "Contribution: new method", cats: [["New method, main contribution", "#d9480f", "main"],
     ["New method besides other results", "#f2a541", "besides"], ["No new method", "#4c6ef5", "none"]],
-    of: c => !c ? -1 : !c.new_method ? 2 : c.method_is_main ? 0 : 1 },
-  "@knowledge": { name: "Kind of knowledge", cats: [["methods", "#2E91E5"], ["understanding", "#1CA71C"],
+    of: p => { const c = p.contribution; return !c ? -1 : !c.new_method ? 2 : c.method_is_main ? 0 : 1; } },
+  "@knowledge": { name: "Kind of knowledge", menu: "Contribution: kind of knowledge", cats: [["methods", "#2E91E5"], ["understanding", "#1CA71C"],
     ["data", "#B68100"], ["review", "#750D86"], ["documentation", "#6C7C32"], ["other", "#999"]],
-    of: c => !c ? -1 : ["methods", "understanding", "data", "review", "documentation", "other"].indexOf(c.knowledge) },
+    of: p => !p.contribution ? -1 : ["methods", "understanding", "data", "review", "documentation", "other"].indexOf(p.contribution.knowledge) },
 };
+function addTopicLabels(tree) {
+  // Subtopics are shown without their topic, which the level above names.
+  const subs = tree.flatMap(t => t.subtopics.map(st => [t, st])), full = subs.map(([t, st]) => t.name + " › " + st.name);
+  LABELS = {
+    "@topic": { name: "Topic", menu: "Topic", cats: tree.map((t, j) => [t.name, color(j), t.name, t.definition]),
+      of: p => p.topic ? tree.findIndex(t => t.name === p.topic.topic) : -1 },
+    "@subtopic": { name: "Subtopic", menu: "Subtopic", cats: subs.map(([, st], j) => [full[j], color(j), st.name, st.definition]),
+      of: p => p.topic ? full.indexOf(p.topic.subtopic) : -1 },
+    ...LABELS,
+  };
+}
 
 let D;  // payload from the server
-const S = { facet: null, levels: ["@method"], compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
+const S = { facet: null, levels: ["@topic", "@subtopic", "@method"], compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
             pos: null, focus: -1, hover: -1, selected: -1, matches: null,
             query: { kind: "text", q: "" }, ranked: null, topK: 20,
             view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
@@ -214,12 +226,12 @@ function splitNode(Z, n, root, k, minSize, size) {
   return big;
 }
 
-// Drill-down levels: S.levels splits the papers first, in order, each by a CONTRIB key (its categories)
+// Drill-down levels: S.levels splits the papers first, in order, each by a LABELS key (its categories)
 // or by another facet (its largest clusters among the open group's papers). Below the last level, this
 // facet's own tree splits each group further. S.path holds the opened groups, each with its members.
-const levels = () => S.levels.filter(k => CONTRIB[k] || (D.facets[k] && k !== S.facet));
+const levels = () => S.levels.filter(k => LABELS[k] || (D.facets[k] && k !== S.facet));
 const levelKey = d => levels()[d] ?? S.facet;
-const levelName = k => CONTRIB[k] ? CONTRIB[k].name.toLowerCase() : `${D.facet_names[k].toLowerCase()} clusters`;
+const levelName = k => LABELS[k] ? LABELS[k].name.toLowerCase() : `${D.facet_names[k].toLowerCase()} clusters`;
 const openScope = () => S.path.length ? S.path.at(-1).members : F.ids.map((_, i) => i);
 function treeGroups(G, scope) {
   // The largest branches of facet G's tree restricted to scope (rows of F). Papers missing from G stay
@@ -238,10 +250,10 @@ function groupsFlat(n) {
 }
 function groupsDrill() {
   const key = levelKey(S.path.length), scope = openScope();
-  if (CONTRIB[key]) {
-    const { cats, of } = CONTRIB[key], by = cats.map(() => []);
-    scope.forEach(i => { const j = of(D.papers[F.ids[i]].contribution); if (j >= 0) by[j].push(i); });
-    return by.flatMap((m, j) => m.length >= S.minSize ? [{ members: m, short: cats[j][2] ?? cats[j][0], title: cats[j][0] }] : []);
+  if (LABELS[key]) {
+    const { cats, of } = LABELS[key], by = cats.map(() => []);
+    scope.forEach(i => { const j = of(D.papers[F.ids[i]]); if (j >= 0) by[j].push(i); });
+    return by.flatMap((m, j) => m.length >= S.minSize ? [{ members: m, short: cats[j][2] ?? cats[j][0], title: cats[j][0], definition: cats[j][3] }] : []);
   }
   return treeGroups(D.facets[key], scope).map(m => ({ members: m, facet: key }));
 }
@@ -256,13 +268,13 @@ function groupName(g, k) {
 }
 
 // Comparison: the other facet's tree cut into as many clusters as this facet shows, largest first,
-// or the papers' contribution categories.
-const cmpColor = l => l < 0 ? NOISE : CONTRIB[S.compare] ? CONTRIB[S.compare].cats[l][1] : color(l);
-const cmpName = l => CONTRIB[S.compare] ? CONTRIB[S.compare].cats[l][0] : `${D.facet_names[S.compare]} cluster ${l}`;
+// or the papers' label categories (topic, contribution).
+const cmpColor = l => l < 0 ? NOISE : LABELS[S.compare] ? LABELS[S.compare].cats[l][1] : color(l);
+const cmpName = l => LABELS[S.compare] ? LABELS[S.compare].cats[l][0] : `${D.facet_names[S.compare]} cluster ${l}`;
 function compareLabels() {
   S.cmpLabels = null;
   if (!S.compare) return;
-  if (CONTRIB[S.compare]) { S.cmpLabels = Int32Array.from(F.ids, id => CONTRIB[S.compare].of(D.papers[id].contribution)); return; }
+  if (LABELS[S.compare]) { S.cmpLabels = Int32Array.from(F.ids, id => LABELS[S.compare].of(D.papers[id])); return; }
   const G = D.facets[S.compare], n = G.ids.length, k = Math.max(2, S.clusters.length);
   const members = new Map();
   cutTree(tree(G), n, Infinity, n - k).forEach((r, i) => { if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
@@ -348,23 +360,23 @@ $("gravity").addEventListener("input", e => {
 $("perlevel").addEventListener("input", e => { S.perLevel = +e.target.value; $("perlevel-val").textContent = S.perLevel; recluster(); });
 $("compare").addEventListener("change", e => {
   S.compare = e.target.value; S.bridges = null; S.partner = -1;
-  $("bridge-row").style.display = S.compare && !CONTRIB[S.compare] ? "" : "none";
+  $("bridge-row").style.display = S.compare && !LABELS[S.compare] ? "" : "none";
   recluster(); renderBridges(); renderDetails();
 });
 function renderLegend() {
-  if (!CONTRIB[S.compare]) { $("cmp-legend").innerHTML = ""; return; }
+  if (!LABELS[S.compare]) { $("cmp-legend").innerHTML = ""; return; }
   const counts = new Map();
   S.cmpLabels.forEach((l, i) => { if (S.labels[i] !== HIDDEN) counts.set(l, (counts.get(l) || 0) + 1); });
-  $("cmp-legend").innerHTML = [...CONTRIB[S.compare].cats.map((_, l) => l), -1].filter(l => counts.get(l)).map(l =>
+  $("cmp-legend").innerHTML = [...LABELS[S.compare].cats.map((_, l) => l), -1].filter(l => counts.get(l)).map(l =>
     `<span><i style="background:${cmpColor(l)}"></i>${esc(l < 0 ? "not labelled" : cmpName(l))} (${counts.get(l)})</span>`).join("");
 }
 function renderLevels() {
   const L = levels();
   $("levels").innerHTML = L.map((k, d) => `<div>${d + 1}. ${esc(levelName(k))}<a data-key="${k}" title="Remove this level">✕</a></div>`).join("") +
     `<div class="own">${L.length + 1}. and below: ${esc(levelName(S.facet))}</div>`;
-  const free = [...Object.keys(CONTRIB), ...D.facet_order.filter(g => D.facets[g] && g !== S.facet)].filter(k => !L.includes(k));
+  const free = [...Object.keys(LABELS), ...D.facet_order.filter(g => D.facets[g] && g !== S.facet)].filter(k => !L.includes(k));
   $("add-level").innerHTML = `<option value="">Add a level…</option>` + free.map(k =>
-    `<option value="${k}">${esc(CONTRIB[k] ? "Contribution: " + CONTRIB[k].name.toLowerCase() : D.facet_names[k] + " clusters")}</option>`).join("");
+    `<option value="${k}">${esc(LABELS[k] ? LABELS[k].menu : D.facet_names[k] + " clusters")}</option>`).join("");
 }
 function setLevels(L) {
   S.levels = L; S.path = []; S.focus = -1;
@@ -490,8 +502,8 @@ function setFacet(f) {
   const option = (v, name) => `<option value="${v}"${v === S.compare ? " selected" : ""}>${esc(name)}</option>`;
   $("compare").innerHTML = option("", "— none —") +
     D.facet_order.filter(g => D.facets[g] && g !== f).map(g => option(g, D.facet_names[g])).join("") +
-    Object.entries(CONTRIB).map(([v, c]) => option(v, "Contribution: " + c.name.toLowerCase())).join("");
-  $("bridge-row").style.display = S.compare && !CONTRIB[S.compare] ? "" : "none";
+    Object.entries(LABELS).map(([v, c]) => option(v, c.menu)).join("");
+  $("bridge-row").style.display = S.compare && !LABELS[S.compare] ? "" : "none";
   renderLevels();
   setThreshold(S.threshold ?? defaultThreshold());
   recluster();
@@ -766,9 +778,9 @@ function distinctiveTerms(members, G = F) {
     .sort((a, b) => b[2] - a[2]).slice(0, 6).map(([t, c]) => `${t} (${c})`).join(", ");
 }
 function renderTable() {
-  const cmp = !S.cmpLabels ? "" : esc(CONTRIB[S.compare] ? CONTRIB[S.compare].name.toLowerCase() : D.facet_names[S.compare]);
+  const cmp = !S.cmpLabels ? "" : esc(LABELS[S.compare] ? LABELS[S.compare].name.toLowerCase() : D.facet_names[S.compare]);
   $("thead").innerHTML = `<tr><th>Cluster</th><th>Papers</th>` +
-    (cmp ? `<th title="Effective number of ${cmp} ${CONTRIB[S.compare] ? "categories" : "clusters"} among the members (exp of the entropy), and the largest ones">Spread over ${cmp}</th>` : "") +
+    (cmp ? `<th title="Effective number of ${cmp} ${LABELS[S.compare] ? "categories" : "clusters"} among the members (exp of the entropy), and the largest ones">Spread over ${cmp}</th>` : "") +
     `<th>Distinctive terms (click a row to ${S.mode === "drill" ? "open it" : "zoom in"})</th></tr>`;
   $("tbody").innerHTML = S.clusters.map(c => {
     let sp = "";
@@ -779,7 +791,7 @@ function renderTable() {
     }
     const terms = esc(distinctiveTerms(c.members, D.facets[c.facet] ?? F));
     return `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${esc(c.short)}</span></td>` +
-      `<td>${c.members.length}</td>${sp}<td>${c.title ? `<b>${esc(c.title)}</b>. ` : ""}${c.facet && c.facet !== S.facet ? `${esc(D.facet_names[c.facet])} terms: ` : ""}${terms}</td></tr>`;
+      `<td>${c.members.length}</td>${sp}<td>${c.title ? `<b title="${esc(c.definition)}">${esc(c.title)}</b>. ` : ""}${c.facet && c.facet !== S.facet ? `${esc(D.facet_names[c.facet])} terms: ` : ""}${terms}</td></tr>`;
   }).join("");
 }
 $("tbody").addEventListener("click", e => {
@@ -798,6 +810,9 @@ function renderDetails() {
   const id = F.ids[S.selected], p = D.papers[id], k = S.labels[S.selected], c = p.contribution;
   const links = [`<a href="zotero://select/library/items/${esc(p.zotero_key)}">Open in Zotero</a>`];
   if (p.doi) links.push(`<a href="https://doi.org/${esc(p.doi)}" target="_blank">DOI</a>`);
+  const t = p.topic, topic = !t ? "" : `<div class="facet">Topic</div><div>${esc(t.subtopic)}` +
+    (t.fit === "good" ? "" : ` <span class="hint">(fits ${t.fit === "poor" ? "poorly" : "partly"})</span>`) + `</div>` +
+    (t.secondary.length ? `<div class="hint">Also: ${esc(t.secondary.join("; "))}</div>` : "") + `<div class="hint">${esc(t.subject)}</div>`;
   const contribution = !c ? "" : `<div class="facet">Contribution</div>` +
     `<div>${c.new_method ? `New method${c.method_is_main ? "" : " (besides other results)"}: ${esc(c.new_method)}` : "No new method"}` +
     `; knowledge about ${esc(c.knowledge)}</div>` +
@@ -810,7 +825,7 @@ function renderDetails() {
     (S.partner >= 0 ? `<div class="hint" style="margin-top:6px">Unexpected neighbour: ${esc(D.papers[F.ids[S.partner]].title)} ` +
       `<button id="swap">Show it</button></div>` : "") +
     `<div style="margin-top:6px"><button id="similar">Similar papers by ${esc(D.facet_names[S.facet].toLowerCase())}</button></div>` +
-    contribution +
+    topic + contribution +
     D.facet_order.map(f => `<div class="facet">${esc(D.facet_names[f])}</div>` +
       `<div class="${f === S.facet ? "cur" : ""}">${esc(p.facets[f] || "—")}</div>`).join("") +
     `<div class="facet">Vocabulary terms</div><div class="hint">${esc(p.terms.join("; "))}</div>`;
@@ -834,6 +849,7 @@ $("save").addEventListener("click", async () => {
 // ---------- start ----------
 fetch("data").then(r => r.json()).then(data => {
   D = data;
+  if (D.topic_tree) addTopicLabels(D.topic_tree);
   $("facets").innerHTML = D.facet_order.filter(f => D.facets[f]).map((f, i) =>
     `<label><input type="radio" name="facet" value="${f}"${i ? "" : " checked"}> ${esc(D.facet_names[f])}</label>`).join("");
   $("facets").addEventListener("change", e => setFacet(e.target.value));

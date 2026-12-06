@@ -16,10 +16,12 @@ from scipy.spatial.distance import squareform
 from sentence_transformers import SentenceTransformer
 from umap import UMAP
 
+from topic_tree import SEP, load_tree, tree_hash
 from zotero_db import load_metadata
 
 INPUT_DIR = Path("data/4_summaries")
 CONTRIBUTION_DIR = Path("data/4_contributions")  # step 3b
+TOPIC_DIR = Path("data/4_topics")                # step 3c
 DOCLING_DIR = Path("data/2_lib_json")
 OUTPUT_DIR = Path("data/5_embeddings")
 PAPERS_PATH = OUTPUT_DIR / "papers.json"
@@ -84,6 +86,17 @@ def load_contribution(paper_id: str) -> dict | None:
     return c
 
 
+def load_topic(paper_id: str, version: str | None) -> dict | None:
+    """Step 3c's assignment, or None if it is missing or was made for an older topic tree."""
+    path = TOPIC_DIR / f"{paper_id}.json"
+    if version is None or not path.exists():
+        return None
+    a = json.loads(path.read_text(encoding="utf-8"))
+    if a.pop("tree") != version:
+        return None
+    return {"topic": a["subtopic"].split(SEP)[0], **a}
+
+
 def reduce(emb: np.ndarray, dims: int, min_dist: float, seed: int = SEED) -> np.ndarray:
     umap = UMAP(
         n_neighbors=min(N_NEIGHBORS, len(emb) - 1),
@@ -125,6 +138,8 @@ def main() -> None:
         return
 
     metadata = load_metadata()
+    topics = load_tree()
+    version = tree_hash(topics) if topics else None
     papers = {}
     for p in summary_paths:
         meta = metadata.get(p.stem, {"zotero_key": p.stem})
@@ -133,8 +148,12 @@ def main() -> None:
             "title": meta.get("title") or guess_title(DOCLING_DIR / p.name),
             **json.loads(p.read_text(encoding="utf-8")),
             "contribution": load_contribution(p.stem),
+            "topic": load_topic(p.stem, version),
         }
     PAPERS_PATH.write_text(json.dumps(papers, indent=2), encoding="utf-8")
+    if version:
+        n = sum(p["topic"] is not None for p in papers.values())
+        print(f"{n} of {len(papers)} papers are assigned to the current topic tree" + ("" if n == len(papers) else "; run step 3c"))
 
     encoder = SentenceTransformer(EMBED_MODEL)
     for facet in FACETS:

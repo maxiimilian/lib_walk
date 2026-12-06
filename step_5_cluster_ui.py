@@ -27,6 +27,7 @@ from sentence_transformers import SentenceTransformer
 from acronyms import build_acronyms, expand
 from step_2_build_vocab import VOCAB_PATH
 from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
+from topic_tree import load_tree
 
 OUTPUT_DIR = Path("data/6_clusters")
 PAGE = Path(__file__).with_name("cluster_ui.html")
@@ -79,6 +80,7 @@ def build_payload() -> dict:
         "facet_order": list(FACETS),
         "facet_names": FACET_NAMES,
         "facets": facets,
+        "topic_tree": load_tree(),
         "papers": {
             i: {
                 "title": p["title"], "byline": byline(p), "authors": p.get("authors") or [],
@@ -87,6 +89,7 @@ def build_payload() -> dict:
                 "facets": {f: facet_text(p, f) for f in FACETS},
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],
                 "contribution": p.get("contribution"),  # step 3b, None until it has run
+                "topic": p.get("topic"),                # step 3c, None until it has run for this tree
             }
             for i, p in papers.items()
         },
