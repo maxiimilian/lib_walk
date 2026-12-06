@@ -53,7 +53,7 @@ output already exists, so they can be stopped and rerun.
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + contributions + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
-| 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (drill-down: `<facet>_drill_<cluster>.json`) | — |
+| 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
@@ -84,12 +84,16 @@ output already exists, so they can be stopped and rerun.
   near-continuum. Cluster only after strong reduction.
 - Step 5: a Flask server serves step 4's consensus trees with the paper data. `cluster_ui.html` does everything else in the
   browser on a canvas. Two modes: a flat cut of the tree at one distance threshold, or drill-down,
-  which splits the tree into a few large clusters (its highest merges) and opens any of them into its
-  own sub-clusters (named 2, 2.3, 2.3.1, ...; Esc or the breadcrumb goes back up). Also cluster shading, cluster gravity (pulling
+  which splits the papers level by level and opens any group into the next level (Esc or the
+  breadcrumb goes back up). The levels are chosen in order: contribution labels (new method:
+  main/besides/none, or kind of knowledge) and other facets' largest clusters among the open group's
+  papers (e.g. goal, then the method tree inside each goal group); below them this facet's own tree
+  splits further (named 2, 2.3, 2.3.1, ...). Contribution is a hard split, not part of the embedding:
+  bge-m3 barely separates proposing from using a method, and a weighted mix would either be drowned
+  by topic or split by category anyway, only without names. A flat cut applies to the open group.
+  Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of UMAP). Also cluster shading, cluster gravity (pulling
   points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
-  when zoomed in, and search. The "Papers" filter clusters only the papers with a given contribution
-  (e.g. a new method as main contribution): a flat cut drops the other papers from the tree's cut,
-  drill-down splits the tree by the kept papers' counts. "Compare with facet" colors the points by another facet's clusters
+  when zoomed in, and search. "Compare with facet" colors the points by another facet's clusters
   (shading keeps this facet's) or by contribution category, adds each cluster's spread over them, and lists
   "unexpected neighbours": pairs among each paper's 10 nearest in this facet that are least similar
   in the other (z-scores; chapters of one book skipped). Search matches titles, authors and the names of new methods, or, by meaning, embeds the query

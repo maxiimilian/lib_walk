@@ -3,7 +3,8 @@
 Papers are clustered by step 4's consensus tree (over 8 UMAP 15-D runs) and drawn on its 2-D UMAP.
 This server computes the cluster trees once; cluster_ui.html cuts them, draws and zooms in the
 browser, so every slider updates instantly. Two modes: a flat cut of the tree at one distance, or
-drill-down, which splits the tree into a few large clusters and opens each into its sub-clusters.
+drill-down, which splits the papers level by level (by contribution labels, another facet's clusters,
+then this facet's own tree) and opens each group into the next level.
 Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
 or set CLUSTER_UI_HOST to the Tailscale address).
 
@@ -179,12 +180,13 @@ def save():
     record = request.get_json()
     if record.get("facet") not in FACETS:
         abort(400)
+    # One file per open group, e.g. method_drill_main-goal-2-3.2.json; a flat cut of all papers is method.json.
     name = record["facet"]
-    if record.get("mode") == "drill":  # one file per opened cluster, e.g. method_drill_3.2.json
-        parent = record.get("parent") or "all"
-        if not re.fullmatch(r"all|\d+(\.\d+)*", parent):
-            abort(400)
+    parent = re.sub(r"[^A-Za-z0-9.]+", "-", record.get("parent") or "all").strip("-").lower()[:120]
+    if record.get("mode") == "drill":
         name += f"_drill_{parent}"
+    elif parent != "all":
+        name += f"_flat_{parent}"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUTPUT_DIR / f"{name}.json"
     path.write_text(json.dumps(record, indent=2), encoding="utf-8")

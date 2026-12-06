@@ -50,7 +50,12 @@
   tr.cl { cursor: pointer; }
   tr.cl:hover { background: #f5f3ff; }
   tr.cl.active { background: #ece7ff; }
-  .sw { display: inline-block; min-width: 30px; padding: 1px 6px; border-radius: 3px; color: #fff; font-weight: 600; text-align: center; }
+  .sw { display: inline-block; white-space: nowrap; min-width: 30px; padding: 1px 6px; border-radius: 3px; color: #fff; font-weight: 600; text-align: center; }
+  #levels { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+  #levels a { color: var(--muted); cursor: pointer; margin-left: 6px; text-decoration: none; }
+  #levels a:hover { color: #c00; }
+  #levels .own { color: var(--muted); }
+  #crumbs .next { color: var(--muted); margin-left: 6px; }
   #cmp-legend span { display: inline-block; margin: 4px 10px 0 0; white-space: nowrap; }
   #cmp-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
 </style>
@@ -59,23 +64,26 @@
 <div id="side">
   <label class="h">Facet</label>
   <div id="facets"></div>
-  <label class="h">Papers</label>
-  <select id="filter"></select>
-  <div class="hint">Clusters only these papers, by what they contribute (step 3b); the others stay on the map, faint.</div>
   <label class="h">Clustering</label>
   <div id="modes">
     <label><input type="radio" name="mode" value="flat" checked> Flat cut</label>
     <label><input type="radio" name="mode" value="drill"> Drill-down</label>
   </div>
   <div id="flat-settings">
+    <div class="hint">Cuts the open drill-down group, or all papers, at one distance.</div>
     <label class="h">Distance threshold</label>
     <div class="row"><input type="range" id="threshold" min="0" max="1000"><span class="val" id="threshold-val"></span></div>
   </div>
   <div id="drill-settings" style="display:none">
+    <label class="h">Levels</label>
+    <div id="levels"></div>
+    <select id="add-level"></select>
+    <div class="hint">Each level splits the open group: by what the papers contribute (step 3b), or into another
+      facet's largest clusters among them. Below the levels, this facet's own clusters split it further.
+      Click a group (table row, or double-click a paper) to open it; Esc goes up a level. Switching to a flat
+      cut keeps the open group.</div>
     <label class="h">Clusters per level</label>
     <div class="row"><input type="range" id="perlevel" min="2" max="15" value="6"><span class="val" id="perlevel-val"></span></div>
-    <div class="hint">Splits the open cluster into its largest branches of the cluster tree. Click a cluster
-      (table row, or double-click a paper) to open its sub-clusters; Esc goes up a level.</div>
   </div>
   <label class="h">Minimum cluster size</label>
   <div class="row"><input type="range" id="minsize" min="1" max="30" value="5"><span class="val" id="minsize-val"></span></div>
@@ -141,27 +149,19 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color = k => k < 0 ? NOISE : PALETTE[k % PALETTE.length];
 
-// What a paper contributes (step 3b), as categories for the paper filter and point colors.
+// What a paper contributes (step 3b), as categories for drill-down levels and point colors:
+// [name, color, short name].
 const CONTRIB = {
-  "@method": { name: "New method", cats: [["New method, main contribution", "#d9480f"],
-    ["New method besides other results", "#f2a541"], ["No new method", "#4c6ef5"]],
+  "@method": { name: "New method", cats: [["New method, main contribution", "#d9480f", "main"],
+    ["New method besides other results", "#f2a541", "besides"], ["No new method", "#4c6ef5", "none"]],
     of: c => !c ? -1 : !c.new_method ? 2 : c.method_is_main ? 0 : 1 },
   "@knowledge": { name: "Kind of knowledge", cats: [["methods", "#2E91E5"], ["understanding", "#1CA71C"],
     ["data", "#B68100"], ["review", "#750D86"], ["documentation", "#6C7C32"], ["other", "#999"]],
     of: c => !c ? -1 : ["methods", "understanding", "data", "review", "documentation", "other"].indexOf(c.knowledge) },
 };
-// Paper filter values: "all", or "<CONTRIB key>:<category indices>", e.g. "@method:01" for any new method.
-const FILTERS = [["all", "All papers"], ["@method:01", "New method (main or besides)"], ["@method:0", "New method as main contribution"],
-  ["@method:1", "New method besides other results"], ["@method:2", "No new method"],
-  ...CONTRIB["@knowledge"].cats.map(([k], j) => [`@knowledge:${j}`, `Knowledge: ${k}`])];
-function filterKeeps(filter, paper) {
-  if (filter === "all") return true;
-  const [key, cats] = filter.split(":"), j = CONTRIB[key].of(paper.contribution);
-  return j >= 0 && cats.includes(String(j));
-}
 
 let D;  // payload from the server
-const S = { facet: null, filter: "all", keep: null, compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
+const S = { facet: null, levels: ["@method"], compare: "", cmpLabels: null, partner: -1, bridges: null, mode: "flat", path: [], perLevel: 6, minSize: 5, gravity: 0, threshold: null, labels: null, clusters: [],
             pos: null, focus: -1, hover: -1, selected: -1, matches: null,
             query: { kind: "text", q: "" }, ranked: null, topK: 20,
             view: { x: 0, y: 0, scale: 1 }, W: 0, H: 0 };
@@ -191,17 +191,17 @@ function leavesOf(Z, n, v) {
   while (stack.length) { const u = stack.pop(); if (u < n) out.push(u); else stack.push(Z[u - n][0], Z[u - n][1]); }
   return out;
 }
-function keptCounts(Z, n) {
-  // Papers kept by the paper filter under each tree node.
+function countsUnder(Z, n, mask) {
+  // Papers in mask under each tree node.
   const cnt = new Int32Array(2 * n - 1);
-  for (let i = 0; i < n; i++) cnt[i] = S.keep[i];
+  for (let i = 0; i < n; i++) cnt[i] = mask[i];
   Z.forEach(([a, b], r) => cnt[n + r] = cnt[a] + cnt[b]);
   return cnt;
 }
 function splitNode(Z, n, root, k, minSize, size) {
   // Split the highest merge among the current branches until there are k of at least minSize papers.
-  // Smaller branches split off on the way stay unclustered. size(v) counts the papers kept under v,
-  // so a filter splits the tree restricted to its papers.
+  // Smaller branches split off on the way stay unclustered. size(v) counts the papers of a group under
+  // v, so starting from the root splits the tree restricted to that group.
   if (size(root) < minSize) return [];
   const big = [root], final = new Set();
   while (big.length < k) {
@@ -213,19 +213,46 @@ function splitNode(Z, n, root, k, minSize, size) {
   }
   return big;
 }
-function groupsFlat(n) {
-  // Cutting the whole tree and dropping filtered papers equals cutting the tree restricted to the rest.
-  const raw = cutTree(tree(), n, S.threshold);
-  const members = new Map();
-  raw.forEach((r, i) => { if (!S.keep[i]) return; if (!members.has(r)) members.set(r, []); members.get(r).push(i); });
-  return { scope: S.filter === "all" ? null : F.ids.flatMap((_, i) => S.keep[i] ? [i] : []),
-           groups: [...members.values()].filter(m => m.length >= S.minSize).map(m => ({ members: m })) };
+
+// Drill-down levels: S.levels splits the papers first, in order, each by a CONTRIB key (its categories)
+// or by another facet (its largest clusters among the open group's papers). Below the last level, this
+// facet's own tree splits each group further. S.path holds the opened groups, each with its members.
+const levels = () => S.levels.filter(k => CONTRIB[k] || (D.facets[k] && k !== S.facet));
+const levelKey = d => levels()[d] ?? S.facet;
+const levelName = k => CONTRIB[k] ? CONTRIB[k].name.toLowerCase() : `${D.facet_names[k].toLowerCase()} clusters`;
+const openScope = () => S.path.length ? S.path.at(-1).members : F.ids.map((_, i) => i);
+function treeGroups(G, scope) {
+  // The largest branches of facet G's tree restricted to scope (rows of F). Papers missing from G stay
+  // unclustered.
+  const n = G.ids.length, Z = tree(G), mask = new Uint8Array(n);
+  scope.forEach(i => { const j = G.row.get(F.ids[i]); if (j !== undefined) mask[j] = 1; });
+  const cnt = countsUnder(Z, n, mask);
+  return splitNode(Z, n, 2 * n - 2, S.perLevel, S.minSize, v => cnt[v])
+    .map(v => leavesOf(Z, n, v).filter(j => mask[j]).map(j => F.row.get(G.ids[j])));
 }
-function groupsDrill(n) {
-  const Z = tree(), root = S.path.length ? S.path.at(-1).node : 2 * n - 2, cnt = keptCounts(Z, n);
-  const kept = v => leavesOf(Z, n, v).filter(i => S.keep[i]);
-  const nodes = splitNode(Z, n, root, S.perLevel, S.minSize, v => cnt[v]);
-  return { scope: kept(root), groups: nodes.map(v => ({ node: v, members: kept(v) })) };
+function groupsFlat(n) {
+  // Cutting the whole tree and keeping the open group's papers equals cutting the tree restricted to them.
+  const raw = cutTree(tree(), n, S.threshold), members = new Map();
+  openScope().forEach(i => { if (!members.has(raw[i])) members.set(raw[i], []); members.get(raw[i]).push(i); });
+  return [...members.values()].filter(m => m.length >= S.minSize).map(m => ({ members: m }));
+}
+function groupsDrill() {
+  const key = levelKey(S.path.length), scope = openScope();
+  if (CONTRIB[key]) {
+    const { cats, of } = CONTRIB[key], by = cats.map(() => []);
+    scope.forEach(i => { const j = of(D.papers[F.ids[i]].contribution); if (j >= 0) by[j].push(i); });
+    return by.flatMap((m, j) => m.length >= S.minSize ? [{ members: m, short: cats[j][2] ?? cats[j][0], title: cats[j][0] }] : []);
+  }
+  return treeGroups(D.facets[key], scope).map(m => ({ members: m, facet: key }));
+}
+function groupName(g, k) {
+  // Short name shown on the map, full name with the path for the table, search results and saving:
+  // e.g. "main / Goal 2 / 3.1". This facet's own levels are numbered 3, 3.1, 3.1.2, ...
+  const parent = S.path.at(-1), d = S.path.length;
+  if (S.mode === "drill" && g.facet === S.facet && d && levelKey(d - 1) === S.facet)
+    return { short: `${parent.short}.${k + 1}`, name: `${parent.name}.${k + 1}` };
+  const short = g.short ?? (S.mode === "flat" ? String(k) : g.facet === S.facet ? String(k + 1) : `${D.facet_names[g.facet]} ${k + 1}`);
+  return { short, name: parent ? `${parent.name} / ${short}` : short };
 }
 
 // Comparison: the other facet's tree cut into as many clusters as this facet shows, largest first,
@@ -255,16 +282,16 @@ function spread(members) {
 
 function recluster() {
   const n = F.ids.length, drill = S.mode === "drill";
-  const { scope, groups } = drill ? groupsDrill(n) : groupsFlat(n);
-  groups.sort((a, b) => b.members.length - a.members.length);
-  S.labels = new Int32Array(n).fill(scope ? HIDDEN : -1);
-  if (scope) scope.forEach(i => S.labels[i] = -1);
-  const prefix = drill && S.path.length ? S.path.at(-1).name + "." : "";
-  S.clusters = groups.map(({ node, members: m }, k) => {
-    m.forEach(i => S.labels[i] = k);
+  const groups = drill ? groupsDrill() : groupsFlat(n);
+  // Label categories keep their order; clusters go largest first.
+  if (!groups[0]?.title) groups.sort((a, b) => b.members.length - a.members.length);
+  S.labels = new Int32Array(n).fill(HIDDEN);
+  openScope().forEach(i => S.labels[i] = -1);
+  S.clusters = groups.map((g, k) => {
+    g.members.forEach(i => S.labels[i] = k);
     let cx = 0, cy = 0;
-    m.forEach(i => { cx += F.xy[i][0]; cy += F.xy[i][1]; });
-    return { k, node, name: drill ? prefix + (k + 1) : String(k), members: m, cx: cx / m.length, cy: cy / m.length };
+    g.members.forEach(i => { cx += F.xy[i][0]; cy += F.xy[i][1]; });
+    return { k, ...g, ...groupName(g, k), cx: cx / g.members.length, cy: cy / g.members.length };
   });
   if (S.focus >= S.clusters.length) S.focus = -1;
   compareLabels();
@@ -331,20 +358,20 @@ function renderLegend() {
   $("cmp-legend").innerHTML = [...CONTRIB[S.compare].cats.map((_, l) => l), -1].filter(l => counts.get(l)).map(l =>
     `<span><i style="background:${cmpColor(l)}"></i>${esc(l < 0 ? "not labelled" : cmpName(l))} (${counts.get(l)})</span>`).join("");
 }
-function setFilter(filter) {
-  S.filter = filter;
-  S.keep = Uint8Array.from(F.ids, id => filterKeeps(filter, D.papers[id]));
+function renderLevels() {
+  const L = levels();
+  $("levels").innerHTML = L.map((k, d) => `<div>${d + 1}. ${esc(levelName(k))}<a data-key="${k}" title="Remove this level">✕</a></div>`).join("") +
+    `<div class="own">${L.length + 1}. and below: ${esc(levelName(S.facet))}</div>`;
+  const free = [...Object.keys(CONTRIB), ...D.facet_order.filter(g => D.facets[g] && g !== S.facet)].filter(k => !L.includes(k));
+  $("add-level").innerHTML = `<option value="">Add a level…</option>` + free.map(k =>
+    `<option value="${k}">${esc(CONTRIB[k] ? "Contribution: " + CONTRIB[k].name.toLowerCase() : D.facet_names[k] + " clusters")}</option>`).join("");
 }
-$("filter").addEventListener("change", e => {
-  setFilter(e.target.value); S.path = []; S.focus = -1;
-  recluster(); fitView(); renderDetails();
-});
-function renderFilterOptions() {
-  $("filter").innerHTML = FILTERS.map(([v, name]) => {
-    const n = F.ids.filter(id => filterKeeps(v, D.papers[id])).length;
-    return `<option value="${v}"${v === S.filter ? " selected" : ""}>${esc(name)} (${n})</option>`;
-  }).join("");
+function setLevels(L) {
+  S.levels = L; S.path = []; S.focus = -1;
+  renderLevels(); recluster(); fitView(); renderDetails();
 }
+$("levels").addEventListener("click", e => { const a = e.target.closest("a"); if (a) setLevels(levels().filter(k => k !== a.dataset.key)); });
+$("add-level").addEventListener("change", e => { if (e.target.value) setLevels([...levels(), e.target.value]); });
 $("bridges-btn").addEventListener("click", async () => {
   $("bridges").innerHTML = `<span class="hint">Searching…</span>`;
   const facet = S.facet, other = S.compare;
@@ -372,7 +399,7 @@ $("bridges").addEventListener("click", e => {
   animateTo({ ...v, scale: Math.min(v.scale, 8 * F.fullScale) });
 });
 $("modes").addEventListener("change", e => {
-  S.mode = e.target.value; S.path = []; S.focus = -1;
+  S.mode = e.target.value; S.focus = -1;  // the open group stays open
   $("flat-settings").style.display = $("curve-wrap").style.display = S.mode === "flat" ? "" : "none";
   $("drill-settings").style.display = S.mode === "drill" ? "" : "none";
   recluster(); fitView(); renderDetails();
@@ -418,7 +445,7 @@ function renderResults() {
   const head = Q.kind === "similar" ? `Closest in ${facet} to <i>${esc(D.papers[Q.paper].title)}</i>`
     : Q.kind === "semantic" ? `Closest in ${facet}` : `${S.ranked.length} matches`;
   $("results").innerHTML = `<div class="hint">${head}</div>` + S.ranked.slice(0, 100).map(([i, s]) => {
-    const k = S.labels[i], name = k >= 0 ? S.clusters[k].name : k === HIDDEN ? "out" : "–";
+    const k = S.labels[i], name = k >= 0 ? S.clusters[k].short : k === HIDDEN ? "out" : "–";
     return `<div class="res" data-i="${i}">${s === null ? "" : `<span class="score">${s.toFixed(2)}</span>`}` +
       `<span class="tag" style="background:${color(k)}" title="cluster">${esc(name)}</span><span>${esc(D.papers[F.ids[i]].title)}</span></div>`;
   }).join("");
@@ -465,10 +492,7 @@ function setFacet(f) {
     D.facet_order.filter(g => D.facets[g] && g !== f).map(g => option(g, D.facet_names[g])).join("") +
     Object.entries(CONTRIB).map(([v, c]) => option(v, "Contribution: " + c.name.toLowerCase())).join("");
   $("bridge-row").style.display = S.compare && !CONTRIB[S.compare] ? "" : "none";
-  setFilter(S.filter);
-  renderFilterOptions();
-  F.df = new Map();
-  F.terms.forEach(ts => ts.forEach(t => F.df.set(t, (F.df.get(t) || 0) + 1)));
+  renderLevels();
   setThreshold(S.threshold ?? defaultThreshold());
   recluster();
   runSearch();
@@ -510,7 +534,7 @@ function animateTo(v) {
   anim = requestAnimationFrame(step);
 }
 function fitView(animate = true) {
-  // The papers on screen: the facet (or the filter's papers) in flat mode, the open cluster in drill-down mode.
+  // The papers on screen: the open drill-down group, or the whole facet.
   const all = F.ids.map((_, i) => i);
   F.fullScale = viewFor(boundsOf(all)).scale;
   const shown = all.filter(i => S.labels[i] !== HIDDEN);
@@ -520,7 +544,7 @@ function fitView(animate = true) {
 function drillInto(k) {
   const c = S.clusters[k];
   if (c.members.length < 2) return;
-  S.path.push({ node: c.node, name: c.name, size: c.members.length });
+  S.path.push({ name: c.name, short: c.short, members: c.members });
   S.hover = -1; recluster(); fitView();
 }
 function drillTo(level) {
@@ -529,10 +553,10 @@ function drillTo(level) {
 }
 function renderCrumbs() {
   const el = $("crumbs");
-  if (S.mode !== "drill") { el.style.display = "none"; return; }
-  const all = S.filter === "all" ? "All" : FILTERS.find(([v]) => v === S.filter)[1];
-  const parts = [{ name: `${all} (${S.keep.reduce((a, b) => a + b, 0)})` }, ...S.path.map(p => ({ name: `${p.name} (${p.size})` }))];
-  el.innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p.name)}</b>` : `<a data-level="${i}">${esc(p.name)}</a>`).join(" › ");
+  if (S.mode !== "drill" && !S.path.length) { el.style.display = "none"; return; }
+  const parts = [`All (${F.ids.length})`, ...S.path.map(p => `${p.short} (${p.members.length})`)];
+  el.innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p)}</b>` : `<a data-level="${i}">${esc(p)}</a>`).join(" › ") +
+    `<span class="next">${S.mode === "drill" ? "split by " + esc(levelName(levelKey(S.path.length))) : "flat cut"}</span>`;
   el.style.display = "block";
 }
 $("crumbs").addEventListener("click", e => { const a = e.target.closest("a"); if (a) drillTo(+a.dataset.level); });
@@ -542,13 +566,14 @@ function focusCluster(k) {
   if (S.focus < 0) fitView(); else animateTo(viewFor(boundsOf(S.clusters[k].members)));
 }
 $("fit").addEventListener("click", () => {
-  if (S.mode === "drill") { if (S.path.length) drillTo(0); else fitView(); return; }
-  S.focus = -1; renderTable(); fitView();
+  S.focus = -1; renderTable();
+  if (S.path.length) drillTo(0); else fitView();
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.target.tagName === "INPUT" && e.target.type === "search") return;
-  if (S.mode === "drill") { if (S.path.length) drillTo(S.path.length - 1); else fitView(); return; }
-  S.focus = -1; renderTable(); fitView();
+  if (S.focus >= 0) { S.focus = -1; renderTable(); fitView(); }
+  else if (S.path.length) drillTo(S.path.length - 1);
+  else fitView();
 });
 
 canvas.addEventListener("wheel", e => {
@@ -688,7 +713,7 @@ function render() {
     let x = 0, y = 0;
     c.members.forEach(i => { x += S.pos[2 * i]; y += S.pos[2 * i + 1]; });
     const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
-    halo(c.name, sx, sy, "#000");
+    halo(c.short, sx, sy, "#000");
   }
   ctx.textAlign = "left";
 }
@@ -733,17 +758,18 @@ function drawCurve() {
 }
 
 // ---------- table, summary, details ----------
-function distinctiveTerms(members) {
-  const counts = new Map(), N = F.terms.length;
-  members.forEach(i => F.terms[i].forEach(t => counts.set(t, (counts.get(t) || 0) + 1)));
-  return [...counts].map(([t, c]) => [t, c, c * Math.log(N / F.df.get(t))])
+function distinctiveTerms(members, G = F) {
+  // Terms of facet G, e.g. goal terms for a level split by goal clusters.
+  const counts = new Map(), N = G.terms.length;
+  members.forEach(i => { const j = G.row.get(F.ids[i]); if (j !== undefined) G.terms[j].forEach(t => counts.set(t, (counts.get(t) || 0) + 1)); });
+  return [...counts].map(([t, c]) => [t, c, c * Math.log(N / G.df.get(t))])
     .sort((a, b) => b[2] - a[2]).slice(0, 6).map(([t, c]) => `${t} (${c})`).join(", ");
 }
 function renderTable() {
   const cmp = !S.cmpLabels ? "" : esc(CONTRIB[S.compare] ? CONTRIB[S.compare].name.toLowerCase() : D.facet_names[S.compare]);
   $("thead").innerHTML = `<tr><th>Cluster</th><th>Papers</th>` +
     (cmp ? `<th title="Effective number of ${cmp} ${CONTRIB[S.compare] ? "categories" : "clusters"} among the members (exp of the entropy), and the largest ones">Spread over ${cmp}</th>` : "") +
-    `<th>Distinctive terms (click a row to ${S.mode === "drill" ? "open its sub-clusters" : "zoom in"})</th></tr>`;
+    `<th>Distinctive terms (click a row to ${S.mode === "drill" ? "open it" : "zoom in"})</th></tr>`;
   $("tbody").innerHTML = S.clusters.map(c => {
     let sp = "";
     if (cmp) {
@@ -751,8 +777,9 @@ function renderTable() {
       sp = `<td style="white-space:nowrap">${eff.toFixed(1)} ` + top.map(([l, n]) =>
         `<span class="sw" style="background:${cmpColor(l)};min-width:0;font-weight:400" title="${esc(cmpName(l))}: ${n} papers">${n}</span>`).join(" ") + `</td>`;
     }
-    return `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${esc(c.name)}</span></td>` +
-      `<td>${c.members.length}</td>${sp}<td>${esc(distinctiveTerms(c.members))}</td></tr>`;
+    const terms = esc(distinctiveTerms(c.members, D.facets[c.facet] ?? F));
+    return `<tr class="cl${c.k === S.focus ? " active" : ""}" data-k="${c.k}"><td><span class="sw" style="background:${color(c.k)}">${esc(c.short)}</span></td>` +
+      `<td>${c.members.length}</td>${sp}<td>${c.title ? `<b>${esc(c.title)}</b>. ` : ""}${c.facet && c.facet !== S.facet ? `${esc(D.facet_names[c.facet])} terms: ` : ""}${terms}</td></tr>`;
   }).join("");
 }
 $("tbody").addEventListener("click", e => {
@@ -761,9 +788,8 @@ $("tbody").addEventListener("click", e => {
 });
 function renderSummary() {
   const n = S.labels.filter(k => k !== HIDDEN).length, noise = S.labels.filter(k => k === -1).length;
-  const where = S.mode === "drill" && S.path.length ? ` in cluster ${S.path.at(-1).name}` : "";
-  const papers = S.filter === "all" ? "" : `Papers: ${FILTERS.find(([v]) => v === S.filter)[1]}. `;
-  $("summary").textContent = `${papers}${S.clusters.length} clusters${where} with at least ${S.minSize} papers; ` +
+  const where = S.path.length ? ` in ${S.path.at(-1).name}` : "";
+  $("summary").textContent = `${S.clusters.length} groups${where} with at least ${S.minSize} papers; ` +
     `${n - noise} of ${n} papers clustered, ${noise} unclustered (grey).` +
     (S.matches ? ` ${S.matches.size} search results circled.` : "");
 }
@@ -792,15 +818,15 @@ function renderDetails() {
 
 // ---------- save ----------
 $("save").addEventListener("click", async () => {
-  // Drill-down saves the open level: its papers with their cluster names, -1 for unclustered.
+  // Saves the open group: its papers with their cluster names, -1 for unclustered.
   const clusters = Object.fromEntries(F.ids.flatMap((id, i) => {
     const k = S.labels[i];
-    return k === HIDDEN ? [] : [[id, k < 0 ? -1 : S.mode === "drill" ? S.clusters[k].name : k]];
+    return k === HIDDEN ? [] : [[id, k < 0 ? -1 : S.clusters[k].name]];
   }));
+  const parent = S.path.at(-1)?.name ?? null;
   const body = S.mode === "drill"
-    ? { facet: S.facet, filter: S.filter, mode: "drill", parent: S.path.at(-1)?.name ?? null,
-        clusters_per_level: S.perLevel, min_size: S.minSize, clusters }
-    : { facet: S.facet, filter: S.filter, mode: "flat", threshold: S.threshold, min_size: S.minSize, clusters };
+    ? { facet: S.facet, mode: "drill", levels: levels(), parent, clusters_per_level: S.perLevel, min_size: S.minSize, clusters }
+    : { facet: S.facet, mode: "flat", levels: levels(), parent, threshold: S.threshold, min_size: S.minSize, clusters };
   const r = await fetch("save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   $("save-status").textContent = r.ok ? (await r.json()).message : "Saving failed: " + r.status;
 });
@@ -813,6 +839,9 @@ fetch("data").then(r => r.json()).then(data => {
   $("facets").addEventListener("change", e => setFacet(e.target.value));
   $("minsize-val").textContent = S.minSize; $("perlevel-val").textContent = S.perLevel; $("topk-val").textContent = S.topK; $("gravity-val").textContent = "0.00";
   for (const f of Object.values(D.facets)) {
+    f.row = new Map(f.ids.map((id, i) => [id, i]));
+    f.df = new Map();
+    f.terms.forEach(ts => ts.forEach(t => f.df.set(t, (f.df.get(t) || 0) + 1)));
     // Shading radius in layout units: a few percent of the layout's size.
     const xs = f.xy.map(p => p[0]), ys = f.xy.map(p => p[1]);
     f.shadeRadius = 0.025 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
