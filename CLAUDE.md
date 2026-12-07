@@ -77,7 +77,11 @@ output already exists, so they can be stopped and rerun.
 - Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
-- Step 3c: `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
+- Step 3c: edit the tree in a text editor or on `/tree` of the step 5 server (works on a phone): it lists
+  each subtopic's papers, large lists split by the goal tree with their distinctive terms, and can start a
+  subtopic from such a group. It writes `topic_tree.md` only if the file is unchanged since the page
+  loaded it and the tree reads back identically (no ':' in subtopic names, unique names, ...); unsaved
+  edits are kept in the browser. `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
   and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
   data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
   makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
@@ -135,7 +139,7 @@ uv run python step_3c_topics.py [--draft]                          # topic tree,
 CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
 uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>
 uv run python mcp_server.py --http --host $(tailscale ip -4)      # MCP for other LLMs, :8060/mcp
-CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale
+CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale; /tree edits the topic tree
 ```
 
 The granite-docling server (`start_vllm.sh`, port 8000) and the Qwen server both claim most of

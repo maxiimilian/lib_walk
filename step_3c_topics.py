@@ -2,7 +2,8 @@
 
 The tree gives the clustering named, stable top levels: two levels of research subjects (what a paper
 studies), kept by hand. `--draft` asks Qwen for a first version from step 4's goal clusters (their
-distinctive terms and sample titles); edit it, then run without `--draft` to assign every paper.
+distinctive terms and sample titles); edit it (by hand or on /tree of the step 5 server), then run
+without `--draft` to assign every paper.
 Assignment reads the title and the goal, method and data/regime summaries: unlike what a paper
 contributes (step 3b), its subject is what the summaries are about. Editing the tree makes all
 assignments stale, so the next run redoes them (~6 min on one GPU).
@@ -24,7 +25,7 @@ from tqdm import tqdm
 
 from step_3_summarize import MODEL, OUTPUT_DIR as SUMMARY_DIR, client
 from step_4_embed import DOCLING_DIR, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, guess_title
-from topic_tree import SEP, TREE_PATH, format_tree, labels, load_tree, tree_hash
+from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, tree_hash
 from zotero_db import load_metadata
 
 OUTPUT_DIR = Path("data/4_topics")
@@ -35,11 +36,6 @@ DRAFT_TERMS = 12      # Distinctive goal terms per cluster
 MAX_TOKENS = 512
 LLM_CONCURRENCY = 32
 
-TREE_HEADER = """\
-# Topic tree for step 3c: research subjects, what a paper studies (not how, nor what it contributes).
-# '## Topic', an optional line defining it, then '- Subtopic: definition' per subtopic. The
-# definitions are shown to the model, so say what belongs where. Every edit makes step 3c reassign
-# all papers on its next run."""
 OTHER = {"name": "Other", "definition": "", "subtopics": [{"name": "Outside these fields", "definition": (
     "Work outside atmospheric science, turbulence, optical propagation and weather or climate machine "
     "learning, e.g. policy, general computing or unrelated physics.")}]}

@@ -5,7 +5,8 @@ This server computes the cluster trees once; cluster_ui.html cuts them, draws an
 browser, so every slider updates instantly. Two modes: a flat cut of the tree at one distance, or
 drill-down, which splits the papers level by level (by contribution labels, another facet's clusters,
 then this facet's own tree) and opens each group into the next level.
-Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
+/tree edits the topic tree (topic_tree.md) and lists each subtopic's papers, so it can be fixed from a
+phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
 or set CLUSTER_UI_HOST to the Tailscale address).
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
@@ -14,7 +15,9 @@ written out the way the summaries write them ('LES' -> 'large-eddy simulation (L
 """
 
 import gzip
+import hashlib
 import json
+from collections import Counter
 import os
 import re
 from pathlib import Path
@@ -22,15 +25,18 @@ from threading import Thread
 
 from flask import Flask, Response, abort, request, send_file
 import numpy as np
+from scipy.cluster.hierarchy import cophenet, linkage, to_tree
+from scipy.spatial.distance import squareform
 from sentence_transformers import SentenceTransformer
 
 from acronyms import build_acronyms, expand
 from step_2_build_vocab import VOCAB_PATH
-from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
-from topic_tree import load_tree
+from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, TOPIC_DIR, facet_text
+from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree_hash, tree_problems
 
 OUTPUT_DIR = Path("data/6_clusters")
 PAGE = Path(__file__).with_name("cluster_ui.html")
+TREE_PAGE = Path(__file__).with_name("tree_editor.html")
 # e.g. CLUSTER_UI_HOST=$(tailscale ip -4) to reach the UI over Tailscale
 HOST = os.environ.get("CLUSTER_UI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CLUSTER_UI_PORT", "8050"))
@@ -50,6 +56,10 @@ FACET_TERMS = {
 }
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
+TREE_GROUP_MIN = 25      # The tree editor groups a subtopic's papers by goal cluster from this many papers
+TREE_GROUP_MAX = 18      # Largest goal group
+TREE_GROUP_MIN_SIZE = 3  # Smaller goal groups are pooled
+TREE_GROUP_TERMS = 6
 
 
 def byline(p: dict) -> str:
@@ -103,6 +113,8 @@ row_of: dict[str, dict[str, int]] = {}    # facet -> paper id -> row
 encoder: SentenceTransformer | None = None  # loaded in the background at startup
 acronyms: dict[str, str] = {}               # short form -> long form, from the summaries and vocabulary
 paper_parent: dict[str, str] = {}           # paper id -> Zotero item key (chapters share their book's)
+library: dict[str, dict] = {}               # papers.json
+goal_distance: np.ndarray = np.empty(0)     # cophenetic distances of the goal consensus tree
 
 
 def load_encoder() -> None:
@@ -178,6 +190,85 @@ def bridges():
     ]}
 
 
+def tree_file_version() -> str:
+    return hashlib.sha256(TREE_PATH.read_bytes()).hexdigest()[:12] if TREE_PATH.exists() else ""
+
+
+def goal_groups(members: list[str]) -> list[dict]:
+    """A subtopic's papers split by the library-wide goal tree, with each group's distinctive goal terms.
+
+    The largest group splits until none has more than TREE_GROUP_MAX papers; groups of fewer than
+    TREE_GROUP_MIN_SIZE (outliers split off on the way) are pooled into a last, unnamed group, together
+    with papers that have no goal summary.
+    """
+    rows = row_of["goal"]
+    inside = [i for i in members if i in rows]
+    r = [rows[i] for i in inside]
+    # The goal tree's distances are ultrametric, so average linkage on them restores its subtree.
+    nodes = [to_tree(linkage(squareform(goal_distance[np.ix_(r, r)], checks=False), "average"))]
+    while (big := max(nodes, key=lambda n: n.count)).count > TREE_GROUP_MAX:
+        nodes = [n for n in nodes if n is not big] + [big.left, big.right]  # nodes compare equal by height
+    df = Counter(t for p in library.values() for t in set(p["terms"]["goals"]))
+    groups, rest = [], [i for i in members if i not in rows]
+    for n in sorted(nodes, key=lambda n: -n.count):
+        ids = [inside[x] for x in n.pre_order()]
+        if len(ids) < TREE_GROUP_MIN_SIZE:
+            rest += ids
+            continue
+        tf = Counter(t for i in ids for t in set(library[i]["terms"]["goals"]))
+        terms = sorted(tf, key=lambda t: tf[t] * np.log(len(library) / df[t]), reverse=True)[:TREE_GROUP_TERMS]
+        groups.append({"terms": terms, "members": ids})
+    return groups + ([{"terms": [], "members": rest}] if rest else [])
+
+
+@app.get("/tree")
+def tree_page():
+    return send_file(TREE_PAGE)
+
+
+@app.get("/tree/data")
+def tree_data():
+    """The tree as topic_tree.md has it, and every paper's step 3c assignment, current or not."""
+    topics = load_tree() or []
+    version = tree_hash(topics) if topics else None
+    papers, by_label = [], {}
+    for path in sorted(TOPIC_DIR.glob("*.json")):
+        if path.stem not in library:
+            continue
+        a, p = json.loads(path.read_text(encoding="utf-8")), library[path.stem]
+        papers.append({
+            "id": path.stem, "title": p["title"], "byline": byline(p), "subject": a["subject"],
+            "label": a["subtopic"], "secondary": a["secondary"], "fit": a["fit"], "current": a["tree"] == version,
+        })
+        by_label.setdefault(a["subtopic"], []).append(path.stem)
+    return {
+        "tree": topics, "file": tree_file_version(), "sep": SEP, "papers": papers,
+        "groups": {label: goal_groups(ids) for label, ids in by_label.items() if len(ids) >= TREE_GROUP_MIN},
+    }
+
+
+@app.post("/tree/save")
+def tree_save():
+    """Write the edited tree to topic_tree.md, unless the file changed since the editor loaded it."""
+    body = request.get_json()
+    if body.get("file") != tree_file_version():
+        return {"error": f"{TREE_PATH.name} changed since this page loaded it. Reload, then redo the edits."}, 409
+    clean = lambda s: " ".join(str(s or "").split())
+    topics = [
+        {"name": clean(t.get("name")), "definition": clean(t.get("definition")), "subtopics": [
+            {"name": clean(s.get("name")), "definition": clean(s.get("definition"))} for s in t.get("subtopics", [])]}
+        for t in body.get("tree", [])
+    ]
+    if not topics:
+        return {"error": "The tree is empty."}, 400
+    if problems := tree_problems(topics):
+        return {"error": " ".join(problems)}, 400
+    if topics == load_tree():
+        return {"file": tree_file_version(), "changed": False, "message": "No changes to save."}
+    TREE_PATH.write_text(format_tree(topics, TREE_HEADER), encoding="utf-8")
+    return {"file": tree_file_version(), "changed": True, "message": f"Saved {len(topics)} topics. Rerun step 3c to reassign the papers."}
+
+
 @app.post("/save")
 def save():
     record = request.get_json()
@@ -198,10 +289,11 @@ def save():
 
 
 def main() -> None:
-    global payload_gz
+    global payload_gz, goal_distance
     Thread(target=load_encoder, daemon=True).start()
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
+    library.update(papers)
     paper_parent.update({i: p.get("zotero_key", i) for i, p in papers.items()})
     acronyms.update(build_acronyms(
         [facet_text(p, f) for p in papers.values() for f in FACETS],
@@ -213,6 +305,7 @@ def main() -> None:
             npz = np.load(path)
             embeddings[facet] = npz["embedding"]
             row_of[facet] = {i: r for r, i in enumerate(npz["ids"].tolist())}
+    goal_distance = squareform(cophenet(np.load(EMBED_DIR / "goal.npz")["consensus_linkage"])).astype(np.float32)
     print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{HOST}:{PORT}")
     app.run(host=HOST, port=PORT)
 
