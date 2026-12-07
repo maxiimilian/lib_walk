@@ -81,7 +81,9 @@ output already exists, so they can be stopped and rerun.
   each subtopic's papers, large lists split by the goal tree with their distinctive terms, and can start a
   subtopic from such a group. It writes `topic_tree.md` only if the file is unchanged since the page
   loaded it and the tree reads back identically (no ':' in subtopic names, unique names, ...); unsaved
-  edits are kept in the browser. `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
+  edits are kept in the browser. Assignments store full 'Topic › Subtopic' names, so the editor records
+  renames and moves in `data/4_topics/renames.json` (per assignment tree version) to keep listing
+  papers under their subtopic until step 3c reassigns them. `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
   and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
   data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
   makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops

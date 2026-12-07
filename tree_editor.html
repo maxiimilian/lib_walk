@@ -113,7 +113,7 @@ function fromTree(tree) {
   }));
 }
 const toTree = () => S.topics.map(t => ({ name: t.name, definition: t.definition,
-  subtopics: t.subs.map(s => ({ name: s.name, definition: s.definition })) }));
+  subtopics: t.subs.map(s => ({ name: s.name, definition: s.definition, key: s.key })) }));
 const shown = ids => ids.map(i => paperById.get(i)).filter(p => p && (!S.onlyPoor || p.fit !== "good"));
 const papersOf = sub => sub.key ? shown((byLabel.get(sub.key) || []).map(p => p.id)) : [];
 
@@ -323,10 +323,8 @@ async function save() {
     if (!r.ok) { btn.disabled = false; return setStatus(res.error, true); }
     S.file = res.file;
     S.dirty = false;
-    if (res.changed) {
-      S.papers.forEach(p => { p.current = false; });  // the tree's hash changed, so every assignment is stale
-      renderBanners();
-    }
+    // The server now lists papers under the new names; reload so the next save starts from them.
+    if (res.changed) await load(new Set(S.topics.flatMap(t => t.subs.filter(x => x.open).map(x => t.name + S.sep + x.name))));
     try { localStorage.removeItem(DRAFT_KEY); } catch {}
     setStatus(res.message);
   } catch (e) {
@@ -340,8 +338,10 @@ document.getElementById("add-topic").onclick = () => { const t = newTopic(); cha
 document.getElementById("only-poor").onchange = e => { S.onlyPoor = e.target.checked; render(); };
 window.addEventListener("beforeunload", e => { if (S.dirty) e.preventDefault(); });
 
-fetch("tree/data").then(r => r.json()).then(data => {
+async function load(open = new Set()) {
+  const data = await (await fetch("tree/data")).json();
   Object.assign(S, { file: data.file, papers: data.papers, groups: data.groups, sep: data.sep });
+  byLabel = new Map(); secondary = new Map(); paperById = new Map();
   for (const p of data.papers) {
     paperById.set(p.id, p);
     if (!byLabel.has(p.label)) byLabel.set(p.label, []);
@@ -349,10 +349,13 @@ fetch("tree/data").then(r => r.json()).then(data => {
     for (const l of p.secondary) secondary.set(l, (secondary.get(l) || 0) + 1);
   }
   S.topics = fromTree(data.tree);
-  setStatus(`${data.papers.length} papers, ${data.tree.length} topics`);
+  S.topics.forEach(t => t.subs.forEach(x => { x.open = open.has(x.key); }));
   renderBanners();
   render();
-}).catch(e => setStatus("Could not load the tree: " + e.message, true));
+}
+
+load().then(() => setStatus(`${S.papers.length} papers, ${S.topics.length} topics`))
+  .catch(e => setStatus("Could not load the tree: " + e.message, true));
 </script>
 </body>
 </html>

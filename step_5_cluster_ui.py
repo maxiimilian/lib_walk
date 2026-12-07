@@ -37,6 +37,8 @@ from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree
 OUTPUT_DIR = Path("data/6_clusters")
 PAGE = Path(__file__).with_name("cluster_ui.html")
 TREE_PAGE = Path(__file__).with_name("tree_editor.html")
+# Subtopic renames made on /tree since step 3c ran: {assignment tree version: {label then: label now}}
+RENAMES_PATH = TOPIC_DIR / "renames.json"
 # e.g. CLUSTER_UI_HOST=$(tailscale ip -4) to reach the UI over Tailscale
 HOST = os.environ.get("CLUSTER_UI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CLUSTER_UI_PORT", "8050"))
@@ -221,6 +223,16 @@ def goal_groups(members: list[str]) -> list[dict]:
     return groups + ([{"terms": [], "members": rest}] if rest else [])
 
 
+def read_assignments() -> dict[str, dict]:
+    """Step 3c's assignments as stored, with the labels of the tree each was made with."""
+    return {path.stem: json.loads(path.read_text(encoding="utf-8"))
+            for path in sorted(TOPIC_DIR.glob("*.json")) if path.stem in library}
+
+
+def load_renames() -> dict[str, dict[str, str]]:
+    return json.loads(RENAMES_PATH.read_text(encoding="utf-8")) if RENAMES_PATH.exists() else {}
+
+
 @app.get("/tree")
 def tree_page():
     return send_file(TREE_PAGE)
@@ -231,16 +243,16 @@ def tree_data():
     """The tree as topic_tree.md has it, and every paper's step 3c assignment, current or not."""
     topics = load_tree() or []
     version = tree_hash(topics) if topics else None
+    renames = load_renames()
     papers, by_label = [], {}
-    for path in sorted(TOPIC_DIR.glob("*.json")):
-        if path.stem not in library:
-            continue
-        a, p = json.loads(path.read_text(encoding="utf-8")), library[path.stem]
+    for i, a in read_assignments().items():
+        now = renames.get(a["tree"], {})
+        label, p = now.get(a["subtopic"], a["subtopic"]), library[i]
         papers.append({
-            "id": path.stem, "title": p["title"], "byline": byline(p), "subject": a["subject"],
-            "label": a["subtopic"], "secondary": a["secondary"], "fit": a["fit"], "current": a["tree"] == version,
+            "id": i, "title": p["title"], "byline": byline(p), "subject": a["subject"], "label": label,
+            "secondary": [now.get(s, s) for s in a["secondary"]], "fit": a["fit"], "current": a["tree"] == version,
         })
-        by_label.setdefault(a["subtopic"], []).append(path.stem)
+        by_label.setdefault(label, []).append(i)
     return {
         "tree": topics, "file": tree_file_version(), "sep": SEP, "papers": papers,
         "groups": {label: goal_groups(ids) for label, ids in by_label.items() if len(ids) >= TREE_GROUP_MIN},
@@ -249,7 +261,11 @@ def tree_data():
 
 @app.post("/tree/save")
 def tree_save():
-    """Write the edited tree to topic_tree.md, unless the file changed since the editor loaded it."""
+    """Write the edited tree to topic_tree.md, unless the file changed since the editor loaded it.
+
+    Each subtopic comes with the label its papers are listed under (`key`, none for a new one), so
+    renamed and moved subtopics keep their papers until step 3c reassigns them.
+    """
     body = request.get_json()
     if body.get("file") != tree_file_version():
         return {"error": f"{TREE_PATH.name} changed since this page loaded it. Reload, then redo the edits."}, 409
@@ -266,6 +282,16 @@ def tree_save():
     if topics == load_tree():
         return {"file": tree_file_version(), "changed": False, "message": "No changes to save."}
     TREE_PATH.write_text(format_tree(topics, TREE_HEADER), encoding="utf-8")
+    moved = {s["key"]: t["name"] + SEP + c["name"]
+             for t, raw in zip(topics, body["tree"]) for c, s in zip(t["subtopics"], raw["subtopics"]) if s.get("key")}
+    renames, updated = load_renames(), {}
+    for a in read_assignments().values():
+        then, now = a["tree"], renames.get(a["tree"], {})
+        for label in [a["subtopic"], *a["secondary"]]:
+            shown = now.get(label, label)
+            if moved.get(shown, shown) != label:
+                updated.setdefault(then, {})[label] = moved.get(shown, shown)
+    RENAMES_PATH.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"file": tree_file_version(), "changed": True, "message": f"Saved {len(topics)} topics. Rerun step 3c to reassign the papers."}
 
 
