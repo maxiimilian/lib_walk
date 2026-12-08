@@ -102,7 +102,7 @@ def build_payload() -> dict:
         "papers": {
             i: {
                 "title": p["title"], "byline": byline(p), "authors": p.get("authors") or [],
-                "venue": p.get("venue"), "item_type": p.get("item_type"),
+                "year": p.get("year"), "venue": p.get("venue"), "item_type": p.get("item_type"),
                 "zotero_key": p.get("zotero_key", i), "doi": p.get("doi"),
                 "facets": {f: facet_text(p, f) for f in FACETS},
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],

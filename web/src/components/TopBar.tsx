@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
-import { setColorBy, setFacet, setQuery, useStore } from "../store";
+import { setColorBy, setFacet, setQuery, showMapPage, showTopics, useStore } from "../store";
 import { Help } from "./Help";
 
 const PLACEHOLDER = {
@@ -52,63 +52,71 @@ function SearchBox() {
 }
 
 export function TopBar() {
-  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, facet: s.facet, colorBy: s.colorBy })));
+  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, facet: s.facet, colorBy: s.colorBy, page: s.page })));
   const assistant = useChat(s => s.open);
   if (!s.D) return null;
   const D = s.D;
   const facets = D.facet_order.filter(f => D.facets[f]);
   return (
     <header className="topbar">
-      <div className="brand">Library map</div>
+      <div className="brand">Library</div>
 
-      <div className="group">
-        <div className="seg" role="radiogroup" aria-label="Facet">
-          {facets.map(f => (
-            <button key={f} role="radio" aria-checked={s.facet === f} className={s.facet === f ? "on" : ""} onClick={() => setFacet(f)}>
-              {D.facet_names[f]}
-            </button>
-          ))}
+      <div className="seg" role="radiogroup" aria-label="View">
+        <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}
+          onClick={() => s.page !== "map" && showMapPage()}>Map</button>
+        <button role="radio" aria-checked={s.page === "topics"} className={s.page === "topics" ? "on" : ""}
+          onClick={() => s.page !== "topics" && showTopics()}>Topics</button>
+      </div>
+
+      {s.page === "map" && <>
+        <div className="group">
+          <div className="seg" role="radiogroup" aria-label="Facet">
+            {facets.map(f => (
+              <button key={f} role="radio" aria-checked={s.facet === f} className={s.facet === f ? "on" : ""} onClick={() => setFacet(f)}>
+                {D.facet_names[f]}
+              </button>
+            ))}
+          </div>
+          <Help>
+            Each paper has a short summary per facet: what it studies (Goal), how (Method), its named datasets, the kind of
+            data and regime, and its findings. The map places papers with similar summaries of the chosen facet close
+            together, and the clusters follow that facet.
+          </Help>
         </div>
-        <Help>
-          Each paper has a short summary per facet: what it studies (Goal), how (Method), its named datasets, the kind of
-          data and regime, and its findings. The map places papers with similar summaries of the chosen facet close
-          together, and the clusters follow that facet.
-        </Help>
-      </div>
 
-      <SearchBox />
+        <SearchBox />
 
-      <div className="group">
-        <label className="select">
-          <span>Color</span>
-          <select value={s.colorBy} onChange={e => setColorBy(e.target.value)}>
-            <option value="">by cluster</option>
-            <optgroup label="Labels">
-              {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>by {l.name.toLowerCase()}</option>)}
-            </optgroup>
-            <optgroup label="Another facet's clusters">
-              {facets.filter(f => f !== s.facet).map(f => <option key={f} value={f}>by {D.facet_names[f].toLowerCase()} clusters</option>)}
-            </optgroup>
-          </select>
-        </label>
-        <Help>
-          Colors the points by a label (topic, subtopic, intent, new method, kind of knowledge) or by another facet's
-          clusters, while the shading keeps this facet's clusters. A group with many colors holds papers alike in this
-          facet but different in the other: good places to find links between fields. A legend appears on the right.
-        </Help>
-      </div>
+        <div className="group">
+          <label className="select">
+            <span>Color</span>
+            <select value={s.colorBy} onChange={e => setColorBy(e.target.value)}>
+              <option value="">by cluster</option>
+              <optgroup label="Labels">
+                {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>by {l.name.toLowerCase()}</option>)}
+              </optgroup>
+              <optgroup label="Another facet's clusters">
+                {facets.filter(f => f !== s.facet).map(f => <option key={f} value={f}>by {D.facet_names[f].toLowerCase()} clusters</option>)}
+              </optgroup>
+            </select>
+          </label>
+          <Help>
+            Colors the points by a label (topic, subtopic, intent, new method, kind of knowledge) or by another facet's
+            clusters, while the shading keeps this facet's clusters. A group with many colors holds papers alike in this
+            facet but different in the other: good places to find links between fields. A legend appears on the right.
+          </Help>
+        </div>
+      </>}
 
       <span className="grow" />
 
       <div className="group toggles">
-        <a className="btn" href="/tree" title="Edit the topic tree">Topic tree</a>
         <button className={assistant ? "on" : ""} aria-pressed={assistant} onClick={() => setAssistantOpen(!assistant)}>Assistant</button>
         <Help label="How to use the map">
           <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
           click it for the details. Click a group's name on the map or in the cluster list to open it (drill-down) or
           zoom to it (flat). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
           <b>Keys:</b> Esc goes back a level or closes the pop-up; / starts a search.<br />
-          <b>Topic tree:</b> edit the topics; step 3c then reassigns the papers.<br />
+          <b>Topics:</b> the topic tree with a plain list of each topic's papers; edit the tree from there.<br />
           <b>Assistant:</b> ask an LLM about the library; it searches with the MCP server's tools. Needs an API key
           from a provider of your choice, kept in this browser only.
         </Help>

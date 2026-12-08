@@ -41,6 +41,7 @@ export function MapView() {
   const R = useRef({
     view: { x: 0, y: 0, scale: 1 } as View, W: 0, H: 0, hover: -1, hoverLabel: -1, fullScale: 1, fullFor: null as unknown,
     boxes: [] as { k: number; box: number[] }[], target: null as View | null, frame: 0, pending: false,
+    request: { rows: null as number[] | null, closeUp: undefined as boolean | undefined },  // the last view request
     draw: () => {}, fit: (_ids: number[] | null, _closeUp?: boolean, _animate?: boolean) => {}, zoomBy: (_f: number) => {},
   });
 
@@ -342,7 +343,8 @@ export function MapView() {
       for (const c of [canvas, shade]) { c.width = S.W * dpr; c.height = S.H * dpr; }
       canvas.style.width = `${S.W}px`; canvas.style.height = `${S.H}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (first) S.fit(null, false, false); else draw();
+      // The first size comes after the first view request (e.g. Show on map from the topic list): apply it now.
+      if (first) S.fit(S.request.rows, S.request.closeUp, false); else draw();
     }
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
@@ -377,7 +379,8 @@ export function MapView() {
     // A new facet has a new layout: jump to it, since gliding from the old view would move every point across the screen.
     const animate = fitFor.current === null || fitFor.current === m.F;
     fitFor.current = m.F;
-    R.current.fit(rows && rows.length ? rows : null, st.view.closeUp, animate);
+    R.current.request = { rows: rows && rows.length ? rows : null, closeUp: st.view.closeUp };
+    if (R.current.W) R.current.fit(R.current.request.rows, st.view.closeUp, animate);
   }, [st.view]);
 
   return (

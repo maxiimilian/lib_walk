@@ -12,11 +12,15 @@ export type Result = { id: string; score: number | null };
 /** Asks the map to show these papers (null: the open group) */
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
 export type Panel = "clusters" | "legend" | "neighbours" | "results";
+/** The map, or the topic tree with a plain list of papers */
+export type Page = "map" | "topics";
 
 type State = {
   D: Data | null;
   L: Labels;
   error: string;
+  page: Page;
+  topicSel: string[];  // the open node of the topic tree, see lib/topics.ts
   // clustering
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; gravity: number;
@@ -42,7 +46,7 @@ function storedHiddenTypes(): string[] {
 export const DEFAULT_LEVELS = ["@topic", "@subtopic", "@intent"];
 
 const initial: State = {
-  D: null, L: {}, error: "",
+  D: null, L: {}, error: "", page: "map", topicSel: [],
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
   colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
@@ -69,6 +73,12 @@ export function getModel(s: State = get()): Model | null {
   return model;
 }
 export const useModel = () => useStore(useShallow(s => ({ m: getModel(s) }))).m;
+
+export const showTopics = (topicSel: string[] = get().topicSel) => set({ page: "topics", topicSel });
+export function showMapPage() {
+  set({ page: "map" });
+  showOpenGroup();
+}
 
 export const showOpenGroup = () => set(s => ({ view: { seq: s.view.seq + 1, ids: null } }));
 const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: s.view.seq + 1, ids, closeUp } }));
@@ -161,7 +171,7 @@ export function openPaper(id: string, opts: { zoom?: boolean; partner?: string |
 }
 export const closeDialog = () => set({ dialog: false });
 export function showOnMap(id: string) {
-  set({ dialog: false, selected: id });
+  set({ dialog: false, selected: id, page: "map" });
   const m = getModel();
   const row = m?.F.row.get(id);
   if (m && row !== undefined && m.labels[row] === HIDDEN) set({ path: [] });
@@ -179,7 +189,7 @@ export function showPaperList(ids: string[], note: string) {
   const missing = ids.filter(raw => !found.includes(raw) && !found.includes(byItem.get(raw) ?? ""));
   searchSeq++;
   if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ path: [], focus: -1 });
-  set(st => ({ query: { kind: "list", ids: known, note }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
+  set(st => ({ page: "map", query: { kind: "list", ids: known, note }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
   refreshList();
   if (found.length) showPapers(found);
   return { shown: found.length, missing };
@@ -240,7 +250,7 @@ export async function runSearch() {
 }
 
 export function findSimilar(id: string, facet: string) {
-  set({ dialog: false });
+  set({ dialog: false, page: "map" });
   setFacet(facet);
   setQuery({ kind: "similar", paper: id });
 }

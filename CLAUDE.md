@@ -137,10 +137,16 @@ output already exists, so they can be stopped and rerun.
   acronyms in the query out the way the summaries do ('LES' -> 'large-eddy simulation (LES)');
   `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
   (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
+- Topics page (Map | Topics in the top bar, `web/src/components/TopicsView.tsx`): the topic tree as a folding sidebar
+  (topics, subtopics, paper counts, "Not assigned" for stale assignments, the Paper types box, a link to the /tree editor)
+  and a plain list of the open node's papers (title, byline, venue, goal summary, intent; sort by year or title, filter by
+  words). A subtopic also lists the papers that have it as a secondary subtopic, apart. Clicking a paper opens the same
+  pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
 - Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
   from the old view would sweep every point across the screen.
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
-  API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>`, and
+  API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>`,
+  `/topics[/<topic>[/<subtopic>]]`, and
   `/paper/<attachment key>` for a paper's details. Open groups are named by their short names and found
   again level by level, so a link reopens the same groups as long as the settings (and the item types
   shown in that browser) match. Closing a paper goes back to the view it was opened from. The server

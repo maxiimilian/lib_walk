@@ -51,7 +51,7 @@ function Levels() {
 }
 
 /** Which item types (journal article, book, report, ...) take part; books start hidden. */
-function TypesBox() {
+export function TypesBox() {
   const s = useStore(useShallow(s => ({ D: s.D!, hidden: s.hiddenTypes })));
   const [open, setOpen] = useState(false);
   const off = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
@@ -61,8 +61,8 @@ function TypesBox() {
       <div className="row-head">
         <span>Paper types</span>
         <Help>
-          Leaves papers of the unticked Zotero item types out of everything: the clusters, the map, search results and
-          unexpected neighbours. The clusters are then cut from the shown papers only. Books start hidden because they
+          Leaves papers of the unticked Zotero item types out of everything: the clusters, the map, search results,
+          unexpected neighbours and the topic list. The clusters are then cut from the shown papers only. Books start hidden because they
           are long and span many topics. Remembered in this browser.
         </Help>
         <span className="grow" />

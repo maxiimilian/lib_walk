@@ -2,7 +2,8 @@
 // server under /api/tools) and one tool of the app's own, show_papers. The browser calls the provider.
 import type Anthropic from "@anthropic-ai/sdk";
 import { create } from "zustand";
-import { getModel, showPaperList, useStore } from "../store";
+import { membership, selectionName } from "../lib/topics";
+import { getModel, isShown, showPaperList, useStore } from "../store";
 import { baseURLOf, forgetSettings, loadSettings, providerOf, ready, storeSettings, type Provider, type ProviderSettings, type Settings } from "./settings";
 
 type ToolDef = { name: string; description: string; input_schema: Record<string, unknown> };
@@ -134,6 +135,13 @@ When you name a paper, link it as [its title](paper:ID) with its id (the attachm
 function viewNote() {
   const s = useStore.getState(), m = getModel();
   if (!s.D || !m) return "";
+  if (s.page === "topics") {
+    const n = Object.entries(s.D.papers).filter(([id, p]) => isShown(id) && membership(p, s.topicSel) === "main").length;
+    const parts = [`page: topic list (no map)`, `open node: ${selectionName(s.topicSel)} (${n} papers)`];
+    if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
+    if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
+    return `\n\n<view>${parts.join("\n")}</view>`;
+  }
   const parts = [`facet: ${s.D.facet_names[s.facet]}`, `mode: ${s.mode === "drill" ? "drill-down" : "flat clustering"}`];
   parts.push(`open group: ${s.path.length ? s.path.map(p => p.name).join(" › ") + ` (${s.path.at(-1)!.members.length} papers)` : `all ${m.kept} papers`}`);
   if (s.mode === "drill") parts.push(`its groups: ${m.clusters.slice(0, 12).map(c => `${c.name} (${c.members.length})`).join("; ")}`);

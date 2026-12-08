@@ -6,7 +6,7 @@ export type Contribution = {
 };
 export type Topic = { topic: string; subject: string; subtopic: string; secondary: string[]; fit: "good" | "partial" | "poor" };
 export type Paper = {
-  title: string; byline: string; authors: string[]; venue: string | null; item_type: string | null;
+  title: string; byline: string; authors: string[]; year: number | null; venue: string | null; item_type: string | null;
   zotero_key: string; doi: string | null; facets: Record<string, string>; terms: string[];
   contribution: Contribution | null;  // step 3b
   topic: Topic | null;                // step 3c, for the current topic tree
