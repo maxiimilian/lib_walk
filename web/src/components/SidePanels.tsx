@@ -57,11 +57,13 @@ export function ResultsPanel() {
   );
 }
 
-/** Minimize keeps the coloring and hides the legend (a button on the map brings it back); × ends the coloring. */
-function LegendButtons() {
+/** – folds the legend to its title and keeps the coloring, + unfolds it; × ends the coloring. */
+function LegendButtons({ open = true }: { open?: boolean }) {
   return (
     <>
-      <button className="icon" aria-label="Minimize the legend" title="Minimize (keep the colors)" onClick={() => togglePanel("legend", false)}>–</button>
+      {open
+        ? <button className="icon" aria-label="Fold the legend" title="Fold (keep the colors)" onClick={() => togglePanel("legend", false)}>–</button>
+        : <button className="icon" aria-label="Unfold the legend" title="Unfold" onClick={() => togglePanel("legend", true)}>+</button>}
       <button className="icon" aria-label="Stop coloring" title="Close (back to cluster colors)" onClick={() => setColorBy("")}>×</button>
     </>
   );
@@ -71,11 +73,20 @@ export function LegendPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, colorBy: s.colorBy, cat: s.legendCat, open: s.panels.legend, facet: s.facet,
     neighbours: s.panels.neighbours })));
-  if (!m || !s.D || !m.cmp || !s.open) return null;
+  if (!m || !s.D || !m.cmp) return null;
+  const label = s.L[s.colorBy], name = label ? label.name : `${s.D.facet_names[s.colorBy]} clusters`;
+  if (!s.open) return (
+    <section className="panel legend-panel folded" aria-label="Color legend, folded">
+      <header className="panel-head">
+        <button className="link fold-title" onClick={() => togglePanel("legend", true)}><h2>Colored by {name.toLowerCase()}</h2></button>
+        <span className="grow" />
+        <LegendButtons open={false} />
+      </header>
+    </section>
+  );
   if (s.neighbours) return <NeighboursPanel />;
   const counts = new Map<number, number>();
   m.cmp.forEach((c, i) => { if (m.labels[i] >= -1) counts.set(c, (counts.get(c) ?? 0) + 1); });
-  const label = s.L[s.colorBy], name = label ? label.name : `${s.D.facet_names[s.colorBy]} clusters`;
   const cats = [...m.cmpCats.map((_, j) => j), -1].filter(j => counts.get(j));
   return (
     <section className="panel legend-panel" aria-label="Color legend">

@@ -9,16 +9,11 @@ import { LegendPanel, ResultsPanel } from "./components/SidePanels";
 import { TopBar } from "./components/TopBar";
 import { back, init, togglePanel, useModel, useStore } from "./store";
 
-/** Buttons that bring hidden panels back. */
+/** Brings the hidden cluster list back. */
 function PanelButtons() {
   const m = useModel();
-  const s = useStore(useShallow(s => ({ clusters: s.panels.clusters, legend: s.panels.legend, colorBy: s.colorBy })));
-  return (
-    <>
-      {!s.clusters && <button className="map-btn left" onClick={() => togglePanel("clusters", true)}>Clusters {m?.clusters.length}</button>}
-      {s.colorBy && !s.legend && <button className="map-btn right" onClick={() => togglePanel("legend", true)}>Legend</button>}
-    </>
-  );
+  const clusters = useStore(s => s.panels.clusters);
+  return clusters ? null : <button className="map-btn left" onClick={() => togglePanel("clusters", true)}>Clusters {m?.clusters.length}</button>;
 }
 
 export function App() {

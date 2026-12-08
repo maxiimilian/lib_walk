@@ -111,7 +111,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
 button.link.back { padding: 0 6px 0 0; font-size: 13px; }
 .map-btn { position: absolute; bottom: 12px; z-index: 1; box-shadow: var(--shadow); border: none; padding: 7px 14px; }
 .map-btn.left { left: 12px; }
-.map-btn.right { right: 60px; }
+.right-col .panel.folded { min-height: 0; flex: none; }
+.folded .panel-head { padding-bottom: 10px; }
+button.link.fold-title { padding: 0; }
 .panel-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 4px 14px; }
 .panel-head h2 { margin: 0; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .panel-head .count { color: var(--faint); font-weight: 500; margin-left: 4px; }
@@ -221,6 +223,5 @@ dialog.paper::backdrop { background: rgba(20, 18, 28, .38); backdrop-filter: blu
   .right-col .panel { min-height: 0; }
   .has-left .crumbs, .crumbs { left: 8px; top: 8px; max-width: calc(100% - 16px); }
   .has-left .right-col { display: none; }
-  .map-btn.right { right: 12px; }
   .paper-inner { padding: 18px 18px 22px; }
 }
