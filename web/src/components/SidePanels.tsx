@@ -13,11 +13,11 @@ export function ResultsPanel() {
     selected: s.selected, topK: s.topK, expand: s.expand })));
   if (!m || !s.D || !s.open || (!s.results && !s.note)) return null;
   const similar = s.query.kind === "similar" ? s.D.papers[s.query.paper] : null;
-  const ranked = s.query.kind !== "words";
+  const ranked = s.query.kind === "meaning" || s.query.kind === "similar";
   return (
     <section className="panel" aria-label="Search results">
       <header className="panel-head">
-        <h2>{similar ? "Similar papers" : "Search results"}</h2>
+        <h2>{similar ? "Similar papers" : s.query.kind === "list" ? "From the assistant" : "Search results"}</h2>
         <span className="grow" />
         <button className="icon" aria-label="Clear the search" title="Clear the search" onClick={clearSearch}>×</button>
       </header>

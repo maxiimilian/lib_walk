@@ -369,11 +369,15 @@ export function MapView() {
   }, []);
 
   useEffect(() => { R.current.draw(); });
+  const fitFor = useRef<unknown>(null);  // the layout the view was last fitted to
   useEffect(() => {
     const { m } = live.current;
     if (!m) return;
     const rows = st.view.ids?.flatMap(id => { const i = m.F.row.get(id); return i === undefined ? [] : [i]; }) ?? null;
-    R.current.fit(rows && rows.length ? rows : null, st.view.closeUp);
+    // A new facet has a new layout: jump to it, since gliding from the old view would move every point across the screen.
+    const animate = fitFor.current === null || fitFor.current === m.F;
+    fitFor.current = m.F;
+    R.current.fit(rows && rows.length ? rows : null, st.view.closeUp, animate);
   }, [st.view]);
 
   return (

@@ -4,7 +4,10 @@ import { ApiError, saveClusters, searchFacet, unexpectedNeighbours, type Data, t
 import { buildLabels, type Labels } from "./lib/labels";
 import { clampThreshold, computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
 
-export type Query = { kind: "words" | "meaning"; q: string } | { kind: "similar"; paper: string };
+export type Query =
+  | { kind: "words" | "meaning"; q: string }
+  | { kind: "similar"; paper: string }
+  | { kind: "list"; ids: string[]; note: string };  // papers the assistant put on the map, kept across facets
 export type Result = { id: string; score: number | null };
 /** Asks the map to show these papers (null: the open group) */
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
@@ -171,15 +174,13 @@ export function showPaperList(ids: string[], note: string) {
   if (!s.D || !m) return { shown: 0, missing: ids };
   const byItem = new Map<string, string>();
   for (const [id, p] of Object.entries(s.D.papers)) if (!byItem.has(p.zotero_key)) byItem.set(p.zotero_key, id);
-  const found: string[] = [], missing: string[] = [];
-  for (const raw of ids) {
-    const id = s.D.papers[raw] ? raw : byItem.get(raw);
-    if (id && m.F.row.has(id) && isShown(id, s)) { if (!found.includes(id)) found.push(id); } else missing.push(raw);
-  }
+  const known = [...new Set(ids.flatMap(raw => { const id = s.D!.papers[raw] ? raw : byItem.get(raw); return id ? [id] : []; }))];
+  const found = known.filter(id => m.F.row.has(id) && isShown(id, s));
+  const missing = ids.filter(raw => !found.includes(raw) && !found.includes(byItem.get(raw) ?? ""));
   searchSeq++;
   if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ path: [], focus: -1 });
-  set(st => ({ query: { kind: "words", q: "" }, results: found.map(id => ({ id, score: null })), searchNote: note,
-    panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
+  set(st => ({ query: { kind: "list", ids: known, note }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
+  refreshList();
   if (found.length) showPapers(found);
   return { shown: found.length, missing };
 }
@@ -198,6 +199,16 @@ function refreshWordSearch() {
   set({ results, searchNote: `${results.length} papers match` });
 }
 
+/** The assistant's list, restricted to the papers on this facet's map. */
+function refreshList() {
+  const s = get(), Q = s.query;
+  if (!s.D || Q.kind !== "list") return;
+  const F = s.D.facets[s.facet];
+  const results = Q.ids.filter(id => F.row.has(id) && isShown(id, s)).map(id => ({ id, score: null }));
+  const off = Q.ids.length - results.length;
+  set({ results, searchNote: Q.note + (off ? ` (${off} of ${Q.ids.length} not on this map)` : "") });
+}
+
 const narrow = () => window.innerWidth < 760;
 
 export function setQuery(query: Query) {
@@ -208,6 +219,7 @@ export function setQuery(query: Query) {
 export async function runSearch() {
   const s = get(), Q = s.query, seq = ++searchSeq;
   if (Q.kind === "words") { refreshWordSearch(); return; }
+  if (Q.kind === "list") { refreshList(); return; }
   if (Q.kind === "meaning" && !Q.q.trim()) { set({ results: null, searchNote: "" }); return; }
   const F = s.D!.facets[s.facet];
   set({ searchNote: "Searching…" });
@@ -232,7 +244,7 @@ export function findSimilar(id: string, facet: string) {
   setFacet(facet);
   setQuery({ kind: "similar", paper: id });
 }
-export const clearSearch = () => { searchSeq++; set(s => ({ query: { kind: s.query.kind === "similar" ? "words" : s.query.kind, q: "" }, results: null, searchNote: "" })); };
+export const clearSearch = () => { searchSeq++; set(s => ({ query: { kind: s.query.kind === "meaning" ? "meaning" : "words", q: "" }, results: null, searchNote: "" })); };
 
 // ---------- unexpected neighbours ----------
 export async function loadNeighbours() {

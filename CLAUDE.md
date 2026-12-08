@@ -130,6 +130,8 @@ output already exists, so they can be stopped and rerun.
   acronyms in the query out the way the summaries do ('LES' -> 'large-eddy simulation (LES)');
   `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
   (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
+- Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
+  from the old view would sweep every point across the screen.
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
   API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>`, and
   `/paper/<attachment key>` for a paper's details. Open groups are named by their short names and found
@@ -143,7 +145,8 @@ output already exists, so they can be stopped and rerun.
   OpenAI, Gemini, OpenRouter or any OpenAI-style server (e.g. vLLM; needs CORS and tool calling) through
   `/chat/completions`. API keys live only in the browser's localStorage. The conversation is kept in the provider's
   own message format and only appended to; switching provider starts over. Each message carries a `<view>` note of
-  what the map shows; an app-side tool `show_papers` lists papers in the results panel and circles them; answers
+  what the map shows; an app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until
+  the next search); answers
   link papers as `paper:<id>`, which open the pop-up.
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload.

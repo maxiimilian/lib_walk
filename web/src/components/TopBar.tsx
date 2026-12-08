@@ -12,11 +12,12 @@ const PLACEHOLDER = {
 
 function SearchBox() {
   const s = useStore(useShallow(s => ({ query: s.query })));
-  const kind = s.query.kind === "similar" ? "meaning" : s.query.kind;
-  const [text, setText] = useState(s.query.kind === "similar" ? "" : s.query.q);
+  const kind = s.query.kind === "similar" ? "meaning" : s.query.kind === "list" ? "words" : s.query.kind;
+  const typed = "q" in s.query ? s.query.q : "";
+  const [text, setText] = useState(typed);
   const input = useRef<HTMLInputElement>(null), timer = useRef(0);
 
-  useEffect(() => { if (s.query.kind === "similar" || !s.query.q) setText(s.query.kind === "similar" ? "" : s.query.q); }, [s.query]);
+  useEffect(() => { if (!typed) setText(""); }, [s.query, typed]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
