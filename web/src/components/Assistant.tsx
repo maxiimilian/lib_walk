@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { useShallow } from "zustand/react/shallow";
 import { forgetKeys, newChat, send, setAssistantOpen, setChatView, stop, updateSettings, useChat, type Item } from "../assistant/chat";
 import { listModels, PROVIDERS, providerOf, ready, type Effort, type ProviderId } from "../assistant/settings";
+import { paperPath } from "../lib/slug";
 import { openPaper, useStore } from "../store";
 import { Help } from "./Help";
 
@@ -23,7 +24,7 @@ function openPaperLink(id: string) {
 
 const MD: Components = {
   a: ({ href, children }) => href?.startsWith("paper:")
-    ? <a className="paper-link" href={`/paper/${encodeURIComponent(href.slice(6))}`}
+    ? <a className="paper-link" href={paperPath(href.slice(6))}
         onClick={e => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openPaperLink(href.slice(6)); } }}>{children}</a>
     : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
 };
@@ -75,7 +76,7 @@ function CopyButton({ text }: { text: string }) {
   const [state, setState] = useState<"" | "done" | "failed">("");
   const copy = () => {
     // paper:ID links mean nothing outside this page; point them at the paper's URL here
-    const md = text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}/paper/${encodeURIComponent(id)})`);
+    const md = text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}${paperPath(id)})`);
     copyText(md).then(() => setState("done"), () => setState("failed"));
     setTimeout(() => setState(""), 1500);
   };

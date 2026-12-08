@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Paper } from "../api";
 import { intentOf } from "../lib/labels";
+import { paperPath } from "../lib/slug";
 import { countPapers, membership, selectionName, UNASSIGNED } from "../lib/topics";
 import { isShown, showTopics, useStore } from "../store";
 import { TypesBox } from "./ClusterPanel";
@@ -15,13 +16,14 @@ const narrow = () => window.innerWidth < 760;
 const byYear = (dir: number) => (a: Paper, b: Paper) => (a.year == null ? (b.year == null ? 0 : 1) : b.year == null ? -1 : dir * (a.year - b.year)) || a.title.localeCompare(b.title);
 const COMPARE: Record<Sort, (a: Paper, b: Paper) => number> = { new: byYear(-1), old: byYear(1), title: (a, b) => a.title.localeCompare(b.title) };
 
-function Sidebar({ counts, onPick, onClose }: { counts: Map<string, number>; onPick: () => void; onClose: () => void }) {
+/** On a phone the tree is a drawer over the list; it stays open while you pick, and `listed` names what closing shows. */
+function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; listed: number; onClose: () => void }) {
   const s = useStore(useShallow(s => ({ tree: s.D!.topic_tree ?? [], sel: s.topicSel })));
   const [open, setOpen] = useState<Set<string>>(() => new Set(s.sel.slice(0, 1)));
   useEffect(() => { if (s.sel[0]) setOpen(o => o.has(s.sel[0]) ? o : new Set(o).add(s.sel[0])); }, [s.sel]);
 
   const toggle = (t: string) => setOpen(o => { const n = new Set(o); if (n.has(t)) n.delete(t); else n.add(t); return n; });
-  const pick = (sel: string[]) => { showTopics(sel); onPick(); };
+  const pick = (sel: string[]) => showTopics(sel);  // picking a topic also unfolds it (the effect above)
   const on = (sel: string[]) => sel.length === s.sel.length && sel.every((x, i) => x === s.sel[i]);
   const all = s.tree.length > 0 && open.size >= s.tree.length;
   const Node = ({ sel, label, n, sub }: { sel: string[]; label: string; n: number; sub?: boolean }) => (
@@ -71,6 +73,9 @@ function Sidebar({ counts, onPick, onClose }: { counts: Map<string, number>; onP
         {(counts.get(UNASSIGNED) ?? 0) > 0 && <li><Node sel={[UNASSIGNED]} label={UNASSIGNED} n={counts.get(UNASSIGNED)!} /></li>}
       </ul>
       <TypesBox />
+      <div className="drawer-foot">
+        <button className="primary" onClick={onClose}>Show {listed} {listed === 1 ? "paper" : "papers"}</button>
+      </div>
     </nav>
   );
 }
@@ -82,7 +87,7 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
     <li className={on ? "on" : ""}>
-      <a href={`/paper/${encodeURIComponent(id)}`}
+      <a href={paperPath(id)}
         onClick={e => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;  // a new tab opens the paper's own URL
           e.preventDefault();
@@ -146,7 +151,7 @@ export function TopicsView() {
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
-      {side && <Sidebar counts={counts} onPick={() => { if (narrow()) setSide(false); }} onClose={() => setSide(false)} />}
+      {side && <Sidebar counts={counts} listed={main.length + also.length} onClose={() => setSide(false)} />}
       {side && <div className="scrim" onClick={() => setSide(false)} aria-hidden="true" />}
       <div className="paper-list" ref={list}>
         <header className="list-head">

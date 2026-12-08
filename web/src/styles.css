@@ -336,7 +336,7 @@ button.node.empty { color: var(--faint); }
 .tag { --c: var(--faint); display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; background: color-mix(in srgb, var(--c) 15%, var(--panel)); }
 .tag i { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--c); vertical-align: 1px; }
 .tag.plain { background: var(--raise); color: var(--muted); }
-.scrim { display: none; }
+.scrim, .drawer-foot { display: none; }
 
 /* ---------- narrow screens: panels become sheets ---------- */
 @media (max-width: 760px) {
@@ -354,5 +354,7 @@ button.node.empty { color: var(--faint); }
   .assistant { position: fixed; inset: 0; width: auto; z-index: 20; border-left: none; padding-top: env(safe-area-inset-top, 0px); }
   .topic-side { position: fixed; z-index: 15; top: 0; bottom: 0; left: 0; width: min(340px, 86vw); box-shadow: var(--shadow); padding-top: env(safe-area-inset-top, 0px); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 14; background: rgba(20, 18, 28, .38); }
+  .drawer-foot { display: flex; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+  .drawer-foot button { flex: 1; justify-content: center; padding: 9px 12px; }
   .list-tools input { flex: 1; width: auto; }
 }

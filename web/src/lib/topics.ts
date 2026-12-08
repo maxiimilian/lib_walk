@@ -1,6 +1,7 @@
 // Which papers belong to a node of the topic tree: [] is the whole library, [topic], [topic, subtopic], or
 // [UNASSIGNED] for papers step 3c has not assigned to the current tree.
 import type { Data, Paper, TreeTopic } from "../api";
+import { bySlug, slug } from "./slug";
 
 export const UNASSIGNED = "Not assigned";
 const SEP = " › ";
@@ -19,12 +20,14 @@ export function membership(p: Paper, sel: string[]): "main" | "also" | null {
   return t.subtopic === full ? "main" : t.secondary.includes(full) ? "also" : null;
 }
 
-/** Drops the parts of a selection the tree no longer has (e.g. from an old link). */
-export function validSelection(tree: TreeTopic[] | null, sel: string[]): string[] {
-  if (sel[0] === UNASSIGNED) return [UNASSIGNED];
-  const t = tree?.find(t => t.name === sel[0]);
+/** The node named by URL parts (slugs or names); drops the parts the tree no longer has (e.g. from an old link). */
+export function validSelection(tree: TreeTopic[] | null, parts: string[]): string[] {
+  if (!parts.length) return [];
+  if (slug(parts[0]) === slug(UNASSIGNED)) return [UNASSIGNED];
+  const t = bySlug(tree ?? [], parts[0], t => t.name);
   if (!t) return [];
-  return t.subtopics.some(s => s.name === sel[1]) ? [t.name, sel[1]] : [t.name];
+  const st = parts[1] === undefined ? undefined : bySlug(t.subtopics, parts[1], s => s.name);
+  return st ? [t.name, st.name] : [t.name];
 }
 
 /** Papers per node (own topic only), keyed by topic name, full subtopic name, "" (all) and UNASSIGNED. */

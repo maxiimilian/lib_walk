@@ -3,25 +3,34 @@
 //   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>]
 //   /topics[/<topic>[/<subtopic>]]   the topic tree and the list of papers of its open node
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
-// Open groups are named by their short names, which the clustering reproduces from the same settings.
+// Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
+// ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
 import { DEFAULT_LEVELS, getModel, setColorBy, setFacet, showOpenGroup, useStore } from "./store";
 import type { Crumb, Mode } from "./lib/model";
+import { bySlug, paperId, paperPath, slug } from "./lib/slug";
 import { validSelection } from "./lib/topics";
 
 type State = ReturnType<typeof useStore.getState>;
 const here = () => location.pathname + location.search;
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** A label ('@topic') or facet ('goal') as a URL part. */
+const keySlug = (s: State, k: string) => slug(s.L[k]?.name ?? k);
+/** A label or facet from a URL part; also takes the plain keys of older links. */
+const keyOf = (s: State, part: string) =>
+  bySlug([...Object.keys(s.L), ...s.D!.facet_order.filter(f => s.D!.facets[f])], part, k => s.L[k]?.name ?? k)
+  ?? bySlug([...Object.keys(s.L)], part, k => k);
+
 function mapUrl(s: State) {
   const q = new URLSearchParams();
-  if (s.colorBy) q.set("color", s.colorBy);
-  if (!sameList(s.levels, DEFAULT_LEVELS)) q.set("levels", s.levels.join(","));
-  const path = "/" + [s.facet, s.mode, ...s.path.map(p => p.short)].map(encodeURIComponent).join("/");
-  return path + (q.size ? `?${q}` : "");
+  if (s.colorBy) q.set("color", keySlug(s, s.colorBy));
+  if (!sameList(s.levels, DEFAULT_LEVELS)) q.set("levels", s.levels.map(k => keySlug(s, k)).join(","));
+  const path = "/" + [s.facet, s.mode, ...s.path.map(p => p.short)].map(slug).join("/");
+  return path + (q.size ? `?${String(q).replaceAll("%2C", ",")}` : "");  // slugs need no escaping; keep the commas readable
 }
-const viewUrl = (s: State) => s.page === "topics" ? "/" + ["topics", ...s.topicSel].map(encodeURIComponent).join("/") : mapUrl(s);
+const viewUrl = (s: State) => s.page === "topics" ? "/" + ["topics", ...s.topicSel].map(slug).join("/") : mapUrl(s);
 function urlOf(s: State) {
-  return s.dialog && s.selected ? `/paper/${encodeURIComponent(s.selected)}` : viewUrl(s);
+  return s.dialog && s.selected ? paperPath(s.selected) : viewUrl(s);
 }
 
 let applying = false;    // changes made from the URL must not push a new entry
@@ -37,7 +46,8 @@ function apply() {
   try {
     if (segs[0] === "paper") {
       // A paper opens over whatever view is on screen (the default one on a fresh load).
-      if (D.papers[segs[1]]) useStore.setState({ selected: segs[1], partner: null, dialog: true });
+      const id = paperId(D, segs[1] ?? "");
+      if (id) useStore.setState({ selected: id, partner: null, dialog: true });
       return;
     }
     if (segs[0] === "topics") {
@@ -45,10 +55,10 @@ function apply() {
       return;
     }
     const q = new URLSearchParams(location.search);
-    const facet = D.facets[segs[0]] ? segs[0] : s.facet;
+    const facet = bySlug(D.facet_order.filter(f => D.facets[f]), segs[0] ?? "", f => f) ?? s.facet;
     const mode: Mode = segs[1] === "flat" || segs[1] === "drill" ? segs[1] : s.mode;
-    const levels = q.get("levels")?.split(",").filter(Boolean) ?? DEFAULT_LEVELS;
-    const color = q.get("color") ?? "";
+    const levels = q.get("levels")?.split(",").flatMap(x => keyOf(s, x) ?? []) ?? DEFAULT_LEVELS;
+    const color = q.get("color") ? keyOf(s, q.get("color")!) ?? "" : "";
     const groups = segs.slice(2);
     const before = mapUrl(s);
     useStore.setState({ dialog: false, page: "map" });
@@ -59,7 +69,7 @@ function apply() {
     let path: Crumb[] = [];
     for (const g of groups) {
       useStore.setState({ path });
-      const c = getModel()?.clusters.find(c => c.short === g);
+      const c = bySlug(getModel()?.clusters ?? [], g, c => c.short);
       if (!c) break;
       path = [...path, { name: c.name, short: c.short, members: c.members }];
     }
