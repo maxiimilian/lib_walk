@@ -115,7 +115,8 @@ output already exists, so they can be stopped and rerun.
   group. Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of
   UMAP).
 - UI layout: the map fills the window; the cluster list (left) and the search results and color legend
-  (right) are floating panels that close with x and come back from buttons on the map (on a phone they
+  (right) are floating panels that close with x and come back from buttons on the map (the legend's x
+  ends the coloring, its – only hides it) (on a phone they
   are sheets, one at a time). Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster

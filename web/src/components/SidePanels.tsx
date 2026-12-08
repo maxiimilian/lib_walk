@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { HIDDEN } from "../lib/model";
 import { NOISE } from "../lib/labels";
 import {
-  clearSearch, isShown, loadNeighbours, openPaper, setLegendCat, setSetting, runSearch, togglePanel, useModel, useStore,
+  clearSearch, isShown, loadNeighbours, openPaper, setColorBy, setLegendCat, setSetting, runSearch, togglePanel, useModel, useStore,
 } from "../store";
 import { Help } from "./Help";
 
@@ -57,6 +57,16 @@ export function ResultsPanel() {
   );
 }
 
+/** Minimize keeps the coloring and hides the legend (a button on the map brings it back); × ends the coloring. */
+function LegendButtons() {
+  return (
+    <>
+      <button className="icon" aria-label="Minimize the legend" title="Minimize (keep the colors)" onClick={() => togglePanel("legend", false)}>–</button>
+      <button className="icon" aria-label="Stop coloring" title="Close (back to cluster colors)" onClick={() => setColorBy("")}>×</button>
+    </>
+  );
+}
+
 export function LegendPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, colorBy: s.colorBy, cat: s.legendCat, open: s.panels.legend, facet: s.facet,
@@ -78,7 +88,7 @@ export function LegendPanel() {
           category to highlight its papers.
         </Help>
         <span className="grow" />
-        <button className="icon" aria-label="Hide the legend" title="Hide" onClick={() => togglePanel("legend", false)}>×</button>
+        <LegendButtons />
       </header>
       <ul className="legend">
         {cats.map(j => {
@@ -119,7 +129,7 @@ function NeighboursPanel() {
         <button className="link back" onClick={() => togglePanel("neighbours", false)}>‹ Legend</button>
         <h2>Unexpected neighbours</h2>
         <span className="grow" />
-        <button className="icon" aria-label="Hide" title="Hide" onClick={() => togglePanel("legend", false)}>×</button>
+        <LegendButtons />
       </header>
       <p className="sub">Close in {a.toLowerCase()}, far apart in {b.toLowerCase()}. Scores: cosine similarity in each.</p>
       {s.note && <p className="sub">{s.note}</p>}
