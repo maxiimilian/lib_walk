@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { intentOf } from "../lib/labels";
-import { closeDialog, findSimilar, openPaper, showOnMap, useModel, useStore } from "../store";
+import { closeDialog, findSimilar, isShown, openPaper, showOnMap, useModel, useStore } from "../store";
 import { Help } from "./Help";
 
 const ROLE_NAMES = { proposed: "new here", modified: "modified here", evaluated: "evaluated", used: "used" } as const;
@@ -10,7 +10,8 @@ const FIT = { good: "", partial: "fits partly", poor: "fits poorly" } as const;
 
 export function PaperDialog() {
   const m = useModel();
-  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, id: s.selected, partner: s.partner, open: s.dialog, facet: s.facet })));
+  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, id: s.selected, partner: s.partner, open: s.dialog, facet: s.facet,
+    hiddenTypes: s.hiddenTypes })));
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -55,7 +56,8 @@ export function PaperDialog() {
             <div className="actions">
               <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>Open in Zotero</a>
               {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">DOI ↗</a>}
-              <button onClick={() => showOnMap(s.id!)}>Show on map</button>
+              {isShown(s.id!) ? <button onClick={() => showOnMap(s.id!)}>Show on map</button>
+                : <span className="faint">Not on the map: {s.D.types.find(x => x.key === p.type_group)?.name.toLowerCase()} are hidden</span>}
             </div>
           </header>
 

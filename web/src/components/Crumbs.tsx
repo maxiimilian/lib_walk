@@ -7,7 +7,7 @@ export function Crumbs() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, path: s.path, mode: s.mode })));
   if (!m || !s.D || (s.mode !== "drill" && !s.path.length)) return null;
-  const parts = [`All ${m.F.ids.length}`, ...s.path.map(p => `${p.short} ${p.members.length}`)];
+  const parts = [`All ${m.kept}`, ...s.path.map(p => `${p.short} ${p.members.length}`)];
   return (
     <nav className="crumbs" aria-label="Open group">
       {parts.map((p, i) => (

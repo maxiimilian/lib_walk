@@ -19,6 +19,7 @@ type State = {
   perLevel: number; minSize: number; threshold: number | null; gravity: number;
   // coloring and highlighting
   colorBy: string; legendCat: number | null; focus: number; hoverCluster: number;
+  hiddenTypes: string[];
   // papers
   selected: string | null; partner: string | null; dialog: boolean;
   // search
@@ -29,11 +30,17 @@ type State = {
   saveNote: string;
 };
 
+const TYPES_KEY = "hidden-item-types";
+function storedHiddenTypes(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(TYPES_KEY) ?? "null"); if (Array.isArray(v)) return v; } catch { /* no storage */ }
+  return ["book"];  // books are long and broad, so they start hidden
+}
+
 const initial: State = {
   D: null, L: {}, error: "",
   facet: "", mode: "drill", levels: ["@topic", "@subtopic", "@intent"], path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
-  colorBy: "", legendCat: null, focus: -1, hoverCluster: -1,
+  colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
   selected: null, partner: null, dialog: false,
   query: { kind: "words", q: "" }, results: null, searchNote: "", expand: true, topK: 20,
   bridges: null, bridgesNote: "",
@@ -50,7 +57,7 @@ const set = useStore.setState, get = useStore.getState;
 let cache: { deps: unknown[]; model: Model } | null = null;
 export function getModel(s: State = get()): Model | null {
   if (!s.D || !s.facet) return null;
-  const deps = [s.D, s.L, s.facet, s.mode, s.levels, s.path, s.perLevel, s.minSize, s.threshold, s.colorBy];
+  const deps = [s.D, s.L, s.facet, s.mode, s.levels, s.path, s.perLevel, s.minSize, s.threshold, s.colorBy, s.hiddenTypes];
   if (cache && cache.deps.every((d, i) => d === deps[i])) return cache.model;
   const model = computeModel(s.D, s.L, s);
   cache = { deps, model };
@@ -88,6 +95,16 @@ export function setLevels(levels: string[]) {
   set({ levels, path: [], focus: -1 });
   showOpenGroup();
 }
+/** Show or hide papers of one item type everywhere; remembered in this browser. */
+export function toggleType(key: string) {
+  const s = get(), hiddenTypes = s.hiddenTypes.includes(key) ? s.hiddenTypes.filter(t => t !== key) : [...s.hiddenTypes, key];
+  try { localStorage.setItem(TYPES_KEY, JSON.stringify(hiddenTypes)); } catch { /* no storage */ }
+  set({ hiddenTypes, path: [], focus: -1, legendCat: null });
+  if (s.query.kind === "words") refreshWordSearch(); else runSearch();
+  showOpenGroup();
+}
+export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
+
 export const setSetting = (patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) => set(patch);
 
 export function openCluster(k: number) {
@@ -154,6 +171,7 @@ function refreshWordSearch() {
   const F = s.D.facets[s.facet];
   const results = F.ids.filter(id => {
     const p = s.D!.papers[id];
+    if (!isShown(id, s)) return false;
     return [p.title, ...p.authors, p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q);
   }).map(id => ({ id, score: null }));
   set({ results, searchNote: `${results.length} papers match` });
@@ -176,7 +194,7 @@ export async function runSearch() {
     const r = await searchFacet(s.facet, Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q, expand: s.expand });
     if (seq !== searchSeq) return;
     const results = r.scores.map((score, i) => ({ id: F.ids[i], score }))
-      .filter(x => Q.kind !== "similar" || x.id !== Q.paper)
+      .filter(x => (Q.kind !== "similar" || x.id !== Q.paper) && isShown(x.id))
       .sort((a, b) => b.score - a.score).slice(0, get().topK);
     const name = get().D!.facet_names[s.facet].toLowerCase();
     set({ results, searchNote: r.query && Q.kind === "meaning" && r.query !== Q.q ? `Searched ${name} for: ${r.query}` : `Closest by ${name}` });
@@ -213,9 +231,9 @@ export async function save() {
   if (!m || !s.D) return;
   const clusters = Object.fromEntries(m.F.ids.flatMap((id, i) => {
     const k = m.labels[i];
-    return k === HIDDEN ? [] : [[id, k < 0 ? -1 : m.clusters[k].name]];
+    return k < -1 ? [] : [[id, k < 0 ? -1 : m.clusters[k].name]];  // only the open group's papers
   }));
-  const common = { facet: s.facet, mode: s.mode, levels: levelsOf(s.D, s.L, s), parent: s.path.at(-1)?.name ?? null, min_size: s.minSize };
+  const common = { facet: s.facet, mode: s.mode, hidden_types: s.hiddenTypes, levels: levelsOf(s.D, s.L, s), parent: s.path.at(-1)?.name ?? null, min_size: s.minSize };
   const body = s.mode === "drill"
     ? { ...common, clusters_per_level: s.perLevel, clusters }
     : { ...common, threshold: m.threshold, clusters };

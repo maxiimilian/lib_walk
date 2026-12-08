@@ -119,7 +119,8 @@ output already exists, so they can be stopped and rerun.
   are sheets, one at a time). Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
-  shading, "pull groups together" (gravity), zoom and pan, paper titles when zoomed in. "Color" colors
+  shading, "pull groups together" (gravity), a "Paper types" box that leaves Zotero item types out of the
+  clustering, map and search (books hidden by default, remembered per browser), zoom and pan, paper titles when zoomed in. "Color" colors
   the points by a label or by another facet's clusters (shading keeps this facet's), shows each
   cluster's spread over them, and for facets lists "unexpected neighbours": pairs among each paper's 10
   nearest in this facet that are least similar in the other (z-scores; chapters of one book skipped).

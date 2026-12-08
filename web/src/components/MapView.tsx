@@ -1,7 +1,7 @@
 // The paper map: each facet's 2-D UMAP layout, drawn on a canvas with cluster shading, zoom and pan.
 import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { HIDDEN, pointColor, type Model } from "../lib/model";
+import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
 import { openCluster, openPaper, showAll, useModel, useStore } from "../store";
 
 const TITLE_LIMIT = 120;   // paper titles appear once at most this many papers are in view
@@ -31,7 +31,7 @@ export function MapView() {
     return out;
   }, [m, st.gravity]);
   const matches = useMemo(() => {
-    if (!m || !st.results) return null;
+    if (!m || !st.results?.length) return null;  // no matches leaves the map as it is
     return new Set(st.results.flatMap(r => { const i = m.F.row.get(r.id); return i === undefined ? [] : [i]; }));
   }, [m, st.results]);
 
@@ -104,8 +104,8 @@ export function MapView() {
       updateFullScale(m);
       let v: View;
       if (rows === null) {
-        const shown = m.F.ids.map((_, i) => i).filter(i => m.labels[i] !== HIDDEN);
-        v = viewFor(boundsOf(shown.length ? shown : m.F.ids.map((_, i) => i)));
+        const all = m.F.ids.map((_, i) => i), shown = all.filter(i => m.labels[i] >= -1);
+        v = viewFor(boundsOf(shown.length ? shown : all));
       } else if (closeUp && rows.length === 1) {
         const scale = Math.max(S.view.scale, 6 * S.fullScale), free = freeArea();
         v = { x: pos[2 * rows[0]] - (free.left - free.right) / (2 * scale), y: pos[2 * rows[0] + 1], scale };
@@ -165,7 +165,7 @@ export function MapView() {
       for (const pass of [0, 1]) {
         for (let i = 0; i < n; i++) {
           const k = m.labels[i];
-          if ((pass === 0) !== (k < 0)) continue;
+          if (k === EXCLUDED || (pass === 0) !== (k < 0)) continue;
           const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
           if (sx < -10 || sy < -10 || sx > S.W + 10 || sy > S.H + 10) continue;
           if (k === HIDDEN) {  // context outside the open group
@@ -182,7 +182,7 @@ export function MapView() {
         }
       }
       ctx.globalAlpha = 1;
-      if (matches) for (const i of matches) if (m.labels[i] !== HIDDEN) ring(i, r + 3, ink, 1.5);
+      if (matches) for (const i of matches) if (m.labels[i] >= -1) ring(i, r + 3, ink, 1.5);
       if (selected >= 0 && partner >= 0) {
         const [ax, ay] = toScreen(pos[2 * selected], pos[2 * selected + 1]), [bx, by] = toScreen(pos[2 * partner], pos[2 * partner + 1]);
         ctx.setLineDash([6, 4]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
@@ -244,7 +244,7 @@ export function MapView() {
       if (!m || !pos) return -1;
       let best = -1, bd = radius * radius;
       for (let i = 0; i < m.F.ids.length; i++) {
-        if (m.labels[i] === HIDDEN) continue;
+        if (m.labels[i] < -1) continue;  // outside the open group, or a hidden item type
         const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]), d = (sx - mx) ** 2 + (sy - my) ** 2;
         if (d < bd) { bd = d; best = i; }
       }

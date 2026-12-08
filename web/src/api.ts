@@ -10,7 +10,9 @@ export type Paper = {
   zotero_key: string; doi: string | null; facets: Record<string, string>; terms: string[];
   contribution: Contribution | null;  // step 3b
   topic: Topic | null;                // step 3c, for the current topic tree
+  type_group: string;                 // added on load: the Zotero item type, or "other" for rare ones
 };
+export type ItemType = { key: string; name: string; count: number };
 export type TreeTopic = { name: string; definition: string; subtopics: { name: string; definition: string }[] };
 
 export type Facet = {
@@ -30,12 +32,34 @@ export type Data = {
   facets: Record<string, Facet>;
   topic_tree: TreeTopic[] | null;
   papers: Record<string, Paper>;
+  types: ItemType[];  // added on load, most common first
 };
+
+const TYPE_NAMES: Record<string, string> = {
+  journalArticle: "Journal articles", book: "Books", preprint: "Preprints", conferencePaper: "Conference papers",
+  report: "Reports", bookSection: "Book chapters", magazineArticle: "Magazine articles", thesis: "Theses",
+  presentation: "Presentations", other: "Other types",
+};
+const RARE_TYPE = 5;  // item types with fewer papers are grouped as "other"
+
+function groupTypes(D: Data) {
+  const raw = new Map<string, number>();
+  for (const p of Object.values(D.papers)) raw.set(p.item_type ?? "other", (raw.get(p.item_type ?? "other") ?? 0) + 1);
+  const count = new Map<string, number>();
+  for (const p of Object.values(D.papers)) {
+    const t = p.item_type ?? "other";
+    p.type_group = raw.get(t)! >= RARE_TYPE ? t : "other";
+    count.set(p.type_group, (count.get(p.type_group) ?? 0) + 1);
+  }
+  D.types = [...count].sort((a, b) => (a[0] === "other" ? 1 : b[0] === "other" ? -1 : b[1] - a[1]))
+    .map(([key, n]) => ({ key, name: TYPE_NAMES[key] ?? key, count: n }));
+}
 
 export async function loadData(): Promise<Data> {
   const r = await fetch("api/data");
   if (!r.ok) throw new Error(`loading the library failed (${r.status})`);
   const D: Data = await r.json();
+  groupTypes(D);
   for (const f of Object.values(D.facets)) {
     f.row = new Map(f.ids.map((id, i) => [id, i]));
     f.df = new Map();

@@ -2,7 +2,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
-import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, useModel, useStore } from "../store";
+import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, toggleType, useModel, useStore } from "../store";
 import { Help } from "./Help";
 import { ThresholdCurve } from "./ThresholdCurve";
 
@@ -50,6 +50,41 @@ function Levels() {
   );
 }
 
+/** Which item types (journal article, book, report, ...) take part; books start hidden. */
+function TypesBox() {
+  const s = useStore(useShallow(s => ({ D: s.D!, hidden: s.hiddenTypes })));
+  const [open, setOpen] = useState(false);
+  const off = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
+  const summary = !off.length ? "All types" : off.length === s.D.types.length ? "None" : `All but ${off.join(", ")}`;
+  return (
+    <div className="panel-section types">
+      <div className="row-head">
+        <span>Paper types</span>
+        <Help>
+          Leaves papers of the unticked Zotero item types out of everything: the clusters, the map, search results and
+          unexpected neighbours. The clusters are then cut from the shown papers only. Books start hidden because they
+          are long and span many topics. Remembered in this browser.
+        </Help>
+        <span className="grow" />
+        <button className={`link${open ? " on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Done" : "Change"}</button>
+      </div>
+      {open ? (
+        <ul className="type-list">
+          {s.D.types.map(t => (
+            <li key={t.key}>
+              <label>
+                <input type="checkbox" checked={!s.hidden.includes(t.key)} onChange={() => toggleType(t.key)} />
+                <span className="grow">{t.name}</span>
+                <span className="n">{t.count}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : <div className="types-summary">{summary}</div>}
+    </div>
+  );
+}
+
 export function ClusterPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({
@@ -74,6 +109,8 @@ export function ClusterPanel() {
         <span className="grow" />
         <button className="icon" aria-label="Hide the cluster list" title="Hide" onClick={() => togglePanel("clusters", false)}>×</button>
       </header>
+
+      <TypesBox />
 
       <div className="panel-section">
         <div className="seg-row">

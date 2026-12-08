@@ -5,7 +5,8 @@ import type { Data, Facet } from "../api";
 import { color, NOISE, type Category, type Labels } from "./labels";
 import { countsUnder, cutTree, leavesOf, splitNode } from "./tree";
 
-export const HIDDEN = -2;  // papers outside the open drill-down group
+export const HIDDEN = -2;    // papers outside the open drill-down group, drawn faintly
+export const EXCLUDED = -3;  // papers of a hidden item type, not shown at all
 export const MAX_CLUSTERS = 150;
 const DEFAULT_CLUSTERS = 20;
 
@@ -14,6 +15,7 @@ export type Crumb = { name: string; short: string; members: number[] };
 export type Settings = {
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; colorBy: string;
+  hiddenTypes: string[];  // item types left out of everything
 };
 type Group = { members: number[]; short?: string; title?: string; definition?: string; facet?: string; color?: string };
 export type Cluster = {
@@ -27,6 +29,7 @@ export type Model = {
   labels: Int32Array;    // cluster of each row of F, -1 unclustered, HIDDEN outside the open group
   clusters: Cluster[];
   scope: number[];       // rows in the open group
+  kept: number;          // rows of the item types shown
   levelKey: string;      // what splits the open group
   threshold: number;
   cmp: Int32Array | null;  // category of each row when coloring by something else, -1 none
@@ -79,7 +82,10 @@ function facetCategories(D: Data, facet: string, k: number): { label: Map<string
 
 export function computeModel(D: Data, L: Labels, s: Settings): Model {
   const F = D.facets[s.facet], n = F.ids.length, drill = s.mode === "drill";
-  const scope = s.path.length ? s.path[s.path.length - 1].members : F.ids.map((_, i) => i);
+  // Hidden item types leave the whole clustering, like papers outside an open drill-down group.
+  const hidden = new Set(s.hiddenTypes);
+  const kept = F.ids.flatMap((id, i) => (hidden.has(D.papers[id].type_group) ? [] : [i]));
+  const scope = s.path.length ? s.path[s.path.length - 1].members : kept;
   const levels = levelsOf(D, L, s);
   const keyAt = (d: number) => levels[d] ?? s.facet;
   const levelKey = keyAt(s.path.length);
@@ -101,7 +107,8 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
   }
   if (!groups[0]?.title) groups.sort((a, b) => b.members.length - a.members.length);
 
-  const labels = new Int32Array(n).fill(HIDDEN);
+  const labels = new Int32Array(n).fill(EXCLUDED);
+  kept.forEach(i => { labels[i] = HIDDEN; });
   scope.forEach(i => { labels[i] = -1; });
   const parent = s.path[s.path.length - 1], d = s.path.length;
   const clusters = groups.map((g, k): Cluster => {
@@ -133,7 +140,7 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
     cmp = Int32Array.from(F.ids, id => label.get(id) ?? -1);
     cmpCats = cats;
   }
-  return { F, labels, clusters, scope, levelKey, threshold, cmp, cmpCats };
+  return { F, labels, clusters, scope, kept: kept.length, levelKey, threshold, cmp, cmpCats };
 }
 
 /** Terms of facet G that set these rows of G apart from the library (tf-idf), with their counts. */

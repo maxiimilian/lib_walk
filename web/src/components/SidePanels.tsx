@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { HIDDEN } from "../lib/model";
 import { NOISE } from "../lib/labels";
 import {
-  clearSearch, loadNeighbours, openPaper, setLegendCat, setSetting, runSearch, togglePanel, useModel, useStore,
+  clearSearch, isShown, loadNeighbours, openPaper, setLegendCat, setSetting, runSearch, togglePanel, useModel, useStore,
 } from "../store";
 import { Help } from "./Help";
 
@@ -64,7 +64,7 @@ export function LegendPanel() {
   if (!m || !s.D || !m.cmp || !s.open) return null;
   if (s.neighbours) return <NeighboursPanel />;
   const counts = new Map<number, number>();
-  m.cmp.forEach((c, i) => { if (m.labels[i] !== HIDDEN) counts.set(c, (counts.get(c) ?? 0) + 1); });
+  m.cmp.forEach((c, i) => { if (m.labels[i] >= -1) counts.set(c, (counts.get(c) ?? 0) + 1); });
   const label = s.L[s.colorBy], name = label ? label.name : `${s.D.facet_names[s.colorBy]} clusters`;
   const cats = [...m.cmpCats.map((_, j) => j), -1].filter(j => counts.get(j));
   return (
@@ -110,7 +110,7 @@ export function LegendPanel() {
 /** Shown in place of the legend, which it returns to. */
 function NeighboursPanel() {
   const s = useStore(useShallow(s => ({ D: s.D, facet: s.facet, colorBy: s.colorBy, bridges: s.bridges, note: s.bridgesNote,
-    selected: s.selected, partner: s.partner })));
+    selected: s.selected, partner: s.partner, hiddenTypes: s.hiddenTypes })));
   if (!s.D) return null;
   const a = s.D.facet_names[s.facet], b = s.D.facet_names[s.colorBy];
   return (
@@ -124,7 +124,7 @@ function NeighboursPanel() {
       <p className="sub">Close in {a.toLowerCase()}, far apart in {b.toLowerCase()}. Scores: cosine similarity in each.</p>
       {s.note && <p className="sub">{s.note}</p>}
       <ol className="results">
-        {s.bridges?.map(p => (
+        {s.bridges?.filter(p => isShown(p.a) && isShown(p.b)).map(p => (
           <li key={p.a + p.b} className={s.selected === p.a && s.partner === p.b ? "on" : ""}
             onClick={() => openPaper(p.a, { zoom: true, partner: p.b })}>
             <div className="res-body">

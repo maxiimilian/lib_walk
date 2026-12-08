@@ -116,6 +116,7 @@ button.link.back { padding: 0 6px 0 0; font-size: 13px; }
 .panel-head h2 { margin: 0; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .panel-head .count { color: var(--faint); font-weight: 500; margin-left: 4px; }
 .panel-section { padding: 4px 14px 8px; border-bottom: 1px solid var(--line); }
+.panel-section.types { padding-bottom: 10px; }
 .panel-foot { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); }
 .panel-foot .note { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .panel .sub { margin: 0 14px 6px; color: var(--muted); font-size: 12.5px; }
@@ -130,6 +131,11 @@ button.link.back { padding: 0 6px 0 0; font-size: 13px; }
 .levels li.own { color: var(--muted); list-style: none; margin-left: -20px; }
 .levels select { width: 100%; font-size: 13px; color: var(--muted); }
 
+.types .row-head { margin-bottom: 0; }
+.types-summary { color: var(--ink); font-size: 13px; }
+.type-list { list-style: none; margin: 4px 0 2px; padding: 0; font-size: 13px; }
+.type-list label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.type-list input { accent-color: var(--accent); margin: 0; }
 .adjust { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--raise); }
 .slider { display: block; font-size: 13px; }
 .slider-head { display: flex; align-items: center; gap: 6px; }
