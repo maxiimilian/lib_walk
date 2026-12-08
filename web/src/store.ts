@@ -165,6 +165,25 @@ export function showOnMap(id: string) {
   showPapers([id], true);
 }
 
+/** A list of papers from the assistant: shown like search results and circled on the map. Takes attachment or Zotero item keys. */
+export function showPaperList(ids: string[], note: string) {
+  const s = get(), m = getModel();
+  if (!s.D || !m) return { shown: 0, missing: ids };
+  const byItem = new Map<string, string>();
+  for (const [id, p] of Object.entries(s.D.papers)) if (!byItem.has(p.zotero_key)) byItem.set(p.zotero_key, id);
+  const found: string[] = [], missing: string[] = [];
+  for (const raw of ids) {
+    const id = s.D.papers[raw] ? raw : byItem.get(raw);
+    if (id && m.F.row.has(id) && isShown(id, s)) { if (!found.includes(id)) found.push(id); } else missing.push(raw);
+  }
+  searchSeq++;
+  if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ path: [], focus: -1 });
+  set(st => ({ query: { kind: "words", q: "" }, results: found.map(id => ({ id, score: null })), searchNote: note,
+    panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
+  if (found.length) showPapers(found);
+  return { shown: found.length, missing };
+}
+
 // ---------- search ----------
 let searchSeq = 0;
 function refreshWordSearch() {

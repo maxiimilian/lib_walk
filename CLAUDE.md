@@ -99,7 +99,7 @@ output already exists, so they can be stopped and rerun.
   dropped: distances in that many dimensions barely separate clusters, so ward splits a
   near-continuum. Cluster only after strong reduction.
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
-  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`) and serves the app in `web/`
+  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/tools*`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
   browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes: a flat
   cut of the tree at one distance threshold, or drill-down, which splits the papers level by level and
@@ -136,6 +136,15 @@ output already exists, so they can be stopped and rerun.
   again level by level, so a link reopens the same groups as long as the settings (and the item types
   shown in that browser) match. Closing a paper goes back to the view it was opened from. The server
   answers every other path with the app.
+- Assistant (right sidebar, `web/src/assistant/`): a chat with an LLM that uses the MCP server's tools. The Flask
+  server imports `mcp_server.py` and serves its tools in-process (`/api/tools`, `/api/tools/<name>`; same bge-m3
+  encoder, topics with the editor's renames). The browser calls the provider itself: Anthropic through
+  `@anthropic-ai/sdk` (with `dangerouslyAllowBrowser`; server-side refusal fallback on Opus/Fable 5+ and Sonnet 5.5),
+  OpenAI, Gemini, OpenRouter or any OpenAI-style server (e.g. vLLM; needs CORS and tool calling) through
+  `/chat/completions`. API keys live only in the browser's localStorage. The conversation is kept in the provider's
+  own message format and only appended to; switching provider starts over. Each message carries a `<view>` note of
+  what the map shows; an app-side tool `show_papers` lists papers in the results panel and circles them; answers
+  link papers as `paper:<id>`, which open the pop-up.
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload.
 

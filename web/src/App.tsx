@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadData } from "./api";
+import { AssistantPanel } from "./components/Assistant";
 import { ClusterPanel } from "./components/ClusterPanel";
 import { Crumbs } from "./components/Crumbs";
 import { MapView } from "./components/MapView";
@@ -36,16 +37,19 @@ export function App() {
   return (
     <div className="app">
       <TopBar />
-      <main className={`stage${s.clusters ? " has-left" : ""}`}>
-        <MapView />
-        <Crumbs />
-        <PanelButtons />
-        {s.clusters && <ClusterPanel />}
-        <div className="right-col">
-          <ResultsPanel />
-          <LegendPanel />
-        </div>
-      </main>
+      <div className="body">
+        <main className={`stage${s.clusters ? " has-left" : ""}`}>
+          <MapView />
+          <Crumbs />
+          <PanelButtons />
+          {s.clusters && <ClusterPanel />}
+          <div className="right-col">
+            <ResultsPanel />
+            <LegendPanel />
+          </div>
+        </main>
+        <AssistantPanel />
+      </div>
       <PaperDialog />
     </div>
   );

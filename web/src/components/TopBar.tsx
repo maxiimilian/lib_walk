@@ -1,6 +1,7 @@
 // The bar above the map: facet, search, coloring and the panel switches.
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { setAssistantOpen, useChat } from "../assistant/chat";
 import { setColorBy, setFacet, setQuery, useStore } from "../store";
 import { Help } from "./Help";
 
@@ -51,6 +52,7 @@ function SearchBox() {
 
 export function TopBar() {
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, facet: s.facet, colorBy: s.colorBy })));
+  const assistant = useChat(s => s.open);
   if (!s.D) return null;
   const D = s.D;
   const facets = D.facet_order.filter(f => D.facets[f]);
@@ -99,12 +101,15 @@ export function TopBar() {
 
       <div className="group toggles">
         <a className="btn" href="/tree" title="Edit the topic tree">Topic tree</a>
+        <button className={assistant ? "on" : ""} aria-pressed={assistant} onClick={() => setAssistantOpen(!assistant)}>Assistant</button>
         <Help label="How to use the map">
           <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
           click it for the details. Click a group's name on the map or in the cluster list to open it (drill-down) or
           zoom to it (flat). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
           <b>Keys:</b> Esc goes back a level or closes the pop-up; / starts a search.<br />
-          <b>Topic tree:</b> edit the topics; step 3c then reassigns the papers.
+          <b>Topic tree:</b> edit the topics; step 3c then reassigns the papers.<br />
+          <b>Assistant:</b> ask an LLM about the library; it searches with the MCP server's tools. Needs an API key
+          from a provider of your choice, kept in this browser only.
         </Help>
       </div>
     </header>

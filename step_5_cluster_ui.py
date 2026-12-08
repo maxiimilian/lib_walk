@@ -12,8 +12,12 @@ ssh -L 8050:localhost:8050 <host>, or set CLUSTER_UI_HOST to the Tailscale addre
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
 on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU. Acronyms in the query can be
 written out the way the summaries write them ('LES' -> 'large-eddy simulation (LES)').
+
+The app's assistant panel uses the MCP server's tools (mcp_server.py), served here as /api/tools. The
+browser calls the LLM provider itself with the user's API key, which never reaches this server.
 """
 
+import asyncio
 import gzip
 import hashlib
 import json
@@ -30,6 +34,7 @@ from scipy.spatial.distance import squareform
 from sentence_transformers import SentenceTransformer
 
 from acronyms import build_acronyms, expand
+import mcp_server
 from step_2_build_vocab import VOCAB_PATH
 from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, TOPIC_DIR, facet_text
 from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, tree_hash, tree_problems
@@ -123,6 +128,8 @@ goal_distance: np.ndarray = np.empty(0)     # cophenetic distances of the goal c
 def load_encoder() -> None:
     global encoder
     encoder = SentenceTransformer(EMBED_MODEL, device=SEARCH_DEVICE)
+    mcp_server.encoder = encoder  # the assistant's tools search with the same model
+    mcp_server.encoder_ready.set()
 
 
 @app.get("/")
@@ -262,6 +269,34 @@ def current_topics() -> dict[str, dict]:
     return out
 
 
+def sync_tool_topics() -> None:
+    """The assistant's tools list papers under the current tree's names, like the map."""
+    topics = current_topics()
+    for i, p in mcp_server.papers.items():
+        p["topic"] = topics.get(i)
+
+
+@app.get("/api/tools")
+def tools():
+    """The MCP server's tools and instructions, for the assistant in the app."""
+    return {
+        "instructions": mcp_server.INSTRUCTIONS,
+        "tools": [{"name": t.name, "description": t.description, "input_schema": t.input_schema}
+                  for t in asyncio.run(mcp_server.mcp.list_tools())],
+    }
+
+
+@app.post("/api/tools/<name>")
+def call_tool(name: str):
+    """Runs one tool; errors go back to the model as text, so it can correct its call."""
+    try:
+        r = asyncio.run(mcp_server.mcp.call_tool(name, request.get_json(silent=True) or {}))
+    except Exception as e:
+        return {"error": str(e)}
+    text = "\n".join(c.text for c in r.content if c.type == "text")
+    return {"error": text} if r.is_error else {"result": text}
+
+
 @app.get("/tree")
 def tree_page():
     return send_file(TREE_PAGE)
@@ -323,6 +358,7 @@ def tree_save():
                 updated.setdefault(then, {})[label] = moved.get(shown, shown)
     RENAMES_PATH.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())  # the map's topic labels follow the new names
+    sync_tool_topics()
     return {"file": tree_file_version(), "changed": True, "message": f"Saved {len(topics)} topics. Rerun step 3c to reassign the papers."}
 
 
@@ -362,6 +398,8 @@ def main() -> None:
             npz = np.load(path)
             embeddings[facet] = npz["embedding"]
             row_of[facet] = {i: r for r, i in enumerate(npz["ids"].tolist())}
+    mcp_server.load()
+    sync_tool_topics()
     goal_distance = squareform(cophenet(np.load(EMBED_DIR / "goal.npz")["consensus_linkage"])).astype(np.float32)
     print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{HOST}:{PORT}")
     app.run(host=HOST, port=PORT)
