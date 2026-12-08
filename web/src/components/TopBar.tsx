@@ -98,7 +98,7 @@ export function TopBar() {
       <span className="grow" />
 
       <div className="group toggles">
-        <a className="btn" href="tree" title="Edit the topic tree">Topic tree</a>
+        <a className="btn" href="/tree" title="Edit the topic tree">Topic tree</a>
         <Help label="How to use the map">
           <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
           click it for the details. Click a group's name on the map or in the cluster list to open it (drill-down) or

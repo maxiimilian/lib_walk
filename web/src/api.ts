@@ -56,7 +56,7 @@ function groupTypes(D: Data) {
 }
 
 export async function loadData(): Promise<Data> {
-  const r = await fetch("api/data");
+  const r = await fetch("/api/data");
   if (!r.ok) throw new Error(`loading the library failed (${r.status})`);
   const D: Data = await r.json();
   groupTypes(D);
@@ -84,18 +84,18 @@ async function getJson<T>(url: string): Promise<T> {
 /** Cosine similarity of every paper in `facet` to a text query or to one paper. */
 export function searchFacet(facet: string, query: { q: string; expand: boolean } | { paper: string }) {
   const params = new URLSearchParams({ facet, ...("paper" in query ? { paper: query.paper } : { q: query.q, expand: query.expand ? "1" : "0" }) });
-  return getJson<{ scores: number[]; query?: string }>("api/search?" + params);
+  return getJson<{ scores: number[]; query?: string }>("/api/search?" + params);
 }
 
 export type Pair = { a: string; b: string; sim: number; sim_other: number };
 
 /** Pairs close in `facet` but far apart in `other`. */
 export function unexpectedNeighbours(facet: string, other: string) {
-  return getJson<{ pairs: Pair[] }>("api/bridges?" + new URLSearchParams({ facet, other })).then(r => r.pairs);
+  return getJson<{ pairs: Pair[] }>("/api/bridges?" + new URLSearchParams({ facet, other })).then(r => r.pairs);
 }
 
 export async function saveClusters(body: object): Promise<string> {
-  const r = await fetch("api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new ApiError(r.status, `Saving failed (${r.status})`);
   return (await r.json()).message;
 }

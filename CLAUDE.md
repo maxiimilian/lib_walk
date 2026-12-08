@@ -130,6 +130,12 @@ output already exists, so they can be stopped and rerun.
   acronyms in the query out the way the summaries do ('LES' -> 'large-eddy simulation (LES)');
   `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
   (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
+- Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
+  API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>`, and
+  `/paper/<attachment key>` for a paper's details. Open groups are named by their short names and found
+  again level by level, so a link reopens the same groups as long as the settings (and the item types
+  shown in that browser) match. Closing a paper goes back to the view it was opened from. The server
+  answers every other path with the app.
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload.
 

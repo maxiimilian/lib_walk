@@ -36,9 +36,11 @@ function storedHiddenTypes(): string[] {
   return ["book"];  // books are long and broad, so they start hidden
 }
 
+export const DEFAULT_LEVELS = ["@topic", "@subtopic", "@intent"];
+
 const initial: State = {
   D: null, L: {}, error: "",
-  facet: "", mode: "drill", levels: ["@topic", "@subtopic", "@intent"], path: [],
+  facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
   colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
   selected: null, partner: null, dialog: false,
@@ -65,7 +67,7 @@ export function getModel(s: State = get()): Model | null {
 }
 export const useModel = () => useStore(useShallow(s => ({ m: getModel(s) }))).m;
 
-const showOpenGroup = () => set(s => ({ view: { seq: s.view.seq + 1, ids: null } }));
+export const showOpenGroup = () => set(s => ({ view: { seq: s.view.seq + 1, ids: null } }));
 const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: s.view.seq + 1, ids, closeUp } }));
 
 // ---------- actions ----------

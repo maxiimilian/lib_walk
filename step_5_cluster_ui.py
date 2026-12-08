@@ -132,6 +132,14 @@ def page():
     return send_from_directory(WEB_DIST, "index.html")
 
 
+@app.get("/<path:route>")
+def app_route(route: str):
+    """Every other address is a view of the app (/goal/drill/..., /paper/<key>), which reads it itself."""
+    if route.startswith(("api/", "assets/")):
+        abort(404)
+    return page()
+
+
 @app.get("/assets/<path:name>")
 def assets(name: str):
     return send_from_directory(WEB_DIST / "assets", name, max_age=31536000)  # file names carry a content hash

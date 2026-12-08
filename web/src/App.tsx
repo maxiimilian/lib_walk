@@ -7,6 +7,7 @@ import { MapView } from "./components/MapView";
 import { PaperDialog } from "./components/PaperDialog";
 import { LegendPanel, ResultsPanel } from "./components/SidePanels";
 import { TopBar } from "./components/TopBar";
+import { startRouter } from "./router";
 import { back, init, togglePanel, useModel, useStore } from "./store";
 
 /** Brings the hidden cluster list back. */
@@ -20,7 +21,7 @@ export function App() {
   const s = useStore(useShallow(s => ({ ready: !!s.D, error: s.error, clusters: s.panels.clusters })));
 
   useEffect(() => {
-    loadData().then(init).catch(e => useStore.setState({ error: String(e.message ?? e) }));
+    loadData().then(D => { init(D); startRouter(); }).catch(e => useStore.setState({ error: String(e.message ?? e) }));
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       // The pop-up closes itself on Esc; in a text field Esc belongs to the field.

@@ -2,7 +2,8 @@
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { intentOf } from "../lib/labels";
-import { closeDialog, findSimilar, isShown, openPaper, showOnMap, useModel, useStore } from "../store";
+import { closePaper } from "../router";
+import { findSimilar, isShown, openPaper, showOnMap, useModel, useStore } from "../store";
 import { Help } from "./Help";
 
 const ROLE_NAMES = { proposed: "new here", modified: "modified here", evaluated: "evaluated", used: "used" } as const;
@@ -28,12 +29,12 @@ export function PaperDialog() {
   const meta = p ? [p.byline, p.venue, p.item_type?.replace(/([A-Z])/g, " $1").toLowerCase()].filter(Boolean).join(" · ") : "";
 
   return (
-    <dialog ref={ref} className="paper" onClose={closeDialog} aria-labelledby="paper-title"
-      onClick={e => { if (e.target === ref.current) closeDialog(); }}>
+    <dialog ref={ref} className="paper" onClose={() => closePaper()} aria-labelledby="paper-title"
+      onClick={e => { if (e.target === ref.current) closePaper(); }}>
       {p && s.D && (
         <div className="paper-inner">
           <header>
-            <button className="icon close" aria-label="Close" onClick={closeDialog}>×</button>
+            <button className="icon close" aria-label="Close" onClick={() => closePaper()}>×</button>
             <h2 id="paper-title" tabIndex={-1}>{p.title}</h2>
             <p className="meta">{meta}</p>
             <div className="chips">
@@ -56,7 +57,7 @@ export function PaperDialog() {
             <div className="actions">
               <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>Open in Zotero</a>
               {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">DOI ↗</a>}
-              {isShown(s.id!) ? <button onClick={() => showOnMap(s.id!)}>Show on map</button>
+              {isShown(s.id!) ? <button onClick={() => { closePaper(true); showOnMap(s.id!); }}>Show on map</button>
                 : <span className="faint">Not on the map: {s.D.types.find(x => x.key === p.type_group)?.name.toLowerCase()} are hidden</span>}
             </div>
           </header>
