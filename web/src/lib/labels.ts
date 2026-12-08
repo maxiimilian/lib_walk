@@ -1,6 +1,6 @@
 // Labels of each paper, used as drill-down levels and to color the points: the topic tree (step 3c)
 // and what a paper contributes (step 3b).
-import type { Paper, TreeTopic } from "../api";
+import type { Data, Paper } from "../api";
 
 export const PALETTE = [
   "#4e79a7", "#f28e2b", "#e15759", "#59a14f", "#b07aa1", "#edc948", "#76b7b2", "#ff9da7", "#9c755f", "#499894",
@@ -34,8 +34,8 @@ const INTENT: Category[] = [
 const INTENT_OF: Record<string, number> = { methods: 1, understanding: 2, data: 3, review: 4, documentation: 5, other: 6 };
 const KNOWLEDGE = ["methods", "understanding", "data", "review", "documentation", "other"];
 
-export function buildLabels(tree: TreeTopic[] | null): Labels {
-  const L: Labels = {};
+export function buildLabels(D: Pick<Data, "topic_tree" | "components">): Labels {
+  const L: Labels = {}, tree = D.topic_tree;
   if (tree) {
     const subs = tree.flatMap(t => t.subtopics.map(s => ({ t, s })));
     const full = subs.map(({ t, s }) => `${t.name} › ${s.name}`);
@@ -50,6 +50,15 @@ export function buildLabels(tree: TreeTopic[] | null): Labels {
       help: "The second level of your topic tree. Each paper has one main subtopic.",
       cats: subs.map(({ s }, j) => cat(full[j], color(j), s.definition, s.name)),
       of: p => (p.topic ? full.indexOf(p.topic.subtopic) : -1),
+    };
+  }
+  if (D.components) {
+    const names = D.components.map(c => c.name);
+    L["@component"] = {
+      name: "Model component",
+      help: "The part of a model a paper works on, if any: a turbulence scheme, cloud microphysics, radiation, the dynamical core, ... From step 3d and your list in components.md; colors and splits use the main one.",
+      cats: D.components.map((c, j) => cat(c.name, color(j), c.definition)),
+      of: p => (p.component?.main ? names.indexOf(p.component.main) : -1),
     };
   }
   L["@intent"] = {

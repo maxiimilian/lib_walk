@@ -137,7 +137,10 @@ function viewNote() {
   if (!s.D || !m) return "";
   if (s.page === "topics") {
     const n = Object.entries(s.D.papers).filter(([id, p]) => isShown(id) && membership(p, s.topicSel) === "main").length;
-    const parts = [`page: topic list (no map)`, `open node: ${selectionName(s.topicSel)} (${n} papers)`];
+    const parts = [`page: topic list (no map)`, `open node: ${selectionName(s.topicSel)} (${n} papers before filters)`];
+    const f = Object.entries(s.topicFilters).filter(([, v]) => v?.length).map(([k, v]) => `${k}: ${v!.join(" or ")}`);
+    if (f.length) parts.push(`list filtered by ${f.join("; ")}`);
+    if (s.topicGroup) parts.push(`grouped by ${s.topicGroup}`);
     if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
     if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
     return `\n\n<view>${parts.join("\n")}</view>`;

@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { ApiError, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair } from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
 import { clampThreshold, computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
+import type { FilterKey, Filters, Group } from "./lib/topics";
 
 export type Query =
   | { kind: "words" | "meaning"; q: string }
@@ -21,6 +22,7 @@ type State = {
   error: string;
   page: Page;
   topicSel: string[];  // the open node of the topic tree, see lib/topics.ts
+  topicFilters: Filters; topicGroup: Group;  // the list's filters and sections; kept when the node changes
   // clustering
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; gravity: number;
@@ -46,7 +48,7 @@ function storedHiddenTypes(): string[] {
 export const DEFAULT_LEVELS = ["@topic", "@subtopic", "@intent"];
 
 const initial: State = {
-  D: null, L: {}, error: "", page: "map", topicSel: [],
+  D: null, L: {}, error: "", page: "map", topicSel: [], topicFilters: {}, topicGroup: "",
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
   colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
@@ -75,6 +77,14 @@ export function getModel(s: State = get()): Model | null {
 export const useModel = () => useStore(useShallow(s => ({ m: getModel(s) }))).m;
 
 export const showTopics = (topicSel: string[] = get().topicSel) => set({ page: "topics", topicSel });
+/** Pick or drop one value of a filter; `only` replaces the kind's values (the overview table's cells). */
+export function toggleTopicFilter(key: FilterKey, value: string) {
+  const f = get().topicFilters, now = f[key] ?? [];
+  set({ topicFilters: { ...f, [key]: now.includes(value) ? now.filter(v => v !== value) : [...now, value] } });
+}
+export const setTopicFilters = (topicFilters: Filters) => set({ topicFilters });
+export const setTopicGroup = (topicGroup: Group) => set({ topicGroup });
+
 export function showMapPage() {
   set({ page: "map" });
   showOpenGroup();
@@ -86,7 +96,7 @@ const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: 
 // ---------- actions ----------
 export function init(D: Data) {
   const facet = D.facet_order.find(f => D.facets[f])!;
-  set({ D, L: buildLabels(D.topic_tree), facet });
+  set({ D, L: buildLabels(D), facet });
   showOpenGroup();
 }
 

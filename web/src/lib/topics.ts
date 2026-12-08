@@ -1,6 +1,7 @@
 // Which papers belong to a node of the topic tree: [] is the whole library, [topic], [topic, subtopic], or
 // [UNASSIGNED] for papers step 3c has not assigned to the current tree.
 import type { Data, Paper, TreeTopic } from "../api";
+import { intentOf, type Labels } from "./labels";
 import { bySlug, slug } from "./slug";
 
 export const UNASSIGNED = "Not assigned";
@@ -45,3 +46,48 @@ export function countPapers(D: Data, shown: (id: string) => boolean): Map<string
 }
 
 export const selectionName = (sel: string[]) => sel.length ? sel.join(SEP) : "All papers";
+
+// ---------- filters: intent, model component, vocabulary terms, named datasets ----------
+// Within one kind a paper needs any of the picked values, across kinds all of them. A paper has every
+// component it works on (main and secondary), so a paper about turbulence and clouds is under both.
+export const FILTER_KEYS = ["intent", "component", "term", "dataset"] as const;
+export type FilterKey = typeof FILTER_KEYS[number];
+export type Filters = Partial<Record<FilterKey, string[]>>;
+export const NO_COMPONENT = "No model component";
+export const GROUPS = { "": "No grouping", component: "Model component", intent: "Intent", subtopic: "Subtopic", decade: "Decade" } as const;
+export type Group = keyof typeof GROUPS;
+
+export function valuesOf(L: Labels, p: Paper, key: FilterKey): string[] {
+  if (key === "intent") { const c = intentOf(L, p); return c ? [c.name] : []; }
+  if (key === "component") { const k = p.component; return !k ? [] : k.main ? [k.main, ...k.secondary] : [NO_COMPONENT]; }
+  return key === "term" ? p.terms : p.datasets;
+}
+
+/** Whether a paper passes the filters, leaving out the kinds in `skip` (for counting the chips of a kind). */
+export function passes(L: Labels, p: Paper, filters: Filters, skip: FilterKey[] = []): boolean {
+  return FILTER_KEYS.every(k => {
+    const want = filters[k];
+    if (skip.includes(k) || !want?.length) return true;
+    const have = valuesOf(L, p, k);
+    return want.some(v => have.includes(v));
+  });
+}
+
+export const hasFilters = (f: Filters) => FILTER_KEYS.some(k => f[k]?.length);
+
+/** Every value a kind of filter can take, for reading them back from a URL. */
+export function allValues(D: Data, L: Labels, key: FilterKey): string[] {
+  if (key === "intent") return L["@intent"].cats.map(c => c.name);
+  if (key === "component") return [...(D.components ?? []).map(c => c.name), NO_COMPONENT];
+  const all = new Set<string>();
+  for (const p of Object.values(D.papers)) for (const v of key === "term" ? p.terms : p.datasets) all.add(v);
+  return [...all];
+}
+
+/** The section a paper is listed under when the list is grouped. */
+export function groupOf(L: Labels, p: Paper, group: Group): string {
+  if (group === "component") return !p.component ? "Not labelled" : p.component.main ?? NO_COMPONENT;
+  if (group === "intent") return intentOf(L, p)?.name ?? "Not labelled";
+  if (group === "subtopic") return p.topic?.subtopic.split(SEP)[1] ?? UNASSIGNED;
+  return p.year ? `${Math.floor(p.year / 10) * 10}s` : "Year unknown";
+}

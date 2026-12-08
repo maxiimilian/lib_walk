@@ -48,6 +48,12 @@ export function PaperDialog() {
                   {t.subtopic}{FIT[t.fit] && <em> · {FIT[t.fit]}</em>}
                 </span>
               )}
+              {p.component?.main && (
+                <span className="chip" style={{ ["--c" as string]: s.L["@component"]?.cats.find(x => x.name === p.component!.main)?.color }}
+                  title={`Model component: ${p.component.about}`}>
+                  <i />{p.component.main}{p.component.secondary.length > 0 && <em> · also {p.component.secondary.join(", ")}</em>}
+                </span>
+              )}
               {k >= 0 && m && (
                 <span className="chip" style={{ ["--c" as string]: m.clusters[k].color }} title="Its group on the map">
                   <i />{m.clusters[k].name}

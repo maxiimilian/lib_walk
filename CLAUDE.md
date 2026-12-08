@@ -42,6 +42,15 @@ only, one facet at a time, tuned by hand in an interactive UI.
   goal clusters). It gives the drill-down named top levels that do not move when papers are added.
   Subjects only: how a paper works (measurement, modelling, ML) and what it contributes are separate
   axes, so 'boundary layer > modelling' is topic > subtopic plus a contribution level, in any order.
+- Model components: a second hand-kept axis (`components.md`, step 3d): which part of a model a paper develops,
+  modifies, evaluates or compares (turbulence scheme, microphysics, radiation, land surface, dynamical core, ..., and
+  two optical ones: Cn2 parameterizations and propagation codes), a main one or none plus up to two more. Not a third
+  tree level: in 'NWP Model Development' 42 of 92 papers name two or more components, and the same component (e.g.
+  turbulence schemes) sits under several topics. Not from what exists already: vocabulary terms name single schemes
+  (MYNN, YSU, WSM6) without their family, and method-facet clusters of the subtopic mix components and are unnamed.
+  Papers that study a process without a model's representation of it, measure it, or analyse engineering systems with
+  standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
+  propose a cloud scheme".
 - Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, path from `ZOTERO_DB`, default
   `data/zotero.sqlite`). Production will point it at the live library.
 
@@ -57,6 +66,7 @@ output already exists, so they can be stopped and rerun.
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
 | 3c | `step_3c_topics.py [--draft] [--limit N]` | `topic_tree.md` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
+| 3d | `step_3d_components.py [--limit N]` | `components.md` + summaries + contributions → `data/4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
@@ -95,6 +105,9 @@ output already exists, so they can be stopped and rerun.
   data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
   makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
   stale ones. A 'fit' of partial or poor marks papers the tree serves badly.
+- Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
+  for the library on GPU 2). Like step 3c, any edit to `components.md` makes every label stale. Step 5 and the MCP
+  server read `data/4_components` directly (no step 4 rerun), so restart them after step 3d.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
   text.', from book front matter and indexes) are left out of that facet; they formed one
   artificial cluster. Step 3 now asks for an empty field instead.
@@ -141,8 +154,11 @@ output already exists, so they can be stopped and rerun.
 - Topics page (Map | Topics in the top bar, `web/src/components/TopicsView.tsx`): the topic tree as a folding sidebar
   (topics, subtopics, paper counts, "Not assigned" for stale assignments, the Paper types box, a link to the /tree editor;
   on a phone a drawer that stays open while you pick, closed by "Show N papers")
-  and a plain list of the open node's papers (title, byline, venue, goal summary, intent; sort by year or title, filter by
-  words). A subtopic also lists the papers that have it as a secondary subtopic, apart. Clicking a paper opens the same
+  and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, filter by
+  words). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
+  (any value within a row, all rows; each chip counts what it would leave; the tree's counts follow them), grouping by
+  component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
+  Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart. Clicking a paper opens the same
   pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
 - Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
   from the old view would sweep every point across the screen.
@@ -171,8 +187,8 @@ output already exists, so they can be stopped and rerun.
 
 `mcp_server.py` serves the same data read-only to other LLMs over MCP (stdio by default; `.mcp.json`
 registers it for Claude Code in this repo; `--http --host <ip>` serves streamable HTTP on :8060/mcp).
-Tools: `library_overview` (topic tree with counts, label counts), `search_papers` (semantic, per facet,
-with acronym expansion and topic/contribution/year filters), `similar_papers`, `find_papers` (words in
+Tools: `library_overview` (topic tree with counts, label counts, model components), `search_papers` (semantic, per facet,
+with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
 titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
 `compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to
 read) and `get_embeddings` (raw vectors, also of given texts). It loads papers.json and the
@@ -189,6 +205,7 @@ CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on GPU
 CUDA_VISIBLE_DEVICES=2 uv run python step_3_summarize.py --limit 20
 LLM_PROVIDER=openrouter OPENROUTER_API_KEY=... LLM_MODEL=<id> uv run python step_3_summarize.py  # no GPU
 uv run python step_3c_topics.py [--draft]                          # topic tree, then assignments
+uv run python step_3d_components.py                                # model components from components.md
 CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
 (cd web && npm install && npm run build)                          # UI, after every change in web/
 uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>

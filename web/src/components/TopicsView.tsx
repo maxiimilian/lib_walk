@@ -1,11 +1,15 @@
-// The topic tree as a sidebar (topics and their subtopics, folding) and a plain list of the open node's papers.
-import { useEffect, useMemo, useRef, useState } from "react";
+// The topic tree as a sidebar (topics and their subtopics, folding) and the open node's papers as a list: filtered by
+// intent, model component, vocabulary terms and datasets, optionally grouped, with an overview of components by intent.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Paper } from "../api";
 import { intentOf } from "../lib/labels";
 import { paperPath } from "../lib/slug";
-import { countPapers, membership, selectionName, UNASSIGNED } from "../lib/topics";
-import { isShown, showTopics, useStore } from "../store";
+import {
+  countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, UNASSIGNED, valuesOf,
+  type FilterKey, type Group,
+} from "../lib/topics";
+import { isShown, setTopicFilters, setTopicGroup, showTopics, toggleTopicFilter, useStore } from "../store";
 import { TypesBox } from "./ClusterPanel";
 import { Help } from "./Help";
 
@@ -15,6 +19,9 @@ const narrow = () => window.innerWidth < 760;
 
 const byYear = (dir: number) => (a: Paper, b: Paper) => (a.year == null ? (b.year == null ? 0 : 1) : b.year == null ? -1 : dir * (a.year - b.year)) || a.title.localeCompare(b.title);
 const COMPARE: Record<Sort, (a: Paper, b: Paper) => number> = { new: byYear(-1), old: byYear(1), title: (a, b) => a.title.localeCompare(b.title) };
+const TOP_TERMS = 14, TOP_DATASETS = 10;  // chips offered, besides the picked ones
+const OVERVIEW_KEY = "topics-overview-open";  // whether the components × intent table is unfolded, per browser
+type Entry = [string, Paper];
 
 /** On a phone the tree is a drawer over the list; it stays open while you pick, and `listed` names what closing shows. */
 function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; listed: number; onClose: () => void }) {
@@ -39,7 +46,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
         <h2>Topics</h2>
         <Help>
           Your topic tree: what the papers study, two levels deep, assigned by step 3c. Click a topic or subtopic to
-          list its papers; the arrow folds it. Papers whose assignment is stale (the tree changed since step 3c ran)
+          list its papers; the arrow folds it. The counts follow the filters above the list. Papers whose assignment is stale (the tree changed since step 3c ran)
           are under “{UNASSIGNED}”. Edit opens the tree editor; step 3c then reassigns the papers.
         </Help>
         <span className="grow" />
@@ -83,7 +90,8 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 /** `inTopic`: the list is one topic's, so the paper's subtopic is named without it. */
 function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; showTopic: boolean; inTopic?: string; on: boolean }) {
   const L = useStore(s => s.L);
-  const intent = intentOf(L, p), c = p.contribution;
+  const intent = intentOf(L, p), c = p.contribution, k = p.component;
+  const compColor = (name: string) => L["@component"]?.cats.find(x => x.name === name)?.color;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
     <li className={on ? "on" : ""}>
@@ -98,6 +106,9 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
         {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
         <span className="pl-tags">
           {intent && <span className="tag" style={{ ["--c" as string]: intent.color }}><i />{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</span>}
+          {k?.main && <span className="tag comp" style={{ ["--c" as string]: compColor(k.main) }} title={k.about}>
+            <i />{k.main}{k.secondary.length > 0 && <em> · also {k.secondary.join(", ")}</em>}
+          </span>}
           {showTopic && p.topic && <span className="tag plain">{p.topic.topic === inTopic ? p.topic.subtopic.slice(inTopic.length + 3) : p.topic.subtopic}</span>}
         </span>
       </a>
@@ -105,31 +116,215 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
   );
 }
 
+function Chip({ label, n, on, color, title, onClick }: { label: string; n: number; on: boolean; color?: string; title?: string; onClick: () => void }) {
+  return (
+    <button className={`fchip${on ? " on" : ""}${n ? "" : " empty"}`} aria-pressed={on} title={title ?? label} onClick={onClick}>
+      {color && <i style={{ background: color }} />}<span className="fchip-name">{label}</span><span className="n">{n}</span>
+    </button>
+  );
+}
+
+function FilterRow({ name, help, children }: { name: string; help: ReactNode; children: ReactNode }) {
+  return (
+    <div className="frow">
+      <span className="frow-name">{name}<Help>{help}</Help></span>
+      <div className="fchips">{children}</div>
+    </div>
+  );
+}
+
+/** The filter chips, each with how many papers it would leave given the other kinds' filters. */
+function FilterBar({ base }: { base: Entry[] }) {
+  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, f: s.topicFilters })));
+  const df = useMemo(() => {  // papers per term and dataset in the whole library, to rank the distinctive ones
+    const n = new Map<string, number>();
+    for (const p of Object.values(s.D.papers)) for (const t of new Set([...p.terms, ...p.datasets])) n.set(t, (n.get(t) ?? 0) + 1);
+    return n;
+  }, [s.D]);
+  const counts = useMemo(() => Object.fromEntries(FILTER_KEYS.map(k => {
+    const c = new Map<string, number>();
+    for (const [, p] of base) if (passes(s.L, p, s.f, [k])) for (const v of new Set(valuesOf(s.L, p, k))) c.set(v, (c.get(v) ?? 0) + 1);
+    return [k, c];
+  })) as Record<FilterKey, Map<string, number>>, [base, s.L, s.f]);
+
+  const picked = (k: FilterKey, v: string) => !!s.f[k]?.includes(v);
+  const top = (k: FilterKey, limit: number, score: (v: string, n: number) => number) => {
+    const ranked = [...counts[k]].filter(([, n]) => n >= 2).sort((a, b) => score(b[0], b[1]) - score(a[0], a[1])).slice(0, limit).map(([v]) => v);
+    return [...(s.f[k] ?? []).filter(v => !ranked.includes(v)), ...ranked];
+  };
+  const total = Object.keys(s.D.papers).length;
+  const terms = top("term", TOP_TERMS, (v, n) => n * Math.log(total / (df.get(v) ?? 1)));
+  const datasets = top("dataset", TOP_DATASETS, (_, n) => n);
+  const chips = (k: FilterKey, values: string[], color?: (v: string) => string | undefined, title?: (v: string) => string | undefined) =>
+    values.filter(v => (counts[k].get(v) ?? 0) > 0 || picked(k, v)).map(v => (
+      <Chip key={v} label={v} n={counts[k].get(v) ?? 0} on={picked(k, v)} color={color?.(v)} title={title?.(v)} onClick={() => toggleTopicFilter(k, v)} />
+    ));
+  const intent = s.L["@intent"], comp = s.L["@component"];
+  const [more, setMore] = useState(false);
+  const [shown, setShown] = useState(() => !narrow());  // on a phone the chips would fill the screen
+  const moreOpen = more || !!s.f.term?.length || !!s.f.dataset?.length;
+  const active = FILTER_KEYS.reduce((n, k) => n + (s.f[k]?.length ?? 0), 0);
+
+  if (!shown) return (
+    <div className="filters-foot closed">
+      <button onClick={() => setShown(true)}>Filters{active ? ` · ${active} picked` : ""}</button>
+      {active > 0 && <button className="link" onClick={() => setTopicFilters({})}>Clear filters</button>}
+    </div>
+  );
+  return (
+    <div className="filters">
+      <FilterRow name="Intent" help="What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data, reviews or documents.">
+        {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.color, v => intent.cats.find(c => c.name === v)?.definition)}
+      </FilterRow>
+      {comp && (
+        <FilterRow name="Model component" help={<>The part of a model a paper works on (step 3d, from your list in components.md). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
+          {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.color, v => comp.cats.find(c => c.name === v)?.definition)}
+        </FilterRow>
+      )}
+      {moreOpen ? <>
+        <FilterRow name="Terms" help="The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name concepts exactly, e.g. one scheme.">
+          {chips("term", terms)}
+        </FilterRow>
+        <FilterRow name="Datasets" help="Datasets, campaigns and benchmarks the listed papers name most often (step 3).">
+          {chips("dataset", datasets)}
+        </FilterRow>
+      </> : null}
+      <div className="filters-foot">
+        {!moreOpen && <button className="link" onClick={() => setMore(true)}>Terms and datasets…</button>}
+        {hasFilters(s.f) && <button className="link" onClick={() => setTopicFilters({})}>Clear filters</button>}
+        {narrow() && <button className="link" onClick={() => setShown(false)}>Hide filters</button>}
+        <span className="faint">Within a row any picked value matches; across rows all must.</span>
+      </div>
+    </div>
+  );
+}
+
+/** Model components against intent among the listed papers: where the work is, and a click to filter to a cell. */
+function Overview({ base }: { base: Entry[] }) {
+  const s = useStore(useShallow(s => ({ L: s.L, f: s.topicFilters })));
+  const comp = s.L["@component"], intent = s.L["@intent"];
+  const [open, setOpen] = useState(() => {
+    try { const v = localStorage.getItem(OVERVIEW_KEY); if (v) return v === "1"; } catch { /* no storage */ }
+    return !narrow();
+  });
+  const table = useMemo(() => {
+    const n = new Map<string, number>(), rowN = new Map<string, number>(), colN = new Map<string, number>();
+    for (const [, p] of base) {
+      if (!passes(s.L, p, s.f, ["component", "intent"])) continue;
+      const cols = valuesOf(s.L, p, "intent");
+      for (const r of new Set(valuesOf(s.L, p, "component"))) {
+        rowN.set(r, (rowN.get(r) ?? 0) + 1);
+        for (const c of cols) n.set(`${r}\u0000${c}`, (n.get(`${r}\u0000${c}`) ?? 0) + 1);
+      }
+      for (const c of cols) colN.set(c, (colN.get(c) ?? 0) + 1);
+    }
+    return { n, rowN, colN };
+  }, [base, s.L, s.f]);
+  if (!comp) return null;
+  const rows = [...comp.cats.map(c => c.name), NO_COMPONENT].filter(r => table.rowN.get(r));
+  const cols = intent.cats.map(c => c.name).filter(c => table.colN.get(c));
+  const max = Math.max(1, ...table.n.values());
+  const pick = (patch: { component?: string; intent?: string }) => setTopicFilters({
+    ...s.f, ...(patch.component ? { component: [patch.component] } : {}), ...(patch.intent ? { intent: [patch.intent] } : {}),
+  });
+  const isOn = (k: "component" | "intent", v: string) => !!s.f[k]?.includes(v);
+
+  return (
+    <details className="overview" open={open} onToggle={e => {
+      const o = (e.target as HTMLDetailsElement).open;
+      setOpen(o);
+      try { localStorage.setItem(OVERVIEW_KEY, o ? "1" : "0"); } catch { /* no storage */ }
+    }}>
+      <summary>
+        Model components × intent
+        <Help>
+          How the listed papers spread over model components (rows) and what they do with them (columns). A paper with
+          two components counts in both rows. Click a cell to list its papers, a row or column name to filter by it alone.
+          The term and dataset filters apply; the component and intent filters do not, so the whole table stays in view.
+        </Help>
+      </summary>
+      {!open ? null : rows.length ? (  // a folded table would still widen the page
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th />
+                {cols.map(c => (
+                  <th key={c} scope="col"><button className={`link${isOn("intent", c) ? " on" : ""}`} onClick={() => pick({ intent: c })}>{c}</button></th>
+                ))}
+                <th scope="col" className="num">all</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r}>
+                  <th scope="row">
+                    <button className={`link${isOn("component", r) ? " on" : ""}`} onClick={() => pick({ component: r })}>
+                      <i style={{ background: comp.cats.find(c => c.name === r)?.color ?? "var(--faint)" }} />{r}
+                    </button>
+                  </th>
+                  {cols.map(c => {
+                    const v = table.n.get(`${r}\u0000${c}`) ?? 0;
+                    return (
+                      <td key={c} className={isOn("component", r) && isOn("intent", c) ? "on" : ""}
+                        style={{ ["--a" as string]: `${Math.round(8 + 50 * v / max)}%` }}>
+                        {v > 0 && <button onClick={() => pick({ component: r, intent: c })} aria-label={`${r}, ${c}: ${v} papers`}>{v}</button>}
+                      </td>
+                    );
+                  })}
+                  <td className="num">{table.rowN.get(r)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="faint">No component labels for these papers.</p>}
+    </details>
+  );
+}
+
+/** Section order when grouped: the list's own order for labels, newest decade first, the rest alphabetical. */
+function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group, names: string[]): string[] {
+  const fixed = group === "component" ? [...(L["@component"]?.cats.map(c => c.name) ?? []), NO_COMPONENT]
+    : group === "intent" ? L["@intent"].cats.map(c => c.name) : null;
+  const LAST = ["Not labelled", "Year unknown", UNASSIGNED];
+  const rank = (x: string) => LAST.includes(x) ? 1e6 : fixed ? (fixed.includes(x) ? fixed.indexOf(x) : fixed.length) : 0;
+  return [...names].sort((a, b) => rank(a) - rank(b) || (group === "decade" ? b.localeCompare(a) : a.localeCompare(b)));
+}
+
 export function TopicsView() {
-  const s = useStore(useShallow(s => ({ D: s.D!, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected })));
+  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup })));
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
-  const [filter, setFilter] = useState("");
+  const [text, setText] = useState("");
   const list = useRef<HTMLDivElement>(null);
 
   // isShown reads the hidden types from the store, so they are a dependency
-  const counts = useMemo(() => countPapers(s.D, id => isShown(id)), [s.D, s.hidden]);
-  const { main, also, filtered } = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    const main: [string, Paper][] = [], also: [string, Paper][] = [];
-    let filtered = 0;
+  const counts = useMemo(() => countPapers(s.D, id => isShown(id) && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f]);
+  // The node's papers before the chip filters (the chips count within them), then after them.
+  const { base, baseAlso, typed } = useMemo(() => {
+    const q = text.trim().toLowerCase();
+    const base: Entry[] = [], baseAlso: Entry[] = [];
+    let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
       if (!isShown(id)) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
-      if (q && ![p.title, ...p.authors, p.venue ?? "", p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q)) { filtered++; continue; }
-      (m === "main" ? main : also).push([id, p]);
+      if (q && ![p.title, ...p.authors, p.venue ?? "", p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q)) { typed++; continue; }
+      (m === "main" ? base : baseAlso).push([id, p]);
     }
-    const cmp = COMPARE[sort];
-    main.sort((a, b) => cmp(a[1], b[1]));
-    also.sort((a, b) => cmp(a[1], b[1]));
-    return { main, also, filtered };
-  }, [s.D, s.sel, s.hidden, sort, filter]);
+    return { base, baseAlso, typed };
+  }, [s.D, s.sel, s.hidden, text]);
+  const { main, also } = useMemo(() => {
+    const cmp = (a: Entry, b: Entry) => COMPARE[sort](a[1], b[1]);
+    return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
+  }, [base, baseAlso, s.L, s.f, sort]);
+  const sections = useMemo(() => {
+    if (!s.group) return [["", main]] as [string, Entry[]][];
+    const by = new Map<string, Entry[]>();
+    for (const e of main) { const g = groupOf(s.L, e[1], s.group); by.set(g, [...(by.get(g) ?? []), e]); }
+    return sectionOrder(s.L, s.group, [...by.keys()]).map(g => [g, by.get(g)!] as [string, Entry[]]);
+  }, [main, s.group, s.L]);
 
   useEffect(() => { list.current?.scrollTo({ top: 0 }); }, [s.sel]);
   useEffect(() => {  // Esc goes up the tree, unless the pop-up or a text field has it
@@ -146,8 +341,11 @@ export function TopicsView() {
   const topic = tree.find(t => t.name === s.sel[0]);
   const definition = s.sel.length === 2 ? topic?.subtopics.find(x => x.name === s.sel[1])?.definition : topic?.definition;
   const crumbs = [[], ...s.sel.map((_, i) => s.sel.slice(0, i + 1))];
-  const showTopic = s.sel.length < 2;  // in a subtopic every paper has the same one
+  const showTopic = s.sel.length < 2 && s.group !== "subtopic";  // in a subtopic every paper has the same one
   const hiddenNames = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
+  const chipped = base.length - main.length;
+  const row = (inTopic: string | undefined, showT: boolean) => ([id, p]: Entry) =>
+    <PaperRow key={id} id={id} p={p} showTopic={showT} inTopic={inTopic} on={id === s.selected} />;
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
@@ -170,36 +368,43 @@ export function TopicsView() {
             </nav>
           </div>
           {definition && <p className="list-def">{definition}</p>}
+          <FilterBar base={[...base, ...baseAlso]} />
           <div className="list-tools">
             <span className="list-count">
               {main.length} {main.length === 1 ? "paper" : "papers"}
               {also.length > 0 && <>, {also.length} more as a secondary subject</>}
-              {filtered > 0 && <span className="faint"> ({filtered} filtered out)</span>}
+              {(chipped > 0 || typed > 0) && <span className="faint"> ({chipped + typed} filtered out)</span>}
               {hiddenNames.length > 0 && <span className="faint"> · {hiddenNames.join(", ")} hidden</span>}
             </span>
-            <span className="grow" />
-            <input type="search" value={filter} placeholder="Filter by title, author, venue…" aria-label="Filter the list"
-              onChange={e => setFilter(e.target.value)}
-              onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setFilter(""); } }} />
+            <input type="search" value={text} placeholder="Filter by title, author, venue…" aria-label="Filter the list by words"
+              onChange={e => setText(e.target.value)}
+              onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setText(""); } }} />
+            <select value={s.group} onChange={e => setTopicGroup(e.target.value as Group)} aria-label="Group by">
+              {(Object.keys(GROUPS) as Group[]).filter(g => g !== "subtopic" || s.sel.length < 2).map(g => (
+                <option key={g} value={g}>{g ? `Group by ${GROUPS[g].toLowerCase()}` : GROUPS[g]}</option>
+              ))}
+            </select>
             <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort">
               {(Object.keys(SORTS) as Sort[]).map(k => <option key={k} value={k}>{SORTS[k]}</option>)}
             </select>
           </div>
         </header>
+        <Overview base={[...base, ...baseAlso]} />
         {main.length === 0 && also.length === 0 && (
-          <p className="list-empty">{filtered ? "No paper here matches the filter." : `No papers in ${selectionName(s.sel)}.`}</p>
+          <p className="list-empty">{chipped + typed ? "No paper here matches the filters." : `No papers in ${selectionName(s.sel)}.`}</p>
         )}
-        <ul className="papers">
-          {main.map(([id, p]) => <PaperRow key={id} id={id} p={p} showTopic={showTopic} inTopic={s.sel.length === 1 ? s.sel[0] : undefined} on={id === s.selected} />)}
-        </ul>
+        {sections.map(([name, entries]) => (
+          <section key={name || "all"}>
+            {name && <h3 className="list-sub">{name} <span className="faint">· {entries.length}</span></h3>}
+            <ul className="papers">{entries.map(row(s.sel.length === 1 ? s.sel[0] : undefined, showTopic))}</ul>
+          </section>
+        ))}
         {also.length > 0 && (
           <>
             <h3 className="list-sub">
               Also about this <span className="faint">· {s.sel.length === 2 ? "a secondary subtopic" : "secondary subtopics here, main subject elsewhere"}</span>
             </h3>
-            <ul className="papers">
-              {also.map(([id, p]) => <PaperRow key={id} id={id} p={p} showTopic on={id === s.selected} />)}
-            </ul>
+            <ul className="papers">{also.map(row(undefined, true))}</ul>
           </>
         )}
       </div>

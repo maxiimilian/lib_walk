@@ -34,6 +34,7 @@ from scipy.spatial.distance import squareform
 from sentence_transformers import SentenceTransformer
 
 from acronyms import build_acronyms, expand
+from components import current_components, load_components
 import mcp_server
 from step_2_build_vocab import VOCAB_PATH
 from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, TOPIC_DIR, facet_text
@@ -79,7 +80,7 @@ def byline(p: dict) -> str:
 
 def build_payload() -> dict:
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
-    topics = current_topics()
+    topics, components = current_topics(), current_components()
     facets = {}
     for facet in FACETS:
         path = EMBED_DIR / f"{facet}.npz"
@@ -99,6 +100,7 @@ def build_payload() -> dict:
         "facet_names": FACET_NAMES,
         "facets": facets,
         "topic_tree": load_tree(),
+        "components": load_components(),
         "papers": {
             i: {
                 "title": p["title"], "byline": byline(p), "authors": p.get("authors") or [],
@@ -108,6 +110,8 @@ def build_payload() -> dict:
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],
                 "contribution": p.get("contribution"),  # step 3b, None until it has run
                 "topic": topics.get(i),                 # step 3c, under the current tree's names
+                "component": components.get(i),         # step 3d: {main (None: no component), secondary, about}
+                "datasets": p.get("datasets") or [],
             }
             for i, p in papers.items()
         },

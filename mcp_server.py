@@ -25,6 +25,7 @@ from sentence_transformers import SentenceTransformer
 from acronyms import build_acronyms, expand
 from step_2_build_vocab import VOCAB_PATH
 from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
+from components import current_components, load_components
 from topic_tree import load_tree
 
 PORT = 8060
@@ -49,7 +50,9 @@ meteorology, optical propagation and machine learning for weather and climate. E
 LLM-written summary per facet (goal, method, datasets, data_and_regime, findings), a bge-m3 embedding \
 of each facet summary, a topic and subtopic from a hand-kept topic tree, and a contribution label: \
 whether it proposes a new method (as main contribution, besides other results, or none), the kind of \
-knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used).
+knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used). A \
+second hand-kept list labels the model component a paper works on, if any (a turbulence scheme, cloud \
+microphysics, radiation, the dynamical core, ...): a main one and up to two more, across topics.
 
 Start with library_overview for the topic tree and label counts. search_papers ranks papers by \
 meaning within one facet, so pick the facet that matches the question: a method question searches \
@@ -73,6 +76,9 @@ encoder_ready = Event()  # set once the background load at startup is done
 
 def load() -> None:
     papers.update(json.loads(PAPERS_PATH.read_text(encoding="utf-8")))
+    for i, c in current_components().items():  # step 3d, read directly so that no step 4 rerun is needed
+        if i in papers:
+            papers[i]["component"] = c
     for facet in FACETS:
         path = EMBED_DIR / f"{facet}.npz"
         if not path.exists():
@@ -119,6 +125,8 @@ def brief(paper_id: str, score: float | None = None, facet: str | None = None) -
         out["score"] = round(float(score), 3)
     if t:
         out["subtopic"] = t["subtopic"]
+    if (k := p.get("component")) and k["main"]:
+        out["component"] = k["main"] + "".join(f"; also {x}" for x in k["secondary"])
     if c:
         out["new_method"] = {"main": c["new_method"], "besides": c["new_method"] + " (besides other results)",
                              "none": None}[new_method_label(p)]
@@ -141,7 +149,11 @@ def resolve(paper_id: str) -> str:
 
 
 def keep(p: dict, topic: str | None, new_method: NewMethod | None, knowledge: Knowledge | None,
-         year_min: int | None, year_max: int | None) -> bool:
+         year_min: int | None, year_max: int | None, component: str | None = None) -> bool:
+    if component:
+        k = p.get("component") or {}
+        if not any(component.lower() in x.lower() for x in [k.get("main") or "", *k.get("secondary", [])] if x):
+            return False
     if topic:
         t = p.get("topic")
         if not t or topic.lower() not in t["subtopic"].lower():
@@ -179,8 +191,9 @@ def ranked(facet: str, query: np.ndarray, top_k: int, filters: dict, exclude: st
 # ---------- tools ----------
 @mcp.tool(annotations=READ_ONLY)
 def library_overview() -> dict:
-    """The library at a glance: facets, the topic tree with definitions and paper counts, and the
-    counts of each contribution label. Call this first to learn the topic names used as filters."""
+    """The library at a glance: facets, the topic tree with definitions and paper counts, the counts of
+    each contribution label, and the model components with paper counts. Call this first to learn the
+    topic and component names used as filters."""
     sub = Counter(p["topic"]["subtopic"] for p in papers.values() if p.get("topic"))
     tree = load_tree() or []
     return {
@@ -195,39 +208,48 @@ def library_overview() -> dict:
         } for t in tree],
         "new_method": dict(Counter(new_method_label(p) for p in papers.values() if p.get("contribution"))),
         "knowledge": dict(Counter(p["contribution"]["knowledge"] for p in papers.values() if p.get("contribution"))),
+        "model_components": [{
+            "component": k["name"], "definition": k["definition"],
+            "papers_main": sum((p.get("component") or {}).get("main") == k["name"] for p in papers.values()),
+            "papers_any": sum(k["name"] in [(p.get("component") or {}).get("main"), *(p.get("component") or {}).get("secondary", [])]
+                              for p in papers.values()),
+        } for k in load_components() or []],
     }
 
 
 @mcp.tool(annotations=READ_ONLY)
 def search_papers(query: str, facet: Facet = "goal", top_k: int = 10, expand_acronyms: bool = True,
                   topic: str | None = None, new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
-                  year_min: int | None = None, year_max: int | None = None) -> dict:
+                  year_min: int | None = None, year_max: int | None = None, component: str | None = None) -> dict:
     """Rank papers by meaning: cosine similarity of the query's bge-m3 embedding to each paper's
     summary of one facet. Phrase the query like a summary of that facet (e.g. for 'method': 'a
     mass-flux scheme for shallow convection'). Each result has its score, its percentile among all
     paper pairs of the facet (above ~99 is very close) and the facet summary.
 
-    Filters: topic matches any part of 'Topic › Subtopic' (case-insensitive); new_method 'main',
-    'besides', 'none' or 'any' (main or besides); knowledge; publication years.
+    Filters: topic matches any part of 'Topic › Subtopic' (case-insensitive); component matches any
+    part of a model component's name, main or secondary (e.g. 'microphysics', 'turbulence'); new_method
+    'main', 'besides', 'none' or 'any' (main or besides); knowledge; publication years.
     With expand_acronyms, acronyms in the query are written out as the summaries do ('LES' ->
     'large-eddy simulation (LES)'); the reply's query_used shows what was searched."""
     if facet not in emb:
         raise ToolError(f"Facet {facet} has no embeddings")
     q = expand(query, acronyms) if expand_acronyms else query
-    filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max)
+    filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max,
+                   component=component)
     return {"query_used": q, "facet": facet, "results": ranked(facet, encode([q])[0], min(top_k, MAX_RESULTS), filters)}
 
 
 @mcp.tool(annotations=READ_ONLY)
 def similar_papers(paper_id: str, facet: Facet = "method", top_k: int = 10, topic: str | None = None,
                    new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
-                   year_min: int | None = None, year_max: int | None = None) -> dict:
+                   year_min: int | None = None, year_max: int | None = None, component: str | None = None) -> dict:
     """Papers whose summary of one facet is closest to this paper's, e.g. facet 'method' for papers
     using a similar approach regardless of topic. Same filters and result format as search_papers."""
     paper_id = resolve(paper_id)
     if facet not in emb or paper_id not in row[facet]:
         raise ToolError(f"Paper {paper_id} has no {facet} summary")
-    filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max)
+    filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max,
+                   component=component)
     return {"paper": brief(paper_id, facet=facet), "facet": facet,
             "results": ranked(facet, emb[facet][row[facet][paper_id]], min(top_k, MAX_RESULTS), filters, exclude=paper_id)}
 
@@ -235,14 +257,14 @@ def similar_papers(paper_id: str, facet: Facet = "method", top_k: int = 10, topi
 @mcp.tool(annotations=READ_ONLY)
 def find_papers(text: str = "", topic: str | None = None, new_method: NewMethod | None = None,
                 knowledge: Knowledge | None = None, year_min: int | None = None, year_max: int | None = None,
-                limit: int = 50, offset: int = 0) -> dict:
+                component: str | None = None, limit: int = 50, offset: int = 0) -> dict:
     """List papers by words and labels. text matches (case-insensitive) titles, authors, the names of
     new methods and dataset names; leave it empty to list every paper that passes the filters. Same
     filters as search_papers. Sorted by year, newest first; page with limit and offset."""
     t = text.lower()
     hits = [
         i for i, p in papers.items()
-        if keep(p, topic, new_method, knowledge, year_min, year_max) and (not t or t in " ".join(
+        if keep(p, topic, new_method, knowledge, year_min, year_max, component) and (not t or t in " ".join(
             [p["title"], *(p.get("authors") or []), (p.get("contribution") or {}).get("new_method", ""),
              *(p.get("datasets") or [])]).lower())
     ]
@@ -255,8 +277,9 @@ def find_papers(text: str = "", topic: str | None = None, new_method: NewMethod 
 def get_paper(paper_id: str) -> dict:
     """One paper's full record: Zotero metadata, the summary of every facet, named datasets, its
     vocabulary terms, topic (subtopic, secondary subtopics, how well it fits, its subject in a few
-    words) and contribution (new method, whether it is the main contribution, kind of knowledge, role
-    of each main method, and the sentence the label rests on). paper_id is an attachment key or a
+    words), model component (main, up to two more, what part of a model it works on) and contribution (new
+    method, whether it is the main contribution, kind of knowledge, role of each main method, and the
+    sentence the label rests on). paper_id is an attachment key or a
     Zotero item key."""
     paper_id = resolve(paper_id)
     p = papers[paper_id]
@@ -266,6 +289,7 @@ def get_paper(paper_id: str) -> dict:
         "datasets": p.get("datasets") or [],
         "terms": p.get("terms"),
         "topic": p.get("topic"),
+        "model_component": p.get("component"),
         "contribution": p.get("contribution"),
     }
 

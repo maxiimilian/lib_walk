@@ -4,12 +4,15 @@ export type MethodRole = { name: string; role: "proposed" | "modified" | "evalua
 export type Contribution = {
   evidence: string; new_method: string; method_is_main: boolean; knowledge: string; methods: MethodRole[];
 };
+export type Component = { main: string | null; secondary: string[]; about: string };  // step 3d; main null: no component
 export type Topic = { topic: string; subject: string; subtopic: string; secondary: string[]; fit: "good" | "partial" | "poor" };
 export type Paper = {
   title: string; byline: string; authors: string[]; year: number | null; venue: string | null; item_type: string | null;
   zotero_key: string; doi: string | null; facets: Record<string, string>; terms: string[];
   contribution: Contribution | null;  // step 3b
   topic: Topic | null;                // step 3c, for the current topic tree
+  component: Component | null;        // step 3d, for the current component list
+  datasets: string[];
   type_group: string;                 // added on load: the Zotero item type, or "other" for rare ones
 };
 export type ItemType = { key: string; name: string; count: number };
@@ -31,6 +34,7 @@ export type Data = {
   facet_names: Record<string, string>;
   facets: Record<string, Facet>;
   topic_tree: TreeTopic[] | null;
+  components: { name: string; definition: string }[] | null;  // components.md
   papers: Record<string, Paper>;
   types: ItemType[];  // added on load, most common first
 };

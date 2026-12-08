@@ -1,14 +1,15 @@
 // Keeps the address bar in step with the view, so that every view and every paper has a URL and the
 // browser's back and forward buttons move through them.
 //   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>]
-//   /topics[/<topic>[/<subtopic>]]   the topic tree and the list of papers of its open node
+//   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
+//                                    the topic tree and the (filtered, grouped) list of papers of its open node
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
 // ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
 import { DEFAULT_LEVELS, getModel, setColorBy, setFacet, showOpenGroup, useStore } from "./store";
 import type { Crumb, Mode } from "./lib/model";
 import { bySlug, paperId, paperPath, slug } from "./lib/slug";
-import { validSelection } from "./lib/topics";
+import { allValues, FILTER_KEYS, GROUPS, validSelection, type Filters, type Group } from "./lib/topics";
 
 type State = ReturnType<typeof useStore.getState>;
 const here = () => location.pathname + location.search;
@@ -26,9 +27,16 @@ function mapUrl(s: State) {
   if (s.colorBy) q.set("color", keySlug(s, s.colorBy));
   if (!sameList(s.levels, DEFAULT_LEVELS)) q.set("levels", s.levels.map(k => keySlug(s, k)).join(","));
   const path = "/" + [s.facet, s.mode, ...s.path.map(p => p.short)].map(slug).join("/");
-  return path + (q.size ? `?${String(q).replaceAll("%2C", ",")}` : "");  // slugs need no escaping; keep the commas readable
+  return path + query(q);
 }
-const viewUrl = (s: State) => s.page === "topics" ? "/" + ["topics", ...s.topicSel].map(slug).join("/") : mapUrl(s);
+const query = (q: URLSearchParams) => q.size ? `?${String(q).replaceAll("%2C", ",")}` : "";  // slugs need no escaping; keep the commas readable
+function topicsUrl(s: State) {
+  const q = new URLSearchParams();
+  for (const k of FILTER_KEYS) if (s.topicFilters[k]?.length) q.set(k, s.topicFilters[k]!.map(slug).join(","));
+  if (s.topicGroup) q.set("group", s.topicGroup);
+  return "/" + ["topics", ...s.topicSel].map(slug).join("/") + query(q);
+}
+const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : mapUrl(s);
 function urlOf(s: State) {
   return s.dialog && s.selected ? paperPath(s.selected) : viewUrl(s);
 }
@@ -51,7 +59,15 @@ function apply() {
       return;
     }
     if (segs[0] === "topics") {
-      useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)) });
+      const q = new URLSearchParams(location.search), topicFilters: Filters = {};
+      for (const k of FILTER_KEYS) {
+        const parts = q.get(k)?.split(",").filter(Boolean) ?? [];
+        if (!parts.length) continue;
+        const all = allValues(D, s.L, k);
+        topicFilters[k] = parts.flatMap(x => bySlug(all, x, v => v) ?? []);
+      }
+      const g = q.get("group") ?? "", topicGroup = (g in GROUPS ? g : "") as Group;
+      useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)), topicFilters, topicGroup });
       return;
     }
     const q = new URLSearchParams(location.search);
