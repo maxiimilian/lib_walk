@@ -1,13 +1,13 @@
-"""Step 5: Interactive clustering UI. Pick a facet, tune the clustering live, and save the clusters.
+"""Step 5: Interactive clustering UI. Pick a facet, explore and tune the clustering, and save the clusters.
 
 Papers are clustered by step 4's consensus tree (over 8 UMAP 15-D runs) and drawn on its 2-D UMAP.
-This server computes the cluster trees once; cluster_ui.html cuts them, draws and zooms in the
-browser, so every slider updates instantly. Two modes: a flat cut of the tree at one distance, or
-drill-down, which splits the papers level by level (by contribution labels, another facet's clusters,
-then this facet's own tree) and opens each group into the next level.
+This server is the API: it sends the cluster trees and paper data once (/api/data), and the browser app
+in web/ (React, built with `npm run build`) cuts them, draws and zooms, so every control updates
+instantly. Two modes: a flat cut of the tree at one distance, or drill-down, which splits the papers
+level by level (by topic and contribution labels, another facet's clusters, then this facet's own tree).
 /tree edits the topic tree (topic_tree.md) and lists each subtopic's papers, so it can be fixed from a
-phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (from another machine: ssh -L 8050:localhost:8050 <host>,
-or set CLUSTER_UI_HOST to the Tailscale address).
+phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (from another machine:
+ssh -L 8050:localhost:8050 <host>, or set CLUSTER_UI_HOST to the Tailscale address).
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
 on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU. Acronyms in the query can be
@@ -23,7 +23,7 @@ import re
 from pathlib import Path
 from threading import Thread
 
-from flask import Flask, Response, abort, request, send_file
+from flask import Flask, Response, abort, request, send_file, send_from_directory
 import numpy as np
 from scipy.cluster.hierarchy import cophenet, linkage, to_tree
 from scipy.spatial.distance import squareform
@@ -32,10 +32,10 @@ from sentence_transformers import SentenceTransformer
 from acronyms import build_acronyms, expand
 from step_2_build_vocab import VOCAB_PATH
 from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, TOPIC_DIR, facet_text
-from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree_hash, tree_problems
+from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, tree_hash, tree_problems
 
 OUTPUT_DIR = Path("data/6_clusters")
-PAGE = Path(__file__).with_name("cluster_ui.html")
+WEB_DIST = Path(__file__).with_name("web") / "dist"  # the UI, built with `npm run build` in web/
 TREE_PAGE = Path(__file__).with_name("tree_editor.html")
 # Subtopic renames made on /tree since step 3c ran: {assignment tree version: {label then: label now}}
 RENAMES_PATH = TOPIC_DIR / "renames.json"
@@ -74,6 +74,7 @@ def byline(p: dict) -> str:
 
 def build_payload() -> dict:
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
+    topics = current_topics()
     facets = {}
     for facet in FACETS:
         path = EMBED_DIR / f"{facet}.npz"
@@ -101,7 +102,7 @@ def build_payload() -> dict:
                 "facets": {f: facet_text(p, f) for f in FACETS},
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],
                 "contribution": p.get("contribution"),  # step 3b, None until it has run
-                "topic": p.get("topic"),                # step 3c, None until it has run for this tree
+                "topic": topics.get(i),                 # step 3c, under the current tree's names
             }
             for i, p in papers.items()
         },
@@ -126,15 +127,22 @@ def load_encoder() -> None:
 
 @app.get("/")
 def page():
-    return send_file(PAGE)
+    if not (WEB_DIST / "index.html").exists():
+        return "The UI is not built yet: cd web && npm install && npm run build", 503
+    return send_from_directory(WEB_DIST, "index.html")
 
 
-@app.get("/data")
+@app.get("/assets/<path:name>")
+def assets(name: str):
+    return send_from_directory(WEB_DIST / "assets", name, max_age=31536000)  # file names carry a content hash
+
+
+@app.get("/api/data")
 def data():
     return Response(payload_gz, mimetype="application/json", headers={"Content-Encoding": "gzip"})
 
 
-@app.get("/search")
+@app.get("/api/search")
 def search():
     """Cosine similarity of every paper in the facet to a text query (q) or to one paper (paper).
 
@@ -161,7 +169,7 @@ def search():
     return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
 
 
-@app.get("/bridges")
+@app.get("/api/bridges")
 def bridges():
     """Unexpected neighbours: pairs close in `facet` but far apart in `other`.
 
@@ -233,12 +241,25 @@ def load_renames() -> dict[str, dict[str, str]]:
     return json.loads(RENAMES_PATH.read_text(encoding="utf-8")) if RENAMES_PATH.exists() else {}
 
 
+def current_topics() -> dict[str, dict]:
+    """Each paper's step 3c assignment under the names of the current tree: renames made on /tree since
+    step 3c ran are applied, and subtopics the tree no longer has are dropped."""
+    valid, renames, out = set(labels(load_tree() or [])), load_renames(), {}
+    for i, a in read_assignments().items():
+        now = renames.get(a["tree"], {})
+        sub = now.get(a["subtopic"], a["subtopic"])
+        if sub in valid:
+            out[i] = {"topic": sub.split(SEP)[0], "subject": a["subject"], "subtopic": sub, "fit": a["fit"],
+                      "secondary": [x for x in (now.get(t, t) for t in a["secondary"]) if x in valid]}
+    return out
+
+
 @app.get("/tree")
 def tree_page():
     return send_file(TREE_PAGE)
 
 
-@app.get("/tree/data")
+@app.get("/api/tree")
 def tree_data():
     """The tree as topic_tree.md has it, and every paper's step 3c assignment, current or not."""
     topics = load_tree() or []
@@ -259,13 +280,14 @@ def tree_data():
     }
 
 
-@app.post("/tree/save")
+@app.post("/api/tree/save")
 def tree_save():
     """Write the edited tree to topic_tree.md, unless the file changed since the editor loaded it.
 
     Each subtopic comes with the label its papers are listed under (`key`, none for a new one), so
     renamed and moved subtopics keep their papers until step 3c reassigns them.
     """
+    global payload_gz
     body = request.get_json()
     if body.get("file") != tree_file_version():
         return {"error": f"{TREE_PATH.name} changed since this page loaded it. Reload, then redo the edits."}, 409
@@ -292,10 +314,11 @@ def tree_save():
             if moved.get(shown, shown) != label:
                 updated.setdefault(then, {})[label] = moved.get(shown, shown)
     RENAMES_PATH.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
+    payload_gz = gzip.compress(json.dumps(build_payload()).encode())  # the map's topic labels follow the new names
     return {"file": tree_file_version(), "changed": True, "message": f"Saved {len(topics)} topics. Rerun step 3c to reassign the papers."}
 
 
-@app.post("/save")
+@app.post("/api/save")
 def save():
     record = request.get_json()
     if record.get("facet") not in FACETS:
@@ -317,9 +340,9 @@ def save():
 def main() -> None:
     global payload_gz, goal_distance
     Thread(target=load_encoder, daemon=True).start()
-    payload_gz = gzip.compress(json.dumps(build_payload()).encode())
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
     library.update(papers)
+    payload_gz = gzip.compress(json.dumps(build_payload()).encode())
     paper_parent.update({i: p.get("zotero_key", i) for i, p in papers.items()})
     acronyms.update(build_acronyms(
         [facet_text(p, f) for p in papers.values() for f in FACETS],

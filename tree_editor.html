@@ -317,7 +317,7 @@ async function save() {
   btn.disabled = true;
   setStatus("Saving…");
   try {
-    const r = await fetch("tree/save", { method: "POST", headers: { "Content-Type": "application/json" },
+    const r = await fetch("api/tree/save", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ file: S.file, tree: toTree() }) });
     const res = await r.json();
     if (!r.ok) { btn.disabled = false; return setStatus(res.error, true); }
@@ -339,7 +339,7 @@ document.getElementById("only-poor").onchange = e => { S.onlyPoor = e.target.che
 window.addEventListener("beforeunload", e => { if (S.dirty) e.preventDefault(); });
 
 async function load(open = new Set()) {
-  const data = await (await fetch("tree/data")).json();
+  const data = await (await fetch("api/tree")).json();
   Object.assign(S, { file: data.file, papers: data.papers, groups: data.groups, sep: data.sep });
   byLabel = new Map(); secondary = new Map(); paperById = new Map();
   for (const p of data.papers) {

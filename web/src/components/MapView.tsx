@@ -1,0 +1,390 @@
+// The paper map: each facet's 2-D UMAP layout, drawn on a canvas with cluster shading, zoom and pan.
+import { useEffect, useMemo, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { HIDDEN, pointColor, type Model } from "../lib/model";
+import { openCluster, openPaper, showAll, useModel, useStore } from "../store";
+
+const TITLE_LIMIT = 120;   // paper titles appear once at most this many papers are in view
+const SHADE_ALPHA = 0.2;
+const DIM_ALPHA = 0.12;
+
+type View = { x: number; y: number; scale: number };
+
+export function MapView() {
+  const m = useModel();
+  const st = useStore(useShallow(s => ({
+    D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
+    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view,
+  })));
+  const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
+
+  // Cluster gravity: move each clustered paper part of the way toward its cluster center.
+  const pos = useMemo(() => {
+    if (!m) return null;
+    const g = st.gravity, n = m.F.ids.length, out = new Float64Array(2 * n);
+    for (let i = 0; i < n; i++) {
+      const k = m.labels[i], [x, y] = m.F.xy[i];
+      if (k < 0 || g === 0) { out[2 * i] = x; out[2 * i + 1] = y; continue; }
+      const c = m.clusters[k];
+      out[2 * i] = x + g * (c.cx - x); out[2 * i + 1] = y + g * (c.cy - y);
+    }
+    return out;
+  }, [m, st.gravity]);
+  const matches = useMemo(() => {
+    if (!m || !st.results) return null;
+    return new Set(st.results.flatMap(r => { const i = m.F.row.get(r.id); return i === undefined ? [] : [i]; }));
+  }, [m, st.results]);
+
+  // Everything the drawing and the event handlers read, kept current on every render.
+  const live = useRef({ m, pos, matches, st });
+  live.current = { m, pos, matches, st };
+  const R = useRef({
+    view: { x: 0, y: 0, scale: 1 } as View, W: 0, H: 0, hover: -1, hoverLabel: -1, fullScale: 1, fullFor: null as unknown,
+    boxes: [] as { k: number; box: number[] }[], target: null as View | null, frame: 0, pending: false,
+    draw: () => {}, fit: (_ids: number[] | null, _closeUp?: boolean, _animate?: boolean) => {}, zoomBy: (_f: number) => {},
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current!, wrap = wrapRef.current!, tip = tipRef.current!, ctx = canvas.getContext("2d")!;
+    const shade = document.createElement("canvas"), sctx = shade.getContext("2d")!;
+    const S = R.current;
+    const toScreen = (x: number, y: number) => [(x - S.view.x) * S.view.scale + S.W / 2, S.H / 2 - (y - S.view.y) * S.view.scale];
+    const toWorld = (sx: number, sy: number) => [S.view.x + (sx - S.W / 2) / S.view.scale, S.view.y - (sy - S.H / 2) / S.view.scale];
+    const css = (name: string) => getComputedStyle(wrap).getPropertyValue(name).trim();
+
+    function boundsOf(rows: number[]) {
+      const p = live.current.pos!;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      rows.forEach(i => { const x = p[2 * i], y = p[2 * i + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+      return [x0, x1, y0, y1];
+    }
+    /** Screen space the panels leave free on the left and right of the map. */
+    function freeArea() {
+      const m = wrap.getBoundingClientRect();
+      let left = 0, right = 0;
+      const lp = wrap.parentElement?.querySelector(".panel-left")?.getBoundingClientRect();
+      if (lp && lp.width < m.width * 0.6) left = lp.right - m.left;
+      for (const p of wrap.parentElement?.querySelectorAll(".right-col .panel") ?? []) {
+        const b = p.getBoundingClientRect();
+        if (b.width < m.width * 0.6) right = Math.max(right, m.right - b.left);
+      }
+      return S.W - left - right > 200 ? { left, right } : { left: 0, right: 0 };
+    }
+    function viewFor([x0, x1, y0, y1]: number[], free = freeArea()): View {
+      const dx = Math.max(x1 - x0, 1e-3), dy = Math.max(y1 - y0, 1e-3);
+      const scale = 0.85 * Math.min((S.W - free.left - free.right) / dx, S.H / dy);
+      // Center the papers in the free space between the panels.
+      return { x: (x0 + x1) / 2 - (free.left - free.right) / (2 * scale), y: (y0 + y1) / 2, scale };
+    }
+    function updateFullScale(m: Model) {
+      if (S.fullFor === m.F || !S.W) return;
+      S.fullScale = viewFor(boundsOf(m.F.ids.map((_, i) => i)), { left: 0, right: 0 }).scale;
+      S.fullFor = m.F;
+    }
+    function animateTo(v: View) {
+      const from = { ...S.view }, t0 = performance.now(), T = 350;
+      cancelAnimationFrame(S.frame);
+      S.target = v;
+      // Land on the target even if the browser throttles animation frames (e.g. a background tab).
+      setTimeout(() => { if (S.target === v) { cancelAnimationFrame(S.frame); S.view = v; S.target = null; draw(); } }, T + 100);
+      const step = () => {
+        if (S.target !== v) return;
+        const u = Math.min((performance.now() - t0) / T, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+        const ls = Math.log(from.scale) + e * (Math.log(v.scale) - Math.log(from.scale));
+        S.view = { x: from.x + e * (v.x - from.x), y: from.y + e * (v.y - from.y), scale: Math.exp(ls) };
+        render();
+        if (u < 1) S.frame = requestAnimationFrame(step); else S.target = null;
+      };
+      S.frame = requestAnimationFrame(step);
+    }
+    /** Show these rows (null: the open group); closeUp zooms in on a single paper. */
+    S.fit = (rows, closeUp = false, animate = true) => {
+      const { m, pos } = live.current;
+      if (!m || !pos || !S.W) return;
+      updateFullScale(m);
+      let v: View;
+      if (rows === null) {
+        const shown = m.F.ids.map((_, i) => i).filter(i => m.labels[i] !== HIDDEN);
+        v = viewFor(boundsOf(shown.length ? shown : m.F.ids.map((_, i) => i)));
+      } else if (closeUp && rows.length === 1) {
+        const scale = Math.max(S.view.scale, 6 * S.fullScale), free = freeArea();
+        v = { x: pos[2 * rows[0]] - (free.left - free.right) / (2 * scale), y: pos[2 * rows[0] + 1], scale };
+      } else {
+        v = viewFor(boundsOf(rows));
+        v.scale = Math.min(v.scale, 8 * S.fullScale);
+      }
+      if (animate) animateTo(v); else { S.view = v; draw(); }
+    };
+
+    S.zoomBy = f => animateTo({ ...S.view, scale: S.view.scale * f });
+
+    function draw() {
+      if (S.pending) return;
+      S.pending = true;
+      requestAnimationFrame(() => { S.pending = false; render(); });
+    }
+    S.draw = draw;
+
+    function halo(text: string, x: number, y: number, ink: string, bg: string) {
+      ctx.lineWidth = 3.5; ctx.strokeStyle = bg; ctx.strokeText(text, x, y);
+      ctx.fillStyle = ink; ctx.fillText(text, x, y);
+    }
+    function ring(i: number, rad: number, col: string, lw: number) {
+      const p = live.current.pos!, [sx, sy] = toScreen(p[2 * i], p[2 * i + 1]);
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(sx, sy, rad, 0, 2 * Math.PI); ctx.stroke();
+    }
+
+    function render() {
+      const { m, pos, matches, st } = live.current;
+      if (!m || !pos || !S.W) return;
+      updateFullScale(m);
+      const n = m.F.ids.length, zoom = S.view.scale / S.fullScale;
+      const ink = css("--ink"), bg = css("--map"), muted = css("--muted"), panel = css("--panel");
+      const rowOf = (id: string | null) => (id === null ? -1 : m.F.row.get(id) ?? -1);
+      const selected = rowOf(st.selected), partner = rowOf(st.partner);
+      ctx.clearRect(0, 0, S.W, S.H);
+
+      // Cluster regions: disks around each clustered paper drawn opaque offscreen, then blended in once,
+      // so that overlapping disks of one cluster do not darken.
+      sctx.clearRect(0, 0, S.W, S.H);
+      const shadeR = Math.min(Math.max(m.F.shadeRadius * S.view.scale, 7), 30);
+      for (let i = 0; i < n; i++) {
+        const k = m.labels[i];
+        if (k < 0 || (st.focus >= 0 && k !== st.focus)) continue;
+        const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
+        if (sx < -shadeR || sy < -shadeR || sx > S.W + shadeR || sy > S.H + shadeR) continue;
+        sctx.fillStyle = m.clusters[k].color; sctx.beginPath(); sctx.arc(sx, sy, shadeR, 0, 2 * Math.PI); sctx.fill();
+      }
+      ctx.globalAlpha = st.hoverCluster >= 0 ? SHADE_ALPHA * 0.6 : SHADE_ALPHA;
+      ctx.drawImage(shade, 0, 0, S.W, S.H);
+      ctx.globalAlpha = 1;
+
+      // Papers, unclustered first so that clusters stay on top.
+      const r = Math.min(3.5 + Math.log2(Math.max(zoom, 1)), 7);
+      const visible: number[] = [];
+      for (const pass of [0, 1]) {
+        for (let i = 0; i < n; i++) {
+          const k = m.labels[i];
+          if ((pass === 0) !== (k < 0)) continue;
+          const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
+          if (sx < -10 || sy < -10 || sx > S.W + 10 || sy > S.H + 10) continue;
+          if (k === HIDDEN) {  // context outside the open group
+            ctx.globalAlpha = 0.08; ctx.fillStyle = muted;
+            ctx.beginPath(); ctx.arc(sx, sy, r * 0.8, 0, 2 * Math.PI); ctx.fill();
+            continue;
+          }
+          visible.push(i);
+          const dim = (st.focus >= 0 && k !== st.focus) || (st.hoverCluster >= 0 && k !== st.hoverCluster)
+            || (matches !== null && !matches.has(i)) || (st.legendCat !== null && m.cmp !== null && m.cmp[i] !== st.legendCat);
+          ctx.globalAlpha = dim ? DIM_ALPHA : 1;
+          ctx.fillStyle = pointColor(m, i); ctx.strokeStyle = bg; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+      if (matches) for (const i of matches) if (m.labels[i] !== HIDDEN) ring(i, r + 3, ink, 1.5);
+      if (selected >= 0 && partner >= 0) {
+        const [ax, ay] = toScreen(pos[2 * selected], pos[2 * selected + 1]), [bx, by] = toScreen(pos[2 * partner], pos[2 * partner + 1]);
+        ctx.setLineDash([6, 4]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+        ring(partner, r + 4, ink, 2.5);
+      }
+      if (selected >= 0) ring(selected, r + 4, ink, 2.5);
+      if (S.hover >= 0) ring(S.hover, r + 3, muted, 1.5);
+
+      // Paper titles once few enough papers are in view.
+      const inView = visible.filter(i => {
+        const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
+        return sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H && !(st.focus >= 0 && m.labels[i] !== st.focus);
+      });
+      const taken: number[][] = [];
+      const free = (b: number[]) => !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+
+      // Cluster names at their centers, as pills that open the cluster; the largest first.
+      ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+      S.boxes = [];
+      for (const c of m.clusters) {
+        if (st.focus >= 0 && c.k !== st.focus) continue;
+        let x = 0, y = 0;
+        c.members.forEach(i => { x += pos[2 * i]; y += pos[2 * i + 1]; });
+        const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
+        const text = c.short.length > 28 ? c.short.slice(0, 26) + "…" : c.short;
+        const w = ctx.measureText(text).width + 22, box = [sx - w / 2, sy - 10, sx + w / 2, sy + 10];
+        if (!free(box)) continue;
+        taken.push(box);
+        S.boxes.push({ k: c.k, box });
+        const hot = S.hoverLabel === c.k || st.hoverCluster === c.k;
+        ctx.globalAlpha = st.hoverCluster >= 0 && st.hoverCluster !== c.k ? 0.35 : 1;
+        ctx.fillStyle = panel; ctx.strokeStyle = c.color; ctx.lineWidth = hot ? 2.5 : 1.5;
+        ctx.beginPath(); ctx.roundRect(box[0], box[1], w, 20, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(box[0] + 9, sy, 3.5, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = ink; ctx.fillText(text, box[0] + 16, sy + 0.5);
+      }
+      ctx.globalAlpha = 1;
+      if (inView.length <= TITLE_LIMIT) {
+        ctx.font = "11.5px Inter, system-ui, sans-serif";
+        for (const i of inView) {
+          const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
+          const t = live.current.st.D!.papers[m.F.ids[i]].title, label = t.length > 48 ? t.slice(0, 46) + "…" : t;
+          const w = ctx.measureText(label).width, box = [sx + r + 4, sy - 7, sx + r + 4 + w, sy + 7];
+          if (!free(box)) continue;
+          taken.push(box);
+          halo(label, box[0], sy, ink, bg);
+        }
+      }
+    }
+
+    // ---------- pointer: hover, click, drag, pinch, wheel ----------
+    const local = (e: { clientX: number; clientY: number }) => {
+      const b = canvas.getBoundingClientRect();
+      return [e.clientX - b.left, e.clientY - b.top];
+    };
+    function nearest(mx: number, my: number, radius: number) {
+      const { m, pos } = live.current;
+      if (!m || !pos) return -1;
+      let best = -1, bd = radius * radius;
+      for (let i = 0; i < m.F.ids.length; i++) {
+        if (m.labels[i] === HIDDEN) continue;
+        const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]), d = (sx - mx) ** 2 + (sy - my) ** 2;
+        if (d < bd) { bd = d; best = i; }
+      }
+      return best;
+    }
+    const labelAt = (mx: number, my: number) => S.boxes.find(({ box }) => mx >= box[0] && mx <= box[2] && my >= box[1] && my <= box[3])?.k ?? -1;
+    function showTip(i: number, mx: number, my: number) {
+      const { m, st } = live.current;
+      if (i < 0 || !m) { tip.hidden = true; return; }
+      const p = st.D!.papers[m.F.ids[i]], k = m.labels[i];
+      const parts = [p.byline, k >= 0 ? m.clusters[k].short : ""];
+      if (m.cmp && m.cmp[i] >= 0) parts.push(m.cmpCats[m.cmp[i]].short);
+      tip.replaceChildren(Object.assign(document.createElement("b"), { textContent: p.title }),
+        Object.assign(document.createElement("span"), { textContent: parts.filter(Boolean).join(" · ") }));
+      tip.hidden = false;
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      tip.style.left = `${mx + 14 + tw > S.W ? mx - tw - 14 : mx + 14}px`;
+      tip.style.top = `${Math.min(my + 14, S.H - th - 4)}px`;
+    }
+    function zoomAt(mx: number, my: number, factor: number) {
+      const [wx, wy] = toWorld(mx, my);
+      S.view.scale *= factor;
+      S.view.x = wx - (mx - S.W / 2) / S.view.scale;
+      S.view.y = wy + (my - S.H / 2) / S.view.scale;
+      draw();
+    }
+    const pointers = new Map<number, number[]>();
+    let drag: { moved: boolean; x0: number; y0: number } | null = null, pinch = 0;
+    const spread = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+
+    function down(e: PointerEvent) {
+      canvas.setPointerCapture(e.pointerId);
+      S.target = null;
+      pointers.set(e.pointerId, local(e));
+      if (pointers.size === 1) drag = { moved: false, x0: e.clientX, y0: e.clientY };
+      else if (pointers.size === 2) { pinch = spread(); if (drag) drag.moved = true; }
+      tip.hidden = true;
+    }
+    function move(e: PointerEvent) {
+      const [mx, my] = local(e);
+      const prev = pointers.get(e.pointerId);
+      if (prev) {
+        pointers.set(e.pointerId, [mx, my]);
+        if (pointers.size === 2 && pinch) {
+          const d = spread(), [a, b] = [...pointers.values()];
+          zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch);
+          pinch = d;
+        } else if (drag) {
+          if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > 4) drag.moved = true;
+          if (drag.moved) {
+            S.view.x -= (mx - prev[0]) / S.view.scale; S.view.y += (my - prev[1]) / S.view.scale;
+            draw();
+          }
+        }
+        return;
+      }
+      if (e.pointerType !== "mouse") return;
+      const label = labelAt(mx, my), hover = label >= 0 ? -1 : nearest(mx, my, 10);
+      canvas.style.cursor = label >= 0 || hover >= 0 ? "pointer" : "grab";
+      if (label !== S.hoverLabel || hover !== S.hover) { S.hoverLabel = label; S.hover = hover; draw(); }
+      showTip(hover, mx, my);
+    }
+    function up(e: PointerEvent) {
+      pointers.delete(e.pointerId);
+      if (pointers.size === 1) { pinch = 0; return; }
+      if (pointers.size) return;
+      if (drag && !drag.moved) {
+        const [mx, my] = local(e), { m } = live.current;
+        const label = labelAt(mx, my);
+        if (label >= 0) openCluster(label);
+        else {
+          const i = nearest(mx, my, e.pointerType === "mouse" ? 10 : 18);
+          if (i >= 0 && m) openPaper(m.F.ids[i]);
+        }
+      }
+      drag = null; pinch = 0;
+    }
+    function leave() {
+      if (S.hover >= 0 || S.hoverLabel >= 0) { S.hover = -1; S.hoverLabel = -1; draw(); }
+      tip.hidden = true;
+    }
+    function wheel(e: WheelEvent) {
+      e.preventDefault();
+      S.target = null;
+      const [mx, my] = local(e);
+      zoomAt(mx, my, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)));
+    }
+    function dblclick(e: MouseEvent) {
+      const [mx, my] = local(e), [wx, wy] = toWorld(mx, my);
+      animateTo({ x: wx, y: wy, scale: S.view.scale * 2.5 });
+    }
+    function resize() {
+      const b = wrap.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, first = !S.W;
+      S.W = b.width; S.H = b.height;
+      for (const c of [canvas, shade]) { c.width = S.W * dpr; c.height = S.H * dpr; }
+      canvas.style.width = `${S.W}px`; canvas.style.height = `${S.H}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (first) S.fit(null, false, false); else draw();
+    }
+    const ro = new ResizeObserver(resize);
+    ro.observe(wrap);
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", draw);
+    canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("pointerleave", leave);
+    canvas.addEventListener("wheel", wheel, { passive: false });
+    canvas.addEventListener("dblclick", dblclick);
+    return () => {
+      ro.disconnect();
+      scheme.removeEventListener("change", draw);
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", up);
+      canvas.removeEventListener("pointerleave", leave);
+      canvas.removeEventListener("wheel", wheel);
+      canvas.removeEventListener("dblclick", dblclick);
+    };
+  }, []);
+
+  useEffect(() => { R.current.draw(); });
+  useEffect(() => {
+    const { m } = live.current;
+    if (!m) return;
+    const rows = st.view.ids?.flatMap(id => { const i = m.F.row.get(id); return i === undefined ? [] : [i]; }) ?? null;
+    R.current.fit(rows && rows.length ? rows : null, st.view.closeUp);
+  }, [st.view]);
+
+  return (
+    <div className="map" ref={wrapRef}>
+      <canvas ref={canvasRef} aria-label="Map of the papers; similar papers lie close together" />
+      <div className="tip" ref={tipRef} hidden />
+      <div className="zoom">
+        <button onClick={() => R.current.zoomBy(1.8)} aria-label="Zoom in" title="Zoom in">+</button>
+        <button onClick={() => R.current.zoomBy(1 / 1.8)} aria-label="Zoom out" title="Zoom out">−</button>
+        <button onClick={showAll} aria-label="Show all papers" title="Show all papers (Esc)">⤢</button>
+      </div>
+    </div>
+  );
+}

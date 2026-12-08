@@ -58,7 +58,7 @@ output already exists, so they can be stopped and rerun.
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
 | 3c | `step_3c_topics.py [--draft] [--limit N]` | `topic_tree.md` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
-| 5 | `step_5_cluster_ui.py` + `cluster_ui.html` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
+| 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
@@ -98,26 +98,38 @@ output already exists, so they can be stopped and rerun.
   tree 65-73% and 80-84%. PCA 50-D and the raw embeddings were less stable (34-53%) and were
   dropped: distances in that many dimensions barely separate clusters, so ward splits a
   near-continuum. Cluster only after strong reduction.
-- Step 5: a Flask server serves step 4's consensus trees with the paper data. `cluster_ui.html` does everything else in the
-  browser on a canvas. Two modes: a flat cut of the tree at one distance threshold, or drill-down,
-  which splits the papers level by level and opens any group into the next level (Esc or the
-  breadcrumb goes back up). The levels are chosen in order (default: topic, subtopic, new method): labels
-  (topic and subtopic from step 3c; new method: main/besides/none, or kind of knowledge, from step 3b) and other facets' largest clusters among the open group's
-  papers (e.g. goal, then the method tree inside each goal group); below them this facet's own tree
-  splits further (named 2, 2.3, 2.3.1, ...). Contribution is a hard split, not part of the embedding:
-  bge-m3 barely separates proposing from using a method, and a weighted mix would either be drowned
-  by topic or split by category anyway, only without names. A flat cut applies to the open group.
-  Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of UMAP). Also cluster shading, cluster gravity (pulling
-  points toward their cluster center), zoom and pan, zoom to a cluster from the table, paper titles
-  when zoomed in, and search. "Compare with facet" colors the points by another facet's clusters
-  (shading keeps this facet's) or by contribution category, adds each cluster's spread over them, and lists
-  "unexpected neighbours": pairs among each paper's 10 nearest in this facet that are least similar
-  in the other (z-scores; chapters of one book skipped). Search matches titles, authors and the names of new methods, or, by meaning, embeds the query
-  with bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity; "Similar papers"
-  ranks the facet by the selected paper's own embedding. An optional switch writes acronyms in the query out
-  the way the summaries do ('LES' -> 'large-eddy simulation (LES)'); `acronyms.py` mines ~790
-  short/long pairs from the summaries and vocabulary at startup (Schwartz-Hearst, with a
-  most-common-phrase fallback for forms like Cn2 or S2S).
+- Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
+  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`) and serves the app in `web/`
+  (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
+  browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes: a flat
+  cut of the tree at one distance threshold, or drill-down, which splits the papers level by level and
+  opens any group into the next level (Esc or the path above the map goes back up). The levels are
+  chosen in order (default: topic, subtopic, intent): labels (topic and subtopic from step 3c; from step
+  3b intent, new method main/besides/none, or kind of knowledge) and other facets' largest clusters
+  among the open group's papers (e.g. goal, then the method tree inside each goal group); below them
+  this facet's own tree splits further (named 2, 2.3, 2.3.1, ...). Intent is one verb per paper derived
+  from step 3b: develops (new method is the main contribution), else evaluates / applies / provides
+  data / reviews / documents from the kind of knowledge. Contribution is a hard split, not part of the
+  embedding: bge-m3 barely separates proposing from using a method, and a weighted mix would either be
+  drowned by topic or split by category anyway, only without names. A flat cut applies to the open
+  group. Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of
+  UMAP).
+- UI layout: the map fills the window; the cluster list (left) and the search results and color legend
+  (right) are floating panels that close with x and come back from buttons on the map (on a phone they
+  are sheets, one at a time). Clicking a paper opens its details in a pop-up (contribution with quoted
+  evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
+  on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
+  shading, "pull groups together" (gravity), zoom and pan, paper titles when zoomed in. "Color" colors
+  the points by a label or by another facet's clusters (shading keeps this facet's), shows each
+  cluster's spread over them, and for facets lists "unexpected neighbours": pairs among each paper's 10
+  nearest in this facet that are least similar in the other (z-scores; chapters of one book skipped).
+  Search matches titles, authors and the names of new methods, or, by meaning, embeds the query with
+  bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity. An optional switch writes
+  acronyms in the query out the way the summaries do ('LES' -> 'large-eddy simulation (LES)');
+  `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
+  (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
+- Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
+  so renaming on /tree shows on the map at once; saving the tree rebuilds the payload.
 
 `mcp_server.py` serves the same data read-only to other LLMs over MCP (stdio by default; `.mcp.json`
 registers it for Claude Code in this repo; `--http --host <ip>` serves streamable HTTP on :8060/mcp).
@@ -139,7 +151,9 @@ CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on GPU
 CUDA_VISIBLE_DEVICES=2 uv run python step_3_summarize.py --limit 20
 uv run python step_3c_topics.py [--draft]                          # topic tree, then assignments
 CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
+(cd web && npm install && npm run build)                          # UI, after every change in web/
 uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>
+(cd web && npm run dev)                                           # UI with live reload on :5173, API from :8050
 uv run python mcp_server.py --http --host $(tailscale ip -4)      # MCP for other LLMs, :8060/mcp
 CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale; /tree edits the topic tree
 ```
@@ -157,6 +171,7 @@ each GPU's memory, so they cannot run at the same time.
   - Root: Python 3.14, docling, torch from the cu126 index.
   - `vllm_server/`: Python 3.13, vLLM 0.32 cu129 wheel, torch/torchaudio/torchcodec from the
     cu129 index. PyPI builds of those need CUDA 13.
+- Node 24 (nvm) for the UI in `web/`; `web/dist` is built locally and not committed.
 - Models: `ibm-granite/granite-docling-258M` (step 1), `Qwen/Qwen3.8-27B-FP8` served as
   `qwen3.8-27b` (steps 2 and 3), `BAAI/bge-m3` (steps 2 and 4).
 

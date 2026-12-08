@@ -1,0 +1,112 @@
+// The bar above the map: facet, search, coloring and the panel switches.
+import { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { setColorBy, setFacet, setQuery, useStore } from "../store";
+import { Help } from "./Help";
+
+const PLACEHOLDER = {
+  words: "Search titles, authors, new methods…",
+  meaning: "Describe what you look for, e.g. closure for stable boundary layers",
+};
+
+function SearchBox() {
+  const s = useStore(useShallow(s => ({ query: s.query })));
+  const kind = s.query.kind === "similar" ? "meaning" : s.query.kind;
+  const [text, setText] = useState(s.query.kind === "similar" ? "" : s.query.q);
+  const input = useRef<HTMLInputElement>(null), timer = useRef(0);
+
+  useEffect(() => { if (s.query.kind === "similar" || !s.query.q) setText(s.query.kind === "similar" ? "" : s.query.q); }, [s.query]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) { e.preventDefault(); input.current?.focus(); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const submit = (q: string, k: "words" | "meaning", delay: number) => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setQuery({ kind: k, q }), delay);
+  };
+  return (
+    <div className="search">
+      <div className="seg small" role="radiogroup" aria-label="Search by">
+        {(["words", "meaning"] as const).map(k => (
+          <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""}
+            onClick={() => submit(text, k, 0)}>{k === "words" ? "Words" : "Meaning"}</button>
+        ))}
+      </div>
+      <input ref={input} type="search" value={text} placeholder={PLACEHOLDER[kind]} aria-label="Search"
+        onChange={e => { setText(e.target.value); submit(e.target.value, kind, kind === "meaning" ? 450 : 120); }}
+        onKeyDown={e => { if (e.key === "Enter") submit(text, kind, 0); if (e.key === "Escape") { e.stopPropagation(); input.current?.blur(); } }} />
+      <Help>
+        <b>Words</b> finds the text in titles, authors and the names of new methods.<br />
+        <b>Meaning</b> ranks the papers by how close their summary of the map's facet is to your description, so the
+        same query finds different papers in Goal and in Method. Matches are circled on the map. Press / to search.
+      </Help>
+    </div>
+  );
+}
+
+export function TopBar() {
+  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, facet: s.facet, colorBy: s.colorBy })));
+  if (!s.D) return null;
+  const D = s.D;
+  const facets = D.facet_order.filter(f => D.facets[f]);
+  return (
+    <header className="topbar">
+      <div className="brand">Library map</div>
+
+      <div className="group">
+        <div className="seg" role="radiogroup" aria-label="Facet">
+          {facets.map(f => (
+            <button key={f} role="radio" aria-checked={s.facet === f} className={s.facet === f ? "on" : ""} onClick={() => setFacet(f)}>
+              {D.facet_names[f]}
+            </button>
+          ))}
+        </div>
+        <Help>
+          Each paper has a short summary per facet: what it studies (Goal), how (Method), its named datasets, the kind of
+          data and regime, and its findings. The map places papers with similar summaries of the chosen facet close
+          together, and the clusters follow that facet.
+        </Help>
+      </div>
+
+      <SearchBox />
+
+      <div className="group">
+        <label className="select">
+          <span>Color</span>
+          <select value={s.colorBy} onChange={e => setColorBy(e.target.value)}>
+            <option value="">by cluster</option>
+            <optgroup label="Labels">
+              {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>by {l.name.toLowerCase()}</option>)}
+            </optgroup>
+            <optgroup label="Another facet's clusters">
+              {facets.filter(f => f !== s.facet).map(f => <option key={f} value={f}>by {D.facet_names[f].toLowerCase()} clusters</option>)}
+            </optgroup>
+          </select>
+        </label>
+        <Help>
+          Colors the points by a label (topic, subtopic, intent, new method, kind of knowledge) or by another facet's
+          clusters, while the shading keeps this facet's clusters. A group with many colors holds papers alike in this
+          facet but different in the other: good places to find links between fields. A legend appears on the right.
+        </Help>
+      </div>
+
+      <span className="grow" />
+
+      <div className="group toggles">
+        <a className="btn" href="tree" title="Edit the topic tree">Topic tree</a>
+        <Help label="How to use the map">
+          <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
+          click it for the details. Click a group's name on the map or in the cluster list to open it (drill-down) or
+          zoom to it (flat). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
+          <b>Keys:</b> Esc goes back a level or closes the pop-up; / starts a search.<br />
+          <b>Topic tree:</b> edit the topics; step 3c then reassigns the papers.
+        </Help>
+      </div>
+    </header>
+  );
+}

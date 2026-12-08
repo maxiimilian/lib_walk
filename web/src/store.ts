@@ -1,0 +1,224 @@
+import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
+import { ApiError, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair } from "./api";
+import { buildLabels, type Labels } from "./lib/labels";
+import { clampThreshold, computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
+
+export type Query = { kind: "words" | "meaning"; q: string } | { kind: "similar"; paper: string };
+export type Result = { id: string; score: number | null };
+/** Asks the map to show these papers (null: the open group) */
+export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
+export type Panel = "clusters" | "legend" | "neighbours" | "results";
+
+type State = {
+  D: Data | null;
+  L: Labels;
+  error: string;
+  // clustering
+  facet: string; mode: Mode; levels: string[]; path: Crumb[];
+  perLevel: number; minSize: number; threshold: number | null; gravity: number;
+  // coloring and highlighting
+  colorBy: string; legendCat: number | null; focus: number; hoverCluster: number;
+  // papers
+  selected: string | null; partner: string | null; dialog: boolean;
+  // search
+  query: Query; results: Result[] | null; searchNote: string; expand: boolean; topK: number;
+  bridges: Pair[] | null; bridgesNote: string;
+  panels: Record<Panel, boolean>;
+  view: ViewRequest;
+  saveNote: string;
+};
+
+const initial: State = {
+  D: null, L: {}, error: "",
+  facet: "", mode: "drill", levels: ["@topic", "@subtopic", "@intent"], path: [],
+  perLevel: 6, minSize: 5, threshold: null, gravity: 0,
+  colorBy: "", legendCat: null, focus: -1, hoverCluster: -1,
+  selected: null, partner: null, dialog: false,
+  query: { kind: "words", q: "" }, results: null, searchNote: "", expand: true, topK: 20,
+  bridges: null, bridgesNote: "",
+  // On a phone the cluster list would cover half the map, so it starts closed there.
+  panels: { clusters: typeof window === "undefined" || window.innerWidth >= 760, legend: true, neighbours: false, results: false },
+  view: { seq: 0, ids: null },
+  saveNote: "",
+};
+
+export const useStore = create<State>(() => initial);
+const set = useStore.setState, get = useStore.getState;
+
+// ---------- the model on screen, recomputed only when its inputs change ----------
+let cache: { deps: unknown[]; model: Model } | null = null;
+export function getModel(s: State = get()): Model | null {
+  if (!s.D || !s.facet) return null;
+  const deps = [s.D, s.L, s.facet, s.mode, s.levels, s.path, s.perLevel, s.minSize, s.threshold, s.colorBy];
+  if (cache && cache.deps.every((d, i) => d === deps[i])) return cache.model;
+  const model = computeModel(s.D, s.L, s);
+  cache = { deps, model };
+  return model;
+}
+export const useModel = () => useStore(useShallow(s => ({ m: getModel(s) }))).m;
+
+const showOpenGroup = () => set(s => ({ view: { seq: s.view.seq + 1, ids: null } }));
+const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: s.view.seq + 1, ids, closeUp } }));
+
+// ---------- actions ----------
+export function init(D: Data) {
+  const facet = D.facet_order.find(f => D.facets[f])!;
+  set({ D, L: buildLabels(D.topic_tree), facet });
+  showOpenGroup();
+}
+
+export function setFacet(facet: string) {
+  const s = get();
+  if (facet === s.facet || !s.D) return;
+  set({
+    facet, path: [], focus: -1, legendCat: null, partner: null, bridges: null, bridgesNote: "",
+    colorBy: s.colorBy === facet ? "" : s.colorBy,
+    threshold: s.threshold === null ? null : clampThreshold(s.D.facets[facet], s.threshold),
+  });
+  if (s.query.kind !== "words") runSearch(); else refreshWordSearch();
+  showOpenGroup();
+}
+
+export function setMode(mode: Mode) {
+  set({ mode, focus: -1 });  // the open group stays open
+  showOpenGroup();
+}
+export function setLevels(levels: string[]) {
+  set({ levels, path: [], focus: -1 });
+  showOpenGroup();
+}
+export const setSetting = (patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) => set(patch);
+
+export function openCluster(k: number) {
+  const m = getModel(), s = get();
+  if (!m) return;
+  if (s.mode === "flat") {
+    const focus = s.focus === k ? -1 : k;
+    set({ focus });
+    if (focus < 0) showOpenGroup(); else showPapers(m.clusters[k].members.map(i => m.F.ids[i]));
+    return;
+  }
+  const c = m.clusters[k];
+  if (c.members.length < 2) return;
+  set({ path: [...s.path, { name: c.name, short: c.short, members: c.members }], focus: -1, hoverCluster: -1 });
+  showOpenGroup();
+}
+export function goUp(level: number) {
+  const s = get();
+  if (level >= s.path.length) return;
+  set({ path: s.path.slice(0, level), focus: -1 });
+  showOpenGroup();
+}
+/** Esc on the map: unfocus, then go up a level, then show everything. */
+export function back() {
+  const s = get();
+  if (s.focus >= 0) { set({ focus: -1 }); showOpenGroup(); }
+  else if (s.path.length) goUp(s.path.length - 1);
+  else showOpenGroup();
+}
+export const showAll = () => { set({ focus: -1 }); if (get().path.length) goUp(0); else showOpenGroup(); };
+
+export function setColorBy(colorBy: string) {
+  set(s => ({ colorBy, legendCat: null, bridges: null, bridgesNote: "", partner: null,
+    panels: { ...s.panels, legend: !!colorBy, neighbours: false } }));
+}
+export const setLegendCat = (c: number | null) => set(s => ({ legendCat: s.legendCat === c ? null : c }));
+export const setHoverCluster = (k: number) => set({ hoverCluster: k });
+export const togglePanel = (p: Panel, open?: boolean) => set(s => ({ panels: { ...s.panels, [p]: open ?? !s.panels[p] } }));
+
+/** Select a paper and show its details; opens the whole facet if the paper is outside the open group. */
+export function openPaper(id: string, opts: { zoom?: boolean; partner?: string | null } = {}) {
+  const m = getModel(), s = get();
+  if (!m) return;
+  const row = m.F.row.get(id);
+  if (row !== undefined && m.labels[row] === HIDDEN) set({ path: [] });
+  if (s.focus >= 0 && row !== undefined && m.labels[row] !== s.focus) set({ focus: -1 });
+  set({ selected: id, partner: opts.partner ?? null, dialog: true });
+  if (opts.zoom) showPapers(opts.partner ? [id, opts.partner] : [id], !opts.partner);
+}
+export const closeDialog = () => set({ dialog: false });
+export function showOnMap(id: string) {
+  set({ dialog: false, selected: id });
+  const m = getModel();
+  const row = m?.F.row.get(id);
+  if (m && row !== undefined && m.labels[row] === HIDDEN) set({ path: [] });
+  showPapers([id], true);
+}
+
+// ---------- search ----------
+let searchSeq = 0;
+function refreshWordSearch() {
+  const s = get(), q = s.query.kind === "words" ? s.query.q.trim().toLowerCase() : "";
+  if (!s.D || !q) { set({ results: null, searchNote: "" }); return; }
+  const F = s.D.facets[s.facet];
+  const results = F.ids.filter(id => {
+    const p = s.D!.papers[id];
+    return [p.title, ...p.authors, p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q);
+  }).map(id => ({ id, score: null }));
+  set({ results, searchNote: `${results.length} papers match` });
+}
+
+const narrow = () => window.innerWidth < 760;
+
+export function setQuery(query: Query) {
+  set(s => ({ query, panels: { ...s.panels, results: true, clusters: s.panels.clusters && !narrow() } }));
+  runSearch();
+}
+
+export async function runSearch() {
+  const s = get(), Q = s.query, seq = ++searchSeq;
+  if (Q.kind === "words") { refreshWordSearch(); return; }
+  if (Q.kind === "meaning" && !Q.q.trim()) { set({ results: null, searchNote: "" }); return; }
+  const F = s.D!.facets[s.facet];
+  set({ searchNote: "Searching…" });
+  try {
+    const r = await searchFacet(s.facet, Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q, expand: s.expand });
+    if (seq !== searchSeq) return;
+    const results = r.scores.map((score, i) => ({ id: F.ids[i], score }))
+      .filter(x => Q.kind !== "similar" || x.id !== Q.paper)
+      .sort((a, b) => b.score - a.score).slice(0, get().topK);
+    const name = get().D!.facet_names[s.facet].toLowerCase();
+    set({ results, searchNote: r.query && Q.kind === "meaning" && r.query !== Q.q ? `Searched ${name} for: ${r.query}` : `Closest by ${name}` });
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    const status = e instanceof ApiError ? e.status : 0;
+    set({ results: null, searchNote: status === 503 ? "The search model is still loading; try again in a few seconds."
+      : status === 404 ? "This paper has no summary in this facet." : "Search failed." });
+  }
+}
+
+export function findSimilar(id: string, facet: string) {
+  set({ dialog: false });
+  setFacet(facet);
+  setQuery({ kind: "similar", paper: id });
+}
+export const clearSearch = () => { searchSeq++; set(s => ({ query: { kind: s.query.kind === "similar" ? "words" : s.query.kind, q: "" }, results: null, searchNote: "" })); };
+
+// ---------- unexpected neighbours ----------
+export async function loadNeighbours() {
+  const s = get(), facet = s.facet, other = s.colorBy;
+  set(st => ({ bridgesNote: "Searching…", bridges: null, panels: { ...st.panels, neighbours: true } }));
+  try {
+    const bridges = await unexpectedNeighbours(facet, other);
+    if (get().facet === facet && get().colorBy === other) set({ bridges, bridgesNote: "" });
+  } catch {
+    set({ bridgesNote: "Search failed." });
+  }
+}
+
+// ---------- saving ----------
+export async function save() {
+  const s = get(), m = getModel();
+  if (!m || !s.D) return;
+  const clusters = Object.fromEntries(m.F.ids.flatMap((id, i) => {
+    const k = m.labels[i];
+    return k === HIDDEN ? [] : [[id, k < 0 ? -1 : m.clusters[k].name]];
+  }));
+  const common = { facet: s.facet, mode: s.mode, levels: levelsOf(s.D, s.L, s), parent: s.path.at(-1)?.name ?? null, min_size: s.minSize };
+  const body = s.mode === "drill"
+    ? { ...common, clusters_per_level: s.perLevel, clusters }
+    : { ...common, threshold: m.threshold, clusters };
+  set({ saveNote: "Saving…" });
+  try { set({ saveNote: await saveClusters(body) }); } catch (e) { set({ saveNote: (e as Error).message }); }
+}
