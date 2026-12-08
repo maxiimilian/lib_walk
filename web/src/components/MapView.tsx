@@ -223,8 +223,13 @@ export function MapView() {
       }
       ctx.globalAlpha = 1;
       if (inView.length <= TITLE_LIMIT) {
+        // While search results, the assistant's papers or a legend category are picked out, only they get titles
+        // (and the open paper and its partner).
+        const legend = st.legendCat !== null && m.cmp !== null;
+        const titled = matches === null && !legend ? inView : inView.filter(i =>
+          i === selected || i === partner || ((matches === null || matches.has(i)) && (!legend || m.cmp![i] === st.legendCat)));
         ctx.font = "11.5px Inter, system-ui, sans-serif";
-        for (const i of inView) {
+        for (const i of titled) {
           const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
           const t = live.current.st.D!.papers[m.F.ids[i]].title, label = t.length > 48 ? t.slice(0, 46) + "…" : t;
           const w = ctx.measureText(label).width, box = [sx + r + 4, sy - 7, sx + r + 4 + w, sy + 7];
