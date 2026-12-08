@@ -147,7 +147,8 @@ output already exists, so they can be stopped and rerun.
   own message format and only appended to; switching provider starts over. Each message carries a `<view>` note of
   what the map shows; an app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until
   the next search); answers
-  link papers as `paper:<id>`, which open the pop-up.
+  link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links become URLs of this
+  server; the Clipboard API needs https, so over plain http it falls back to `execCommand`).
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload.
 

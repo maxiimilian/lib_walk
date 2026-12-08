@@ -56,6 +56,38 @@ function ToolRow({ it }: { it: Extract<Item, { kind: "tool" }> }) {
   );
 }
 
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {  // no Clipboard API outside https and localhost, e.g. on the Tailscale address
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand("copy");
+    t.remove();
+    if (!ok) throw new Error("copy refused");
+  }
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [state, setState] = useState<"" | "done" | "failed">("");
+  const copy = () => {
+    // paper:ID links mean nothing outside this page; point them at the paper's URL here
+    const md = text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}/paper/${encodeURIComponent(id)})`);
+    copyText(md).then(() => setState("done"), () => setState("failed"));
+    setTimeout(() => setState(""), 1500);
+  };
+  return (
+    <button className="copy" onClick={copy} title="Copy this reply as Markdown" aria-label="Copy as Markdown">
+      {state === "done" ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+        : <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="12" rx="1.5" /><path d="M6 2.5h4v2H6z" /></svg>}
+      {state === "done" ? "Copied" : state === "failed" ? "Could not copy" : "Copy as Markdown"}
+    </button>
+  );
+}
+
 function Chat() {
   const s = useChat(useShallow(s => ({ items: s.items, busy: s.busy, settings: s.settings })));
   const [text, setText] = useState("");
@@ -93,7 +125,12 @@ function Chat() {
         )}
         {s.items.map((it, i) =>
           it.kind === "user" ? <div key={i} className="msg user">{it.text}</div>
-          : it.kind === "assistant" ? <div key={i} className="msg bot"><Markdown remarkPlugins={[remarkGfm]} components={MD} urlTransform={urlTransform}>{it.text}</Markdown></div>
+          : it.kind === "assistant" ? (
+            <div key={i} className="reply">
+              <div className="msg bot"><Markdown remarkPlugins={[remarkGfm]} components={MD} urlTransform={urlTransform}>{it.text}</Markdown></div>
+              {!(s.busy && i === s.items.length - 1) && <CopyButton text={it.text} />}
+            </div>
+          )
           : it.kind === "tool" ? <ToolRow key={i} it={it} />
           : <div key={i} className="msg note">{it.text}</div>)}
         {s.busy && s.items.at(-1)?.kind !== "assistant" && <div className="typing" aria-label="Working"><i /><i /><i /></div>}
