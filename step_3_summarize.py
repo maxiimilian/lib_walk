@@ -8,18 +8,16 @@ import re
 from typing import Annotated
 
 from docling_core.types.doc import DoclingDocument
-from openai import OpenAI
 from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 from transformers import AutoTokenizer
 
+import llm
 from step_2_build_vocab import CACHE_PATH, VOCAB_PATH, entry_lookup
 
 INPUT_DIR = Path("data/2_lib_json")
 OUTPUT_DIR = Path("data/4_summaries")
 
-LLM_URL = "http://localhost:8001/v1"  # start_vllm_qwen.sh
-MODEL = "qwen3.8-27b"
 TOKENIZER = "Qwen/Qwen3.8-27B-FP8"
 SAVE_REASONING = False  # Set True if you want to inspect the scratchpad later
 
@@ -29,9 +27,8 @@ HEAD_FRACTION = 0.75  # Of a truncated paper, keep this share from the start and
 MAX_TOKENS = 3072     # Per summary
 MAX_DATASETS = 8      # Caps the list so constrained decoding cannot run on forever
 MAX_DATASET_CHARS = 80  # Per dataset name; keeps the model from writing its deliberation into the list
-LLM_CONCURRENCY = 32  # Requests in flight; vLLM batches them on the GPUs
+LLM_CONCURRENCY = 32  # Requests in flight; vLLM batches them on the GPUs (LLM_CONCURRENCY in the environment caps it)
 
-client = OpenAI(base_url=LLM_URL, api_key="not-needed", max_retries=3, timeout=1200)
 tokenizer = AutoTokenizer.from_pretrained(TOKENIZER)
 
 REF_HEADING_RE = re.compile(
@@ -175,22 +172,11 @@ def truncate(md: str) -> str:
 
 def summarize_paper(doc_path: Path, vocab: list[dict]) -> PaperSummary:
     system_prompt = SYSTEM_TEMPLATE.format(field_block=FIELD_BLOCK, vocab_block=vocab_block(vocab))
-    resp = client.chat.completions.parse(
-        model=MODEL,
-        temperature=0.1,
-        max_tokens=MAX_TOKENS,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": load_clean_markdown(doc_path)},
-        ],
-        response_format=PaperSummary,
-        # Qwen3 thinks by default; with thinking on, the answer comes back empty.
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-    )
-    parsed = resp.choices[0].message.parsed
-    if parsed is None:
-        raise ValueError(f"no parsable response (refusal: {resp.choices[0].message.refusal})")
-    return parsed
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": load_clean_markdown(doc_path)},
+    ]
+    return llm.parse(messages, PaperSummary, MAX_TOKENS)
 
 
 def main(limit: int | None = None) -> None:
@@ -211,7 +197,7 @@ def main(limit: int | None = None) -> None:
         return
 
     exclude = set() if SAVE_REASONING else {"reasoning"}
-    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+    with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
         futures = {pool.submit(summarize_paper, p, paper_vocab[p.stem]): p for p in pending}
         for fut in tqdm(as_completed(futures), total=len(futures), desc="Summarizing papers", unit="paper"):
             doc_path = futures[fut]

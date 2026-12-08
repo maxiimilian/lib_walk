@@ -60,6 +60,13 @@ output already exists, so they can be stopped and rerun.
 | 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
+- LLM steps (2, 3, 3b, 3c) call the model through `llm.py`: the local vLLM server by default, or OpenRouter with
+  `LLM_PROVIDER=openrouter OPENROUTER_API_KEY=... LLM_MODEL=<model id>` (`LLM_BASE_URL` points at any other OpenAI-style
+  server, `LLM_CONCURRENCY` caps requests in flight). Answers are pydantic models decoded with a JSON schema; on
+  OpenRouter `provider.require_parameters` keeps requests on providers with structured outputs, and reasoning is off
+  (`LLM_REASONING` sets the effort; reasoning counts against max_tokens, so it adds headroom). Each run prints the tokens
+  used (and OpenRouter's cost). Outputs do not record the model, and summaries from a different model word things
+  differently, so switching models for new papers alone would split clusters by model.
 - Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
   Qwen splits each group into vocabulary entries (canonical, aliases, definition), merging only
@@ -170,6 +177,7 @@ database, step 4 guesses the title from the docling JSON.
 ```bash
 CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on GPU 2, port 8001
 CUDA_VISIBLE_DEVICES=2 uv run python step_3_summarize.py --limit 20
+LLM_PROVIDER=openrouter OPENROUTER_API_KEY=... LLM_MODEL=<id> uv run python step_3_summarize.py  # no GPU
 uv run python step_3c_topics.py [--draft]                          # topic tree, then assignments
 CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
 (cd web && npm install && npm run build)                          # UI, after every change in web/

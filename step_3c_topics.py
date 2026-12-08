@@ -23,7 +23,8 @@ from pydantic import BaseModel, Field, StringConstraints
 from scipy.cluster.hierarchy import fcluster
 from tqdm import tqdm
 
-from step_3_summarize import MODEL, OUTPUT_DIR as SUMMARY_DIR, client
+import llm
+from step_3_summarize import OUTPUT_DIR as SUMMARY_DIR
 from step_4_embed import DOCLING_DIR, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, guess_title
 from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, tree_hash
 from zotero_db import load_metadata
@@ -94,17 +95,8 @@ def draft_tree() -> list[dict]:
         titles = [papers[i]["title"] for i in rng.sample(members, min(DRAFT_TITLES, len(members)))]
         blocks.append(f"Group {n} ({len(members)} papers)\nTerms: {'; '.join(terms)}\nTitles:\n"
                       + "\n".join(f"- {t}" for t in titles))
-    resp = client.chat.completions.parse(
-        model=MODEL,
-        temperature=0.3,
-        max_tokens=4096,
-        messages=[{"role": "system", "content": DRAFT_PROMPT}, {"role": "user", "content": "\n\n".join(blocks)}],
-        response_format=Tree,
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-    )
-    tree = resp.choices[0].message.parsed
-    if tree is None:
-        raise ValueError(f"no parsable tree (refusal: {resp.choices[0].message.refusal})")
+    messages = [{"role": "system", "content": DRAFT_PROMPT}, {"role": "user", "content": "\n\n".join(blocks)}]
+    tree = llm.parse(messages, Tree, 4096, temperature=0.3)
     return [t.model_dump() for t in tree.topics] + [OTHER]
 
 
@@ -145,18 +137,7 @@ def paper_text(paper_id: str, summary: dict, metadata: dict) -> str:
 
 
 def assign_paper(text: str, system: str, model: type[BaseModel]) -> BaseModel:
-    resp = client.chat.completions.parse(
-        model=MODEL,
-        temperature=0.1,
-        max_tokens=MAX_TOKENS,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": text}],
-        response_format=model,
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-    )
-    parsed = resp.choices[0].message.parsed
-    if parsed is None:
-        raise ValueError(f"no parsable response (refusal: {resp.choices[0].message.refusal})")
-    return parsed
+    return llm.parse([{"role": "system", "content": system}, {"role": "user", "content": text}], model, MAX_TOKENS)
 
 
 def is_current(path: Path, version: str) -> bool:
@@ -186,7 +167,7 @@ def main(draft: bool, limit: int | None = None) -> None:
         return
 
     metadata = load_metadata()
-    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+    with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
         futures = {
             pool.submit(assign_paper, paper_text(p.stem, json.loads(p.read_text(encoding="utf-8")), metadata), system, model): p
             for p in pending

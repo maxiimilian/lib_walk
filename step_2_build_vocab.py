@@ -15,11 +15,12 @@ from pathlib import Path
 import re
 
 from docling_core.types.doc import DoclingDocument
-from openai import OpenAI
 from pydantic import BaseModel, Field
 from sentence_transformers import SentenceTransformer
 from sklearn.cluster import AgglomerativeClustering
 from tqdm import tqdm
+
+import llm
 
 INPUT_DIR = Path("data/2_lib_json")
 OUTPUT_DIR = Path("data/3_vocab")
@@ -27,8 +28,6 @@ CACHE_PATH = OUTPUT_DIR / "raw_terms_cache.json"
 CANON_CACHE_PATH = OUTPUT_DIR / "canonical_cache.json"
 VOCAB_PATH = OUTPUT_DIR / "vocabulary.json"
 
-LLM_URL = "http://localhost:8001/v1"  # start_vllm_qwen.sh
-MODEL = "qwen3.8-27b"
 EMBED_MODEL = "BAAI/bge-m3"
 
 MAX_CHARS = 12_000
@@ -42,7 +41,6 @@ CLUSTER_BATCH_SIZE = 25   # Candidate clusters per LLM call
 CHECK_BATCH_SIZE = 20     # Vocabulary entries per alias check call
 
 FACETS = ("goals", "methods", "data_regimes")
-client = OpenAI(base_url=LLM_URL, api_key="not-needed", max_retries=3, timeout=600)
 
 
 class PaperTerms(BaseModel):
@@ -81,19 +79,7 @@ def norm(term: str) -> str:
 
 
 def parse(messages: list[dict], response_format: type[BaseModel], max_tokens: int = MAX_TOKENS) -> BaseModel:
-    resp = client.chat.completions.parse(
-        model=MODEL,
-        temperature=0.0,
-        max_tokens=max_tokens,
-        messages=messages,
-        response_format=response_format,
-        # Qwen3 thinks by default; with thinking on, the answer comes back empty.
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-    )
-    parsed = resp.choices[0].message.parsed
-    if parsed is None:
-        raise ValueError(f"no parsable response (refusal: {resp.choices[0].message.refusal})")
-    return parsed
+    return llm.parse(messages, response_format, max_tokens, temperature=0.0)
 
 
 def extract_terms(doc_path: Path) -> dict[str, list[str]]:
@@ -220,7 +206,7 @@ def remove_rejected_aliases(facet: str, entries: list[VocabEntry], canon_cache: 
         for b in batches
     ]
     todo = [(k, b) for k, b in zip(batch_keys, batches) if k not in canon_cache]
-    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+    with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
         futures = {pool.submit(check_aliases, facet, b): k for k, b in todo}
         for fut in tqdm(as_completed(futures), total=len(futures), desc=f"Checking {facet} aliases", unit="batch"):
             try:
@@ -355,7 +341,7 @@ def canonicalize_facet(
     batch_keys = [hashlib.sha256(json.dumps([facet, b, CANON_PROMPT]).encode()).hexdigest() for b in batches]
     todo = [(k, b) for k, b in zip(batch_keys, batches) if k not in canon_cache]
 
-    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+    with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
         futures = {pool.submit(canonicalize_batch, facet, b): k for k, b in todo}
         for fut in tqdm(as_completed(futures), total=len(futures), desc=f"Canonicalizing {facet}", unit="batch"):
             try:
@@ -395,7 +381,7 @@ def main(rebuild: bool = False) -> None:
     pending = [p for p in sorted(INPUT_DIR.glob("*.json")) if p.stem not in cache]
     new = []
     if pending:
-        with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+        with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
             futures = {pool.submit(extract_terms, p): p for p in pending}
             for fut in tqdm(as_completed(futures), total=len(futures), desc="Extracting terms", unit="paper"):
                 doc_path = futures[fut]

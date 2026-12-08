@@ -18,7 +18,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 
-from step_3_summarize import INPUT_DIR, MODEL, client, load_clean_markdown, tokenizer
+import llm
+from step_3_summarize import INPUT_DIR, load_clean_markdown, tokenizer
 
 OUTPUT_DIR = Path("data/4_contributions")
 
@@ -101,21 +102,8 @@ def excerpt(doc_path: Path) -> str:
 
 
 def label_paper(doc_path: Path) -> Contribution:
-    resp = client.chat.completions.parse(
-        model=MODEL,
-        temperature=0.1,
-        max_tokens=MAX_TOKENS,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": excerpt(doc_path)},
-        ],
-        response_format=Contribution,
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-    )
-    parsed = resp.choices[0].message.parsed
-    if parsed is None:
-        raise ValueError(f"no parsable response (refusal: {resp.choices[0].message.refusal})")
-    return parsed
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": excerpt(doc_path)}]
+    return llm.parse(messages, Contribution, MAX_TOKENS)
 
 
 def main(limit: int | None = None) -> None:
@@ -126,7 +114,7 @@ def main(limit: int | None = None) -> None:
         print("No new papers to label.")
         return
 
-    with ThreadPoolExecutor(LLM_CONCURRENCY) as pool:
+    with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
         futures = {pool.submit(label_paper, p): p for p in pending}
         for fut in tqdm(as_completed(futures), total=len(futures), desc="Labelling contributions", unit="paper"):
             doc_path = futures[fut]
