@@ -5,6 +5,7 @@ import { llmName } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
 import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, useModel, useStore } from "../store";
 import { Help } from "./Help";
+import { Panel } from "./Panel";
 import { ThresholdCurve } from "./ThresholdCurve";
 
 function Slider({ label, help, value, min, max, step = 1, shown, onChange }: {
@@ -65,16 +66,13 @@ export function ClusterPanel() {
   const [lo, hi] = thresholdRange(m.F);
 
   return (
-    <aside className="panel panel-left" aria-label="Clusters">
-      <header className="panel-head">
-        <h2>Clusters <span className="count">{m.clusters.length}</span></h2>
-        <Help>
-          The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to
-          {drill ? " open it and split it further" : " zoom in"}. You can also click a group's name on the map.
-        </Help>
-        <span className="grow" />
-        <button className="icon" aria-label="Hide the cluster list" title="Hide" onClick={() => togglePanel("clusters", false)}>×</button>
-      </header>
+    <Panel id="clusters" label="Clusters" className="panel-left" title="Clusters" count={m.clusters.length}
+      onClose={() => togglePanel("clusters", false)} closeLabel="Hide the cluster list"
+      help={<>
+        The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to
+        {drill ? " open it and split it further" : " zoom in"}. You can also click a group's name on the map. – folds the
+        list to its title; × hides it (a button on the map brings it back).
+      </>}>
 
       <div className="panel-section">
         <div className="seg-row">
@@ -161,6 +159,6 @@ export function ClusterPanel() {
         <Help>Writes the papers on screen with their group names to data/6_clusters/ as JSON (one file per facet and open group).</Help>
         <span className="note">{s.saveNote}</span>
       </footer>
-    </aside>
+    </Panel>
   );
 }

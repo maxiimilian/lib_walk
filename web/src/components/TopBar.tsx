@@ -71,7 +71,7 @@ export function TopBar() {
       </div>
 
       {s.page === "map" && <>
-        <div className="group">
+        <div className="group facets">
           <div className="seg" role="radiogroup" aria-label="Facet">
             {facets.map(f => (
               <button key={f} role="radio" aria-checked={s.facet === f} className={s.facet === f ? "on" : ""} onClick={() => setFacet(f)}>

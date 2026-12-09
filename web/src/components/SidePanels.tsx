@@ -6,6 +6,7 @@ import {
   clearSearch, isShown, loadNeighbours, openPaper, setColorBy, setLegendCat, setSetting, runSearch, togglePanel, useModel, useStore,
 } from "../store";
 import { Help } from "./Help";
+import { Panel } from "./Panel";
 
 export function ResultsPanel() {
   const m = useModel();
@@ -15,12 +16,8 @@ export function ResultsPanel() {
   const similar = s.query.kind === "similar" ? s.D.papers[s.query.paper] : null;
   const ranked = s.query.kind === "meaning" || s.query.kind === "similar";
   return (
-    <section className="panel" aria-label="Search results">
-      <header className="panel-head">
-        <h2>{similar ? "Similar papers" : s.query.kind === "list" ? "From the assistant" : "Search results"}</h2>
-        <span className="grow" />
-        <button className="icon" aria-label="Clear the search" title="Clear the search" onClick={clearSearch}>×</button>
-      </header>
+    <Panel id="results" label="Search results" title={similar ? "Similar papers" : s.query.kind === "list" ? "From the assistant" : "Search results"}
+      count={s.results?.length} onClose={clearSearch} closeLabel="Clear the search">
       {similar && <p className="sub">to <i>{similar.title}</i></p>}
       {s.note && <p className="sub">{s.note}</p>}
       {ranked && (
@@ -53,54 +50,29 @@ export function ResultsPanel() {
           );
         })}
       </ol>
-    </section>
-  );
-}
-
-/** – folds the legend to its title and keeps the coloring, + unfolds it; × ends the coloring. */
-function LegendButtons({ open = true }: { open?: boolean }) {
-  return (
-    <>
-      {open
-        ? <button className="icon" aria-label="Fold the legend" title="Fold (keep the colors)" onClick={() => togglePanel("legend", false)}>–</button>
-        : <button className="icon" aria-label="Unfold the legend" title="Unfold" onClick={() => togglePanel("legend", true)}>+</button>}
-      <button className="icon" aria-label="Stop coloring" title="Close (back to cluster colors)" onClick={() => setColorBy("")}>×</button>
-    </>
+    </Panel>
   );
 }
 
 export function LegendPanel() {
   const m = useModel();
-  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, colorBy: s.colorBy, cat: s.legendCat, open: s.panels.legend, facet: s.facet,
-    neighbours: s.panels.neighbours })));
+  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, colorBy: s.colorBy, cat: s.legendCat, facet: s.facet,
+    neighbours: s.panels.neighbours, folded: s.folded.legend })));
   if (!m || !s.D || !m.cmp) return null;
   const label = s.L[s.colorBy], name = label ? label.name : `${s.D.facet_names[s.colorBy]} clusters`;
-  if (!s.open) return (
-    <section className="panel legend-panel folded" aria-label="Color legend, folded">
-      <header className="panel-head">
-        <button className="link fold-title" onClick={() => togglePanel("legend", true)}><h2>Colored by {name.toLowerCase()}</h2></button>
-        <span className="grow" />
-        <LegendButtons open={false} />
-      </header>
-    </section>
-  );
-  if (s.neighbours) return <NeighboursPanel />;
+  if (s.neighbours && !s.folded) return <NeighboursPanel />;
   const counts = new Map<number, number>();
   m.cmp.forEach((c, i) => { if (m.labels[i] >= -1) counts.set(c, (counts.get(c) ?? 0) + 1); });
   const cats = [...m.cmpCats.map((_, j) => j), -1].filter(j => counts.get(j));
   return (
-    <section className="panel legend-panel" aria-label="Color legend">
-      <header className="panel-head">
-        <h2>Colored by {name.toLowerCase()}</h2>
-        <Help>
-          {label ? label.help : `Each point has the color of its cluster in ${s.D.facet_names[s.colorBy].toLowerCase()}, cut into as many clusters as this facet shows.`}{" "}
-          The shading behind the points keeps this facet's clusters, so a shaded group with many point colors holds
-          papers that are alike in {s.D.facet_names[s.facet].toLowerCase()} but differ in {name.toLowerCase()}. Click a
-          category to highlight its papers.
-        </Help>
-        <span className="grow" />
-        <LegendButtons />
-      </header>
+    <Panel id="legend" label="Color legend" className="legend-panel" title={`Colored by ${name.toLowerCase()}`}
+      onClose={() => setColorBy("")} closeLabel="Stop coloring (back to cluster colors)"
+      help={<>
+        {label ? label.help : `Each point has the color of its cluster in ${s.D.facet_names[s.colorBy].toLowerCase()}, cut into as many clusters as this facet shows.`}{" "}
+        The shading behind the points keeps this facet's clusters, so a shaded group with many point colors holds
+        papers that are alike in {s.D.facet_names[s.facet].toLowerCase()} but differ in {name.toLowerCase()}. Click a
+        category to highlight its papers. – folds the legend and keeps the colors; × ends the coloring.
+      </>}>
       <ul className="legend">
         {cats.map(j => {
           const c = j >= 0 ? m.cmpCats[j] : null;
@@ -124,7 +96,7 @@ export function LegendPanel() {
           </Help>
         </footer>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -135,13 +107,9 @@ function NeighboursPanel() {
   if (!s.D) return null;
   const a = s.D.facet_names[s.facet], b = s.D.facet_names[s.colorBy];
   return (
-    <section className="panel legend-panel" aria-label="Unexpected neighbours">
-      <header className="panel-head">
-        <button className="link back" onClick={() => togglePanel("neighbours", false)}>‹ Legend</button>
-        <h2>Unexpected neighbours</h2>
-        <span className="grow" />
-        <LegendButtons />
-      </header>
+    <Panel id="legend" label="Unexpected neighbours" className="legend-panel" title="Unexpected neighbours"
+      before={<button className="link back" onClick={() => togglePanel("neighbours", false)}>‹ Legend</button>}
+      onClose={() => setColorBy("")} closeLabel="Stop coloring (back to cluster colors)">
       <p className="sub">Close in {a.toLowerCase()}, far apart in {b.toLowerCase()}. Scores: cosine similarity in each.</p>
       {s.note && <p className="sub">{s.note}</p>}
       <ol className="results">
@@ -158,6 +126,6 @@ function NeighboursPanel() {
           </li>
         ))}
       </ol>
-    </section>
+    </Panel>
   );
 }

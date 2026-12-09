@@ -172,9 +172,11 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   group. Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of
   UMAP).
 - UI layout: the map fills the window; the cluster list (left) and the search results and color legend
-  (right) are floating panels that close with x and come back from buttons on the map (the legend's x
-  ends the coloring, its – folds it to its title) (on a phone they
-  are sheets, one at a time). Clicking a paper opens its details in a pop-up (contribution with quoted
+  (right) are floating panels (`web/src/components/Panel.tsx`: title, count, help, – folds a panel to its title and +
+  or a tap on the title unfolds it, x closes it; fold states remembered per browser, and new search results unfold
+  their panel). The cluster list's x hides it (a button on the map brings it back), the results' x clears the search,
+  the legend's x ends the coloring. On a phone they are sheets, one open at a time; a folded one is just a bar, so the
+  results can stay as a bar over the map. Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
   shading, "pull groups together" (gravity), a paper-type menu in the top bar ("No books ▾") that leaves Zotero item

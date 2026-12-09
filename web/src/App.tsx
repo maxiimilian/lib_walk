@@ -43,7 +43,7 @@ function PanelButtons() {
 }
 
 export function App() {
-  const s = useStore(useShallow(s => ({ ready: !!s.D, error: s.error, clusters: s.panels.clusters, page: s.page })));
+  const s = useStore(useShallow(s => ({ ready: !!s.D, error: s.error, clusters: s.panels.clusters, page: s.page, leftFolded: !!s.folded.clusters })));
 
   useEffect(() => {
     loadData().then(D => { init(D); startRouter(); }).catch(e => useStore.setState({ error: String(e.message ?? e) }));
@@ -63,7 +63,7 @@ export function App() {
       <TopBar />
       <div className="body">
         {s.page === "tree" ? <TreeEditor /> : s.page === "topics" ? <TopicsView /> : (
-          <main className={`stage${s.clusters ? " has-left" : ""}`}>
+          <main className={`stage${s.clusters ? " has-left" : ""}${s.clusters && s.leftFolded ? " left-folded" : ""}`}>
             <MapView />
             <ClusterNamer />
             <Crumbs />

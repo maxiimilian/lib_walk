@@ -15,7 +15,9 @@ export type Query =
 export type Result = { id: string; score: number | null };
 /** Asks the map to show these papers (null: the open group) */
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
-export type Panel = "clusters" | "legend" | "neighbours" | "results";
+export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the legend shows while coloring)
+/** Panels that fold to their header (components/Panel.tsx) */
+export type FoldId = "clusters" | "results" | "legend";
 /** The map, the topic tree with a plain list of papers, or the editor of the topic tree */
 export type Page = "map" | "topics" | "tree";
 
@@ -38,6 +40,7 @@ type State = {
   query: Query; results: Result[] | null; searchNote: string; expand: boolean; topK: number;
   bridges: Pair[] | null; bridgesNote: string;
   panels: Record<Panel, boolean>;
+  folded: Partial<Record<FoldId, boolean>>;  // remembered in this browser
   view: ViewRequest;
   saveNote: string;
   // LLM names of flat clusters by membership (lib/clusterNames.ts), and whether the server's LLM answers
@@ -47,6 +50,12 @@ type State = {
   projects: { available: boolean; reason: string; root: string; list: Project[] };
   project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
 };
+
+const FOLD_KEY = "folded-panels";
+function storedFolds(): Partial<Record<FoldId, boolean>> {
+  try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) ?? "null"); if (v && typeof v === "object") return v; } catch { /* no storage */ }
+  return {};
+}
 
 const TYPES_KEY = "hidden-item-types";
 function storedHiddenTypes(): string[] {
@@ -65,7 +74,8 @@ const initial: State = {
   query: { kind: "words", q: "" }, results: null, searchNote: "", expand: true, topK: 20,
   bridges: null, bridgesNote: "",
   // On a phone the cluster list would cover half the map, so it starts closed there.
-  panels: { clusters: typeof window === "undefined" || window.innerWidth >= 760, legend: true, neighbours: false, results: false },
+  panels: { clusters: typeof window === "undefined" || window.innerWidth >= 760, neighbours: false, results: false },
+  folded: storedFolds(),
   view: { seq: 0, ids: null },
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, llm: { status: "unknown", model: "" },
@@ -225,11 +235,18 @@ export const showAll = () => { set({ focus: -1 }); if (get().path.length) goUp(0
 
 export function setColorBy(colorBy: string) {
   set(s => ({ colorBy, legendCat: null, bridges: null, bridgesNote: "", partner: null,
-    panels: { ...s.panels, legend: !!colorBy, neighbours: false } }));
+    panels: { ...s.panels, neighbours: false }, folded: { ...s.folded, legend: false } }));
 }
 export const setLegendCat = (c: number | null) => set(s => ({ legendCat: s.legendCat === c ? null : c }));
 export const setHoverCluster = (k: number) => set({ hoverCluster: k });
 export const togglePanel = (p: Panel, open?: boolean) => set(s => ({ panels: { ...s.panels, [p]: open ?? !s.panels[p] } }));
+/** Fold a panel to its header, or unfold it; remembered in this browser. */
+export function toggleFold(id: FoldId, folded?: boolean) {
+  const next = { ...get().folded, [id]: folded ?? !get().folded[id] };
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* no storage */ }
+  set({ folded: next });
+}
+const unfoldResults = () => { if (get().folded.results) toggleFold("results", false); };  // new results are shown
 
 /** Select a paper and show its details; opens the whole facet if the paper is outside the open group. */
 export function openPaper(id: string, opts: { zoom?: boolean; partner?: string | null } = {}) {
@@ -262,6 +279,7 @@ export function showPaperList(ids: string[], note: string) {
   searchSeq++;
   if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ path: [], focus: -1 });
   set(st => ({ page: "map", query: { kind: "list", ids: known, note }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
+  unfoldResults();
   refreshList();
   if (found.length) showPapers(found);
   return { shown: found.length, missing };
@@ -295,6 +313,7 @@ const narrow = () => window.innerWidth < 760;
 
 export function setQuery(query: Query) {
   set(s => ({ query, panels: { ...s.panels, results: true, clusters: s.panels.clusters && !narrow() } }));
+  unfoldResults();
   runSearch();
 }
 
