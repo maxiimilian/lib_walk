@@ -163,6 +163,15 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   tree 65-73% and 80-84%. PCA 50-D and the raw embeddings were less stable (34-53%) and were
   dropped: distances in that many dimensions barely separate clusters, so ward splits a
   near-continuum. Cluster only after strong reduction.
+- Density-based clustering (HDBSCAN) was tested against the distance cut in December 2026 (goal and method; ARI between
+  seeds 0-7 and 8-15, and after dropping 10% of papers) and not added. On one UMAP layout it is erratic: 31-37% noise at
+  a minimum size of 5-10, and at 20 method fell into 2 groups, one of 1039 papers. On the consensus distances (min 10)
+  its groups are as stable as a cut into 40 on the papers it clusters (0.83-0.93 between seeds), but 8-16% of papers
+  are noise and which ones changes between runs: counting that, 0.65-0.82 against the cut's 0.71-0.86. The noise is
+  mostly ordinary articles on rare subjects (free-space optical links, aerosol flux), not junk. Its gain, groups of
+  different granularity per region (largest 60 papers instead of 84-181), is what Split in the distance cut gives by
+  hand, e.g. the 181-paper boundary-layer group fell into Cabauw/SBL, mesoscale schemes and surface-layer turbulence
+  either way.
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
   data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
