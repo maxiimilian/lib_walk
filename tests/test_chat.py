@@ -1,6 +1,9 @@
 """The assistant's exchange loop (chat.run) against a fake LLM stream: tool calls, show_papers, the messages it adds."""
 
+import json
+
 from openai.types.chat import ChatCompletionChunk
+import pytest
 
 import chat
 import llm
@@ -48,6 +51,7 @@ def test_run_with_tools(monkeypatch):
     mcp_server.papers["P1"] = {"title": "A", "zotero_key": "Z1", "goal": "Goal text", "authors": ["X"]}
     fake = FakeClient()
     monkeypatch.setattr(llm, "client", lambda name: fake)
+    monkeypatch.setattr(chat, "count_tokens", lambda ms: len(json.dumps(ms)) // 4)
     events = list(chat.run([{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "ok"}],
                            "What is it?", "\n\n<view>v</view>",
                            {"manual": {"ids": ["P1", "unknown"]}, "search": {"ids": ["P1"], "label": "words 'a'"},
@@ -84,3 +88,20 @@ def test_old_tool_results_are_shortened():
     short = {"role": "tool", "tool_call_id": "c", "content": "ok"}
     answer = {"role": "assistant", "content": "y" * 5000}
     assert chat.shorten(short) is short and chat.shorten(answer) is answer
+
+
+def test_fit_shortens_then_drops_oldest_exchanges(monkeypatch):
+    monkeypatch.setattr(chat, "count_tokens", lambda ms: sum(len(m.get("content") or "") for m in ms) // 10)
+    sys_, cur = {"role": "system", "content": "s"}, {"role": "user", "content": "now"}
+    old = [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"},
+           {"role": "user", "content": "q2"}, {"role": "assistant", "content": None},
+           {"role": "tool", "tool_call_id": "t", "content": "x" * 20000}, {"role": "assistant", "content": "a2"}]
+    fits, n, note = chat.fit([sys_, *old, cur], cur, 10_000)  # plenty of room: unchanged
+    assert len(fits) == 8 and not note
+    fits, n, note = chat.fit([sys_, *old, cur], cur, 1_500)  # this exchange has no tool rounds; the old tool result is
+    assert len(fits) == 8 and n < 500 and not note           # shortened (the browser sends them whole)
+    big = {"role": "user", "content": "y" * 12000}
+    fits, n, note = chat.fit([sys_, *old, big], big, 2_250)  # only without both earlier exchanges
+    assert fits == [sys_, big] and "2 oldest" in note and n <= 2_250 - chat.MIN_ANSWER_TOKENS
+    with pytest.raises(chat.ContextFull):
+        chat.fit([sys_, big], big, 1_000)

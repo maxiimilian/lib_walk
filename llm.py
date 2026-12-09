@@ -91,6 +91,24 @@ def available(name: str) -> bool:
     return up
 
 
+_contexts: dict[str, tuple[float, int | None]] = {}
+
+
+def context_length(name: str) -> int | None:
+    """The local server's context in tokens (vLLM reports max_model_len with its models), asked at most every
+    PROBE_TTL seconds; None if it does not say."""
+    at, n = _contexts.get(name, (0.0, None))
+    if time.time() - at > PROBE_TTL:
+        try:
+            ms = client(name).with_options(timeout=5, max_retries=0).models.list().data
+            m = next((m for m in ms if m.id == backend(name).model), ms[0] if ms else None)
+            n = (m.model_extra or {}).get("max_model_len") if m else None
+        except (Exception, SystemExit):
+            n = None
+        _contexts[name] = (time.time(), n)
+    return n
+
+
 def workers(default: int, name: str = STEPS) -> int:
     """Requests in flight: the caller's own default, capped by the LLM's concurrency."""
     return max(1, min(default, backend(name).concurrency))

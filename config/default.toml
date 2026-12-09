@@ -77,7 +77,10 @@ host = "127.0.0.1"
 port = 8001
 gpus = "0,1,2"
 data_parallel = 3                     # one replica per GPU in `gpus`
-max_model_len = 32768
+# Tokens per request. Qwen3.8 takes 262k; only 16 of its 64 layers keep a KV cache (64 KiB per token), and on an A6000
+# vLLM has room for ~160k tokens, shared by the requests in flight and filled on demand. The steps need < 32k; the
+# assistant's conversations, with selected papers and tool results, need more.
+max_model_len = 131072
 max_num_seqs = 128                    # Qwen3.8's linear-attention state caps this; 256 fails at startup
 gpu_memory_utilization = 0.85
 

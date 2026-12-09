@@ -263,10 +263,16 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   and the highlighted paper project (`<project_papers>`, with its name); the last two by title, year and goal for the
   first 40, the rest by id. A set that went with an earlier message of the conversation unchanged goes as a one-line
   `unchanged` note. Chips above the message box show the sets and leave one out with a click.
-  Context with the local Qwen (32k, prompt plus `max_tokens` = 4096): a question with a few searches and get_paper calls
-  gathers ~70k characters of tool results (43-53k prompt tokens over 5 rounds, ~50 s on GPU 2), so when the
-  conversation goes back to the LLM, tool results of earlier exchanges are cut to 600 characters (`shorten`); later
-  messages then start at ~8-15k tokens, and the model calls a tool again when it needs a detail. An
+  Context: a question with a few searches and get_paper calls gathers ~70k characters of tool results (43-53k prompt
+  tokens over 5 rounds, ~50 s on GPU 2), and 30 selected papers with a search set come to ~14.5k tokens. So when the
+  conversation goes back to the LLM, tool results of earlier exchanges are cut to 600 characters (`shorten`; the model
+  calls a tool again when it needs a detail), and before every call `fit` counts the prompt with the Qwen tokenizer
+  (2.5% above vLLM's count, ~20 ms) against the model's context (vLLM's `max_model_len` from `/v1/models`, OpenRouter's
+  context length): over it, this exchange's earlier tool results are shortened, then the oldest exchanges left out
+  (with a note), and a message too large on its own gets an error asking to leave out a set of papers. The answer gets
+  what room is left, up to 4096 tokens. `vllm.max_model_len` is 131072: vLLM's KV cache on an A6000 holds ~160k tokens
+  (only 16 of Qwen3.8's 64 layers are full attention, 64 KiB per token), shared by the requests in flight and filled on
+  demand, so the longer limit costs the steps nothing. An
   app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until the next
   search); answers link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links
   become URLs of this server; the Clipboard API needs https, so over plain http it falls back to `execCommand`) and
@@ -362,7 +368,8 @@ each GPU's memory, so they cannot run at the same time.
 
 - vLLM needs `VLLM_USE_FLASHINFER_SAMPLER=0`: the FlashInfer JIT fails with the system nvcc 12.4.
 - Qwen3.8 has hybrid linear-attention layers whose state caps `--max-num-seqs`. 128 works; the
-  default 256 fails at startup.
+  default 256 fails at startup. vLLM's metrics (`curl localhost:8001/metrics | grep cache_config_info`) show the KV
+  cache's size in tokens (`kv_cache_size_tokens`, 159744 on GPU 2 at 0.85 memory utilization).
 - Qwen thinking must be off (`enable_thinking: false`), or the answer comes back empty.
 - Qwen3.8 writes tool calls in an XML format (`<tool_call><function=...><parameter=...>`): vLLM needs
   `--enable-auto-tool-choice --tool-call-parser qwen3_coder`, else a request with tools fails with 400.

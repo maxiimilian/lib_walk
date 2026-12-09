@@ -22,8 +22,11 @@ import llm
 import mcp_server
 
 MAX_ROUNDS = 16            # model calls per message; each tool round is one
-MAX_TOKENS = 4096          # per model call; vLLM counts it against the context with the prompt (Qwen: 32k)
+MAX_TOKENS = 4096          # per model call at most; vLLM counts it against the context together with the prompt
 OLD_TOOL_CHARS = 600       # tool results of earlier exchanges are cut to this; the answers keep what came of them
+MIN_ANSWER_TOKENS = 1024   # a call needs at least this much room for its answer
+CONTEXT_MARGIN = 256       # tokens the chat template adds around messages and tools, roughly
+FALLBACK_CONTEXT = 32768   # when the LLM does not say
 # Papers the app picks out go with the user's message (see context_note). Qwen has 32k tokens of context.
 SELECTION_FULL = 12        # hand-selected papers with their full records (~700 tokens each)
 SELECTION_BRIEF = 100      # and up to this many by title, year and goal (~80 tokens); more by id
@@ -232,6 +235,56 @@ def shorten(m: dict) -> dict:
     return {**m, "content": c[:OLD_TOOL_CHARS] + f"... [{len(c) - OLD_TOOL_CHARS} more characters left out; call the tool again if needed]"}
 
 
+class ContextFull(ValueError):
+    pass
+
+
+def context_limit(name: str, model: str) -> int:
+    """How many tokens the model takes: vLLM's max_model_len, or OpenRouter's context length for the model."""
+    try:
+        if name == "local":
+            return llm.context_length(name) or FALLBACK_CONTEXT
+        return next((m["context"] for m in openrouter_models() if m["id"] == model and m["context"]), FALLBACK_CONTEXT)
+    except Exception:
+        return FALLBACK_CONTEXT
+
+
+def count_tokens(messages: list[dict]) -> int:
+    """The prompt's tokens with the Qwen tokenizer (llm.tokenizer), counted on the messages and tools as JSON: a little
+    more than the chat template makes of them, which errs on the safe side."""
+    from paper_text import tokenizer  # loads transformers on the first message
+    text = json.dumps(tools(), ensure_ascii=False) + "".join(json.dumps(m, ensure_ascii=False) for m in messages)
+    return len(tokenizer()(text, add_special_tokens=False).input_ids) + CONTEXT_MARGIN
+
+
+def fit(convo: list[dict], current: dict, limit: int) -> tuple[list[dict], int, str]:
+    """The conversation cut to fit the model's context with room for an answer: first the tool results of this
+    exchange's earlier rounds are shortened (the last round's stay whole), then the oldest exchanges are left out.
+    Returns the messages, their tokens and a note for the user if exchanges were dropped. `current`: the user's message
+    of this exchange."""
+    budget = limit - MIN_ANSWER_TOKENS
+    n = count_tokens(convo)
+    if n <= budget:
+        return convo, n, ""
+    last = max((i for i, m in enumerate(convo) if m["role"] == "assistant"), default=0)
+    convo = [shorten(m) if i < last else m for i, m in enumerate(convo)]
+    n, dropped = count_tokens(convo), 0
+    while n > budget:
+        start = next(i for i, m in enumerate(convo) if m is current)
+        earlier = [i for i in range(1, start) if convo[i]["role"] == "user"]  # where earlier exchanges begin
+        if not earlier:
+            raise ContextFull(f"This message needs about {n:,} tokens with the papers that go with it, more than the model "
+                              f"takes ({limit:,}). Leave out a set of papers (the chips above the message box), select "
+                              f"fewer, or start a new conversation.")
+        end = earlier[1] if len(earlier) > 1 else start
+        del convo[1:end]
+        dropped += 1
+        n = count_tokens(convo)
+    note = f"The {dropped} oldest {'exchange was' if dropped == 1 else 'exchanges were'} left out to fit the model's " \
+           f"context ({limit:,} tokens)." if dropped else ""
+    return convo, n, note
+
+
 def run(history: list[dict], text: str, view: str, context: dict, name: str, model: str = "",
         effort: str = "") -> Iterator[dict]:
     """One exchange: events for the app as they happen. The last, {"type": "done"}, carries the messages it added to
@@ -250,9 +303,13 @@ def run(history: list[dict], text: str, view: str, context: dict, name: str, mod
         if effort:
             extra["reasoning"] = {"effort": effort}
     usage = {"prompt": 0, "completion": 0, "cost": 0.0}
+    limit = context_limit(name, model)
     for _ in range(MAX_ROUNDS):
+        convo, n, note = fit(convo, added[0], limit)
+        if note:
+            yield {"type": "note", "text": note}
         stream = client.chat.completions.create(model=model, messages=convo, tools=tools(), stream=True,
-                                                max_tokens=MAX_TOKENS, stream_options={"include_usage": True},
+                                                max_tokens=min(MAX_TOKENS, limit - n), stream_options={"include_usage": True},
                                                 extra_body=extra)
         content, calls, details, finish = "", {}, [], ""
         try:
