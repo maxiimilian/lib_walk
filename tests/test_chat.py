@@ -49,7 +49,9 @@ def test_run_with_tools(monkeypatch):
     fake = FakeClient()
     monkeypatch.setattr(llm, "client", lambda name: fake)
     events = list(chat.run([{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "ok"}],
-                           "What is it?", "\n\n<view>v</view>", ["P1", "unknown"], "local"))
+                           "What is it?", "\n\n<view>v</view>",
+                           {"manual": {"ids": ["P1", "unknown"]}, "search": {"ids": ["P1"], "label": "words 'a'"},
+                            "project": {"ids": ["P1"], "label": "Thesis", "same": True}}, "local"))
     kinds = [e["type"] for e in events]
     assert kinds == ["tool", "tool_done", "tool", "show_papers", "tool_done", "text", "text", "done"]
     assert events[0]["input"] == {"paper_id": "P1"} and not events[1]["error"] and '"title": "A"' in events[1]["result"]
@@ -63,6 +65,8 @@ def test_run_with_tools(monkeypatch):
     assert first[0]["role"] == "system" and first[1]["content"] == "earlier"
     assert "<view>v</view>" in first[-1]["content"] and "<selected_papers count=\"1\">" in first[-1]["content"]
     assert "Goal text" in first[-1]["content"]
+    assert '<search_results count="1" label="words \'a\'">' in first[-1]["content"]
+    assert '<project_papers count="1" label="Thesis" unchanged="true" />' in first[-1]["content"]
     assert [m["role"] for m in fake.requests[1]["messages"][-3:]] == ["assistant", "tool", "tool"]
     assert not any(t["function"]["name"] == "get_embeddings" for t in fake.requests[0]["tools"])
 

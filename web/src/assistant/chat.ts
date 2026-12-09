@@ -1,6 +1,7 @@
 // The assistant's conversation. The library server talks to the LLM (chat.py, /api/chat) and runs its tools; this
-// keeps the conversation, sends each message with a note of what the app shows and the selected papers, and shows the
-// events the server streams back: text, tool calls, and show_papers, which the app carries out.
+// keeps the conversation, sends each message with a note of what the app shows and the sets of papers the app picks out
+// (selected by hand, the search results, the highlighted project; each apart), and shows the events the server streams
+// back: text, tool calls, and show_papers, which the app carries out.
 import { create } from "zustand";
 import { llmName } from "../lib/clusterNames";
 import { membership, selectionName } from "../lib/topics";
@@ -8,8 +9,13 @@ import { getModel, isShown, showPaperList, useStore } from "../store";
 import { choice, fetchOptions, loadSettings, storeSettings, type Options, type Settings } from "./settings";
 
 export type Usage = { prompt: number; completion: number; cost: number };
+/** The sets of papers that can go with a message, kept apart */
+export type SetKind = "manual" | "search" | "project";
+export type PaperSet = { ids: string[]; label: string };
+export type PaperSets = Partial<Record<SetKind, PaperSet>>;
+export const SET_KINDS: SetKind[] = ["manual", "search", "project"];
 export type Item =
-  | { kind: "user"; text: string; picked: number }
+  | { kind: "user"; text: string; sets: { kind: SetKind; n: number; label: string }[] }
   | { kind: "assistant"; text: string; usage?: Usage }
   | { kind: "tool"; id: string; name: string; input: Record<string, unknown> | null; status: "running" | "done" | "error"; result?: string }
   | { kind: "note"; text: string };
@@ -23,6 +29,7 @@ type ChatState = {
   optionsNote: string;
   items: Item[];
   busy: boolean;
+  include: Record<SetKind, boolean>;  // which sets go with the next messages
 };
 
 type Event =
@@ -41,6 +48,7 @@ function storedOpen() {
 
 export const useChat = create<ChatState>(() => ({
   open: storedOpen(), focus: 0, view: "chat", settings: loadSettings(), options: null, optionsNote: "", items: [], busy: false,
+  include: { manual: true, search: true, project: true },
 }));
 const set = useChat.setState, get = useChat.getState;
 
@@ -50,6 +58,7 @@ export function setAssistantOpen(open: boolean, focus = false) {
   set(s => ({ open, focus: focus ? s.focus + 1 : s.focus, view: focus ? "chat" : s.view }));
   if (open) loadOptions();
 }
+export const toggleInclude = (k: SetKind) => set(s => ({ include: { ...s.include, [k]: !s.include[k] } }));
 export const setChatView = (view: ChatState["view"]) => { set({ view }); if (view === "settings") loadOptions(true); };
 export function updateSettings(settings: Settings) {
   storeSettings(settings);
@@ -68,8 +77,9 @@ if (storedOpen()) loadOptions();
 
 // ---------- the conversation ----------
 // The messages each exchange added, as the server returned them (OpenAI chat format, reasoning included), sent again
-// with the next message. A new LLM or model starts a new conversation.
-let history: { key: string; messages: unknown[] } | null = null;
+// with the next message. A new LLM or model starts a new conversation. `sent`: each set of papers as it last went with
+// a message, so an unchanged set goes as a short note instead of all its records again.
+let history: { key: string; messages: unknown[]; sent: Partial<Record<SetKind, string>> } | null = null;
 let abort: AbortController | null = null;
 
 export function newChat() {
@@ -80,7 +90,33 @@ export function newChat() {
 export const stop = () => abort?.abort();
 
 // ---------- what the app shows, sent with each message ----------
-function viewNote() {
+type AppState = ReturnType<typeof useStore.getState>;
+
+/** The sets of papers the app picks out now: selected by hand, the results list on the map, the highlighted project. */
+export function paperSets(s: AppState = useStore.getState()): PaperSets {
+  const out: PaperSets = {};
+  if (!s.D) return out;
+  if (s.picked.length) out.manual = { ids: s.picked, label: "" };
+  if (s.page === "map" && s.panels.results && s.results?.length) {
+    const Q = s.query, facet = s.D.facet_names[s.facet]?.toLowerCase();
+    const label = Q.kind === "list" ? `listed by you with show_papers: ${Q.note}`
+      : Q.kind === "similar" ? `closest by ${facet} to ${Q.paper} '${s.D.papers[Q.paper]?.title}'`
+      : Q.kind === "meaning" ? `closest by ${facet} to '${Q.q}'` : `titles, authors or new methods containing '${Q.q}'`;
+    out.search = { ids: s.results.map(r => r.id), label };
+  }
+  if (s.project?.ids?.size) out.project = { ids: [...s.project.ids], label: s.project.name };
+  return out;
+}
+
+function setLines(sets: PaperSets) {
+  const out = [];
+  if (sets.manual) out.push(`papers selected by hand: ${sets.manual.ids.length}, ringed orange on the map (<selected_papers>)`);
+  if (sets.search) out.push(`results list: ${sets.search.ids.length} papers, ${sets.search.label}, circled on the map (<search_results>)`);
+  if (sets.project) out.push(`highlighted paper project: ${sets.project.label}, ${sets.project.ids.length} papers, ringed on the map (<project_papers>)`);
+  return out;
+}
+
+function viewNote(sets: PaperSets) {
   const s = useStore.getState(), m = getModel();
   if (!s.D || !m) return "";
   if (s.page === "topics") {
@@ -90,10 +126,8 @@ function viewNote() {
     if (f.length) parts.push(`list filtered by ${f.join("; ")}`);
     if (s.topicGroup) parts.push(`grouped by ${s.topicGroup}`);
     if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
-    if (s.project?.ids) parts.push(`highlighted paper project: ${s.project.name} (${s.project.ids.size} papers)`);
     if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
-    if (s.picked.length) parts.push(`selected papers: ${s.picked.length} (their records follow)`);
-    return `\n\n<view>${parts.join("\n")}</view>`;
+    return `\n\n<view>${[...parts, ...setLines(sets)].join("\n")}</view>`;
   }
   const parts = [`facet: ${s.D.facet_names[s.facet]}`, `mode: ${s.mode === "drill" ? "drill-down" : "flat clustering"}`];
   parts.push(`open group: ${s.path.length ? s.path.map(p => p.name).join(" › ") + ` (${s.path.at(-1)!.members.length} papers)` : `all ${m.kept} papers`}`);
@@ -101,10 +135,8 @@ function viewNote() {
   else parts.push(`flat clusters: ${m.clusters.slice(0, 20).map(c => `${c.short}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   if (s.colorBy) parts.push(`colored by: ${s.L[s.colorBy]?.name ?? s.D.facet_names[s.colorBy] + " clusters"}`);
   if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
-  if (s.project?.ids) parts.push(`highlighted paper project: ${s.project.name} (${s.project.ids.size} papers, ringed on the map)`);
   if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
-  if (s.picked.length) parts.push(`selected papers: ${s.picked.length}, ringed on the map (their records follow)`);
-  return `\n\n<view>${parts.join("\n")}</view>`;
+  return `\n\n<view>${[...parts, ...setLines(sets)].join("\n")}</view>`;
 }
 
 // ---------- sending a message ----------
@@ -151,18 +183,22 @@ export async function send(text: string) {
   const key = `${c.backend.id}/${c.model}`;
   if (history?.key !== key) {
     if (history?.messages.length) push({ kind: "note", text: `Switched to ${c.model}: the conversation starts over.` });
-    history = { key, messages: [] };
+    history = { key, messages: [], sent: {} };
   }
-  const conv = history, picked = useStore.getState().picked;
+  const conv = history, all = paperSets();
+  const sets: PaperSets = Object.fromEntries(SET_KINDS.filter(k => all[k] && st.include[k]).map(k => [k, all[k]]));
+  const sigs = Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.label + "|" + v.ids.join(",")]));
+  const context = Object.fromEntries(Object.entries(sets).map(([k, v]) =>
+    [k, { ...v, same: conv.sent[k as SetKind] === sigs[k] }]));
   abort = new AbortController();
   const signal = abort.signal;
   set({ busy: true });
-  push({ kind: "user", text, picked: picked.length });
+  push({ kind: "user", text, sets: SET_KINDS.filter(k => sets[k]).map(k => ({ kind: k, n: sets[k]!.ids.length, label: sets[k]!.label })) });
   let done = false;
   try {
     const r = await fetch("/api/chat", {
       method: "POST", signal, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: conv.messages, text, view: viewNote(), selection: picked,
+      body: JSON.stringify({ messages: conv.messages, text, view: viewNote(sets), context,
         backend: c.backend.id, model: c.model, effort: c.backend.id === "openrouter" ? st.settings.effort : "" }),
     });
     if (!r.ok || !r.body) throw new Error(`The server answered ${r.status}.`);
@@ -174,6 +210,7 @@ export async function send(text: string) {
       else if (ev.type === "note" || ev.type === "error") push({ kind: "note", text: ev.text });
       else if (ev.type === "done") {
         conv.messages.push(...ev.messages);
+        Object.assign(conv.sent, sigs);
         if (ev.usage.prompt) addUsage(ev.usage);
         done = true;
       }

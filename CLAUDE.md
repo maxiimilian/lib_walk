@@ -243,15 +243,20 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   answers every other path with the app.
 - Assistant (right sidebar, `web/src/assistant/`, `chat.py`): a chat with an LLM that uses the MCP server's tools. The
   library server does everything: the browser posts the conversation so far, the new message, a `<view>` note of what
-  the app shows and the selected papers' ids to `/api/chat`; `chat.py` calls the LLM `llm.chat` names, or the one
+  the app shows and the sets of papers it picks out to `/api/chat`; `chat.py` calls the LLM `llm.chat` names, or the one
   picked in the panel (the local server, or any OpenRouter model with tool calls, with a reasoning effort), runs its
   tool calls in-process (mcp_server's functions; not `get_embeddings`) and streams events back as JSON lines (text,
   tool calls and results, `show_papers`, done with the messages the exchange added). The server keeps no
   conversation: the browser keeps the added messages (OpenAI chat format, OpenRouter's reasoning details included,
   which models like Claude need back with tool results) and sends them again; an exchange that breaks off (Stop, an
   error) adds nothing, and another model starts over. API keys stay in the server's environment, and the MCP server
-  need not be reachable from the browser. The selected papers go with the user's message: the first 12 as full
-  records (~700 tokens each; Qwen has 32k of context), up to 100 more by title, year and goal, the rest by id. An
+  need not be reachable from the browser. Three sets of papers go with the user's message, each in its own block so the
+  LLM keeps them apart: papers selected by hand (`<selected_papers>`: the first 12 as full records, ~700 tokens each,
+  as Qwen has 32k of context; up to 100 more by title, year and goal; the rest by id), the results list on the map
+  (`<search_results>`: a word or meaning search, similar papers or the assistant's own list, with what produced it)
+  and the highlighted paper project (`<project_papers>`, with its name); the last two by title, year and goal for the
+  first 40, the rest by id. A set that went with an earlier message of the conversation unchanged goes as a one-line
+  `unchanged` note. Chips above the message box show the sets and leave one out with a click. An
   app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until the next
   search); answers link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links
   become URLs of this server; the Clipboard API needs https, so over plain http it falls back to `execCommand`) and

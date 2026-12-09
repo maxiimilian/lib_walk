@@ -1,7 +1,7 @@
 """The app's assistant: a chat with an LLM that answers with the MCP server's tools, run in the UI server.
 
-The browser sends the conversation so far, the new message, a note of what its map shows and the papers the user
-selected; this module calls the LLM llm.chat names (or the one the app picked: the local server or an OpenRouter
+The browser sends the conversation so far, the new message, a note of what its map shows and up to three sets of
+papers, kept apart: those the user selected by hand, the results list, and the highlighted paper project; this module calls the LLM llm.chat names (or the one the app picked: the local server or an OpenRouter
 model), runs its tool calls in this process (mcp_server's functions, plus show_papers, which the app carries out) and
 streams events back. The server keeps no conversation: the browser stores the messages each exchange adds (in the
 OpenAI chat format both LLMs speak) and sends them again with the next message, and an exchange that breaks off
@@ -23,8 +23,16 @@ import mcp_server
 
 MAX_ROUNDS = 16            # model calls per message; each tool round is one
 MAX_TOKENS = 8192          # per model call
-SELECTION_FULL = 12        # selected papers that go with their full records (Qwen has 32k tokens of context)
-SELECTION_BRIEF = 100      # and up to this many by title, year and goal; more by id
+# Papers the app picks out go with the user's message (see context_note). Qwen has 32k tokens of context.
+SELECTION_FULL = 12        # hand-selected papers with their full records (~700 tokens each)
+SELECTION_BRIEF = 100      # and up to this many by title, year and goal (~80 tokens); more by id
+LIST_BRIEF = 40            # search results and a project's papers: this many by title, year and goal; more by id
+# The sets of papers in a message's context: its tag, what it is, how many papers go with their full records
+CONTEXT_SETS = {
+    "manual": ("selected_papers", "selected by the user by hand", SELECTION_FULL, SELECTION_BRIEF),
+    "search": ("search_results", "the results list in the app", 0, LIST_BRIEF),
+    "project": ("project_papers", "the user's paper project", 0, LIST_BRIEF),
+}
 NO_TOOLS = {"get_embeddings"}  # raw vectors are of no use in a chat
 MODEL_LIST_TTL = 3600
 
@@ -51,9 +59,16 @@ SYSTEM = f"""You are the research assistant in "Library map", a web app for expl
 In the app, the user explores the library on a map, one facet at a time: papers with similar summaries of that facet \
 lie close together and are grouped into clusters, which open level by level (by default topic, then subtopic, then \
 intent). Each user message ends with a <view> note saying what the app shows; use it when the user says "this group" \
-or "this paper". The user can select papers (Cmd or Ctrl+click on the map or in a list); a message then carries their \
-records in <selected_papers>, and "these papers" or "the selection" means them. Answer questions about them from \
-those records first; search the library only for what they do not say.
+or "this paper". A message can carry up to three separate sets of papers the app picks out, each in its own block:
+- <selected_papers>: papers the user selected by hand (Cmd or Ctrl+click), with their full records; "these papers", \
+"my selection" or "the selected papers" mean them.
+- <search_results>: the results list the app shows (a search by words or by meaning, papers similar to one, or a list \
+you showed with show_papers), in rank order; "the results" or "the search" mean them.
+- <project_papers>: the papers of the user's own paper project highlighted in the app (a Zotero collection); "my \
+project" or "the project" means them.
+Keep the three apart: a question about one set is not about the others, unless the user compares them. A block marked \
+unchanged holds the same papers as in an earlier message. Answer from these records first; search the library or \
+read a paper with get_paper only for what they do not say.
 
 When you name a paper, link it as [its title](paper:ID) with its id (the attachment key); the user can click it to \
 open its details. Use show_papers to put the papers of an answer on the map when the user would want to look at them. \
@@ -116,23 +131,46 @@ def show_papers(args: dict) -> tuple[str, bool, list[str]]:
     return text, False, found
 
 
-def selection_note(ids: list[str]) -> str:
-    """The selected papers for the user's message: the first SELECTION_FULL with their full records (~700 tokens each),
-    the next ones by title, year and goal, any further ones by id."""
+def _brief(i: str) -> dict:
+    p = mcp_server.papers[i]
+    return {"id": i, "title": p["title"], "year": p.get("year"), "goal": facet_text(p, "goal")}
+
+
+def paper_set_note(kind: str, ids: list[str], label: str = "", same: bool = False) -> str:
+    """One set of papers for the user's message: the first `full` with their records, the next ones by title, year and
+    goal, any further ones by id. `same`: the set went with an earlier message of the conversation and is unchanged."""
+    tag, what, full_n, brief_n = CONTEXT_SETS[kind]
     ids = [i for i in dict.fromkeys(ids) if i in mcp_server.papers]
     if not ids:
         return ""
-    full = [mcp_server.get_paper(i) for i in ids[:SELECTION_FULL]]
+    head = f'<{tag} count="{len(ids)}"' + (f' label="{label}"' if label else "")
+    if same:
+        return f"\n\n{head} unchanged=\"true\" />"
+    full = [mcp_server.get_paper(i) for i in ids[:full_n]]
     for r in full:
         r.pop("terms", None)  # vocabulary terms repeat the summaries
-    brief = [{"id": i, "title": mcp_server.papers[i]["title"], "year": mcp_server.papers[i].get("year"),
-              "goal": facet_text(mcp_server.papers[i], "goal")} for i in ids[SELECTION_FULL:SELECTION_BRIEF]]
-    out = f"\n\n<selected_papers count=\"{len(ids)}\">\n{json.dumps(full, ensure_ascii=False)}"
+    brief = [_brief(i) for i in ids[full_n:brief_n]]
+    parts = [f"Papers {what}."]
+    if full:
+        parts.append(json.dumps(full, ensure_ascii=False))
     if brief:
-        out += f"\nAnd {len(brief)} more by title and goal (get_paper reads one): {json.dumps(brief, ensure_ascii=False)}"
-    if rest := ids[SELECTION_BRIEF:]:
-        out += f"\nAnd {len(rest)} more by id: {', '.join(rest)}"
-    return out + "\n</selected_papers>"
+        parts.append(("By title and goal (get_paper reads one): " if full or len(ids) > brief_n else "")
+                     + json.dumps(brief, ensure_ascii=False))
+    if rest := ids[brief_n:]:
+        parts.append(f"And {len(rest)} more by id: {', '.join(rest)}")
+    return f"\n\n{head}>\n" + "\n".join(parts) + f"\n</{tag}>"
+
+
+def context_note(context: dict) -> str:
+    """The sets of papers the app picked out, each apart: {manual: {ids}, search: {ids, label}, project: {ids, label}},
+    each optionally with same=True."""
+    out = ""
+    for kind in CONTEXT_SETS:
+        c = context.get(kind)
+        if isinstance(c, dict) and isinstance(c.get("ids"), list):
+            out += paper_set_note(kind, [str(i) for i in c["ids"][:1000]], str(c.get("label") or "")[:200].replace('"', "'"),
+                                  bool(c.get("same")))
+    return out
 
 
 def _merge_details(into: list[dict], pieces: list[dict]) -> None:
@@ -184,7 +222,7 @@ def openrouter_models() -> list[dict]:
     return _models["list"]
 
 
-def run(history: list[dict], text: str, view: str, selection: list[str], name: str, model: str = "",
+def run(history: list[dict], text: str, view: str, context: dict, name: str, model: str = "",
         effort: str = "") -> Iterator[dict]:
     """One exchange: events for the app as they happen. The last, {"type": "done"}, carries the messages it added to
     the conversation; without it (an error, or the browser went away) the exchange adds nothing."""
@@ -192,7 +230,7 @@ def run(history: list[dict], text: str, view: str, selection: list[str], name: s
     if name != "openrouter" or not model:
         model = default_model(name)
     client = llm.client(name).with_options(max_retries=2)
-    added = [{"role": "user", "content": text + view + selection_note(selection)}]
+    added = [{"role": "user", "content": text + view + context_note(context)}]
     convo = [{"role": "system", "content": SYSTEM}, *history, *added]
     extra = {}
     if b.name == "local":

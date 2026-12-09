@@ -361,15 +361,15 @@ def chat_models():
 
 @app.post("/api/chat")
 def chat_send():
-    """One exchange with the assistant, {messages, text, view, selection, backend, model, effort}, answered with
+    """One exchange with the assistant, {messages, text, view, context, backend, model, effort}, answered with
     newline-delimited JSON events as they happen (see chat.run)."""
     body = request.get_json(silent=True) or {}
     history, text = body.get("messages") or [], str(body.get("text") or "").strip()
     backend = body.get("backend") or cfg.llm.chat
     if not text or not isinstance(history, list) or backend not in llm.BACKENDS:
         abort(400)
-    selection = [str(i) for i in body.get("selection") or []][:500]
-    args = (history, text, str(body.get("view") or ""), selection, backend, str(body.get("model") or ""),
+    context = body.get("context") if isinstance(body.get("context"), dict) else {}
+    args = (history, text, str(body.get("view") or ""), context, backend, str(body.get("model") or ""),
             str(body.get("effort") or ""))
 
     def events():

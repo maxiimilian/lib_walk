@@ -68,7 +68,8 @@ export function PickedPanel() {
       help={<>
         Cmd+click (Ctrl+click on Windows and Linux) a paper on the map or in a list to select it, or a group's name to
         select all its papers; again to drop it. On a phone, use Select in a paper's details. The assistant gets the
-        selected papers' records with each message, so you can ask about them directly. Kept in this browser until you
+        selected papers' records with each message, so you can ask about them directly (apart from the search results
+        and the highlighted project, which it also sees). Kept in this browser until you
         clear it (×).
       </>}
       actions={<>

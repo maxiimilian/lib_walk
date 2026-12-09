@@ -3,10 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useShallow } from "zustand/react/shallow";
-import { loadOptions, newChat, send, setAssistantOpen, setChatView, stop, updateSettings, useChat, type Item, type Usage } from "../assistant/chat";
+import {
+  loadOptions, newChat, paperSets, send, SET_KINDS, setAssistantOpen, setChatView, stop, toggleInclude, updateSettings, useChat,
+  type Item, type SetKind, type Usage,
+} from "../assistant/chat";
 import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
 import { paperPath } from "../lib/slug";
-import { clearPicked, openPaper, useStore } from "../store";
+import { openPaper, useStore } from "../store";
 import { Help } from "./Help";
 
 const EXAMPLES = [
@@ -95,9 +98,40 @@ function usageText(u: Usage) {
   return `${k(u.prompt)} tokens in, ${k(u.completion)} out` + (u.cost ? ` · $${u.cost < 0.01 ? u.cost.toFixed(4) : u.cost.toFixed(2)}` : "");
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+function setName(kind: SetKind, n: number, label: string) {
+  return kind === "manual" ? plural(n, "selected paper", "selected papers")
+    : kind === "search" ? plural(n, "search result", "search results") : `${plural(n, "paper", "papers")} of ${label}`;
+}
+const SET_HELP: Record<SetKind, string> = {
+  manual: "Papers you selected with Cmd/Ctrl+click: their full records go with your message.",
+  search: "The results list on the map (a search, similar papers, or the assistant's own list): titles and goals go with your message.",
+  project: "The papers of the highlighted paper project: titles and goals go with your message.",
+};
+
+/** The sets of papers that go with the next message, each apart; a click leaves one out (or takes it back in). */
+function ContextChips() {
+  const st = useStore(useShallow(s => ({ D: s.D, picked: s.picked, results: s.results, query: s.query, project: s.project,
+    open: s.panels.results, page: s.page, facet: s.facet })));
+  const include = useChat(s => s.include);
+  const sets = paperSets({ ...useStore.getState(), ...st, panels: { ...useStore.getState().panels, results: st.open } });
+  const kinds = SET_KINDS.filter(k => sets[k]);
+  if (!kinds.length) return null;
+  return (
+    <div className="composer-sets" aria-label="Papers that go with your message">
+      {kinds.map(k => (
+        <button key={k} type="button" className={`set-chip ${k}${include[k] ? " on" : ""}`} aria-pressed={include[k]}
+          title={`${SET_HELP[k]} ${include[k] ? "Click to leave them out." : "Left out; click to include them."}`}
+          onClick={() => toggleInclude(k)}>
+          <i />{setName(k, sets[k]!.ids.length, sets[k]!.label)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Chat() {
   const s = useChat(useShallow(s => ({ items: s.items, busy: s.busy, settings: s.settings, options: s.options, focus: s.focus })));
-  const picked = useStore(s => s.picked.length);
   const [text, setText] = useState("");
   const list = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
   const c = choice(s.options, s.settings), ready = !!c && c.backend.available && !!c.model;
@@ -130,7 +164,8 @@ function Chat() {
           <div className="chat-empty">
             <p>
               Ask about the library. The assistant searches it with the same tools the MCP server offers and can put papers
-              on the map. Select papers with Cmd+click (Ctrl+click) to ask about them.
+              on the map. It sees the papers you select (Cmd/Ctrl+click), the search results and the highlighted project, each
+              apart; the chips above the message box leave a set out.
             </p>
             {s.options && !ready && <p>{c ? `${c.backend.name} does not answer right now. ` : "The server has no LLM set up for the assistant. "}
               <button className="link" onClick={() => setChatView("settings")}>Settings</button></p>}
@@ -139,7 +174,9 @@ function Chat() {
         )}
         {s.items.map((it, i) =>
           it.kind === "user" ? (
-            <div key={i} className="msg user">{it.text}{it.picked > 0 && <span className="msg-picked">with {it.picked} selected {it.picked === 1 ? "paper" : "papers"}</span>}</div>
+            <div key={i} className="msg user">{it.text}{it.sets.length > 0 && (
+              <span className="msg-sets">with {it.sets.map(x => setName(x.kind, x.n, x.label)).join(" · ")}</span>
+            )}</div>
           )
           : it.kind === "assistant" ? (
             <div key={i} className="reply">
@@ -154,12 +191,7 @@ function Chat() {
           : <div key={i} className="msg note">{it.text}</div>)}
         {s.busy && s.items.at(-1)?.kind !== "assistant" && <div className="typing" aria-label="Working"><i /><i /><i /></div>}
       </div>
-      {picked > 0 && (
-        <div className="composer-picked">
-          <span className="dot pick" />With {picked} selected {picked === 1 ? "paper" : "papers"}
-          <button className="link" onClick={clearPicked}>Clear</button>
-        </div>
-      )}
+      <ContextChips />
       <form className="composer" onSubmit={e => { e.preventDefault(); submit(); }}>
         <textarea ref={box} rows={1} value={text} placeholder="Ask about the library…" aria-label="Message"
           onChange={e => setText(e.target.value)}
@@ -254,8 +286,10 @@ export function AssistantPanel() {
           one or an OpenRouter model, ⚙); it searches the library with the MCP server’s tools (search by meaning per
           facet, find by words and labels, read a paper, compare papers) and can list papers on the map. Click a paper’s
           title in an answer to open it, and a step like “Searched” to see what it sent and got back. It sees what the
-          map shows (facet, open group, open paper) and gets the records of the papers you selected (Cmd/Ctrl+click), so
-          you can ask about them directly. Answers rest on the LLM-written summaries, so check the details in the paper.
+          map shows (facet, open group, open paper) and gets three sets of papers, kept apart: those you selected
+          (Cmd/Ctrl+click, full records), the search results and the highlighted paper project (titles and goals), so you
+          can ask about them directly. The chips above the message box leave a set out; a set that has not changed since
+          an earlier message is not sent again. Answers rest on the LLM-written summaries, so check the details in the paper.
         </Help>
         <span className="grow" />
         {s.view === "chat" && (
