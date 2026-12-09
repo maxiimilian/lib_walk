@@ -1,8 +1,9 @@
-"""Run the pipeline on new papers: steps 1 to 4 in order, each in its own process. Every step skips the work it has
-already done, so a run without new papers only checks, and a cron job can call this regularly.
+"""Run the pipeline on new papers: steps 1 to 4, then 6 (the topic tree as a Zotero collection), each in its own
+process. Every step skips the work it has already done, so a run without new papers only checks, and a cron job can
+call this regularly.
 
-  uv run python pipeline.py               # all steps
-  uv run python pipeline.py --from 3      # steps 3, 3b, 3c, 3d and 4
+  uv run python pipeline.py               # all steps (6 is skipped without a Zotero API key)
+  uv run python pipeline.py --from 3      # steps 3, 3b, 3c, 3d, 4 and 6
   uv run python pipeline.py --only 3c 3d  # just these
 
 Steps 2-3d need the LLM of the config ([llm]) and stop early if it does not answer; step 1 needs docling-serve
@@ -24,6 +25,7 @@ STEPS = {
     "3c": "step_3c_topics.py",
     "3d": "step_3d_components.py",
     "4": "step_4_embed.py",
+    "6": "step_6_zotero_collections.py",
 }
 LLM_STEPS = {"2", "3", "3b", "3c", "3d"}
 

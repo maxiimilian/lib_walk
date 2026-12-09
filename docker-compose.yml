@@ -14,6 +14,7 @@ x-app: &app
     ZC_CONFIG: ${ZC_CONFIG:-docker}
     CLUSTER_UI_PASSWORD: ${CLUSTER_UI_PASSWORD:-}
     OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ZOTERO_API_KEY: ${ZOTERO_API_KEY:-}
   volumes:
     - ${DATA_DIR:-./data}:/data
     - ./topic_tree.md:/app/topic_tree.md
