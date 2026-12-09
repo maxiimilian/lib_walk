@@ -6,8 +6,8 @@ in web/ (React, built with `npm run build`) cuts them, draws and zooms, so every
 instantly. Two modes: a flat cut of the tree at one distance, or drill-down, which splits the papers
 level by level (by topic and contribution labels, another facet's clusters, then this facet's own tree).
 /tree edits the topic tree (topic_tree.md) and lists each subtopic's papers, so it can be fixed from a
-phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (from another machine:
-ssh -L 8050:localhost:8050 <host>, or set CLUSTER_UI_HOST to the Tailscale address).
+phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (host and port: [server] in the
+config; from another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address).
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
 on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU. Acronyms in the query can be
@@ -18,51 +18,32 @@ browser calls the LLM provider itself with the user's API key, which never reach
 """
 
 import asyncio
+import base64
+from collections import Counter
 import gzip
 import hashlib
+import hmac
 import json
-from collections import Counter
-import os
-import re
 from pathlib import Path
+import re
 from threading import Thread
 
+# config first: it picks the GPUs before torch is imported
+from config import CLUSTER_DIR as OUTPUT_DIR, EMBED_DIR, RENAMES_PATH, cfg, secret
 from flask import Flask, Response, abort, request, send_file, send_from_directory
 import numpy as np
 from scipy.cluster.hierarchy import cophenet, linkage, to_tree
 from scipy.spatial.distance import squareform
-from sentence_transformers import SentenceTransformer
 
-from acronyms import build_acronyms, expand
+from acronyms import expand
 import cluster_labels
-from components import current_components, load_components
+from components import load_components
+from library import FACET_NAMES, FACETS, byline, current_topics, facet_terms, facet_text, load_renames, read_assignments
 import mcp_server
-from step_2_build_vocab import VOCAB_PATH
-from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, TOPIC_DIR, facet_text
-from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, tree_hash, tree_problems
+from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree_hash, tree_problems
 
-OUTPUT_DIR = Path("data/6_clusters")
 WEB_DIST = Path(__file__).with_name("web") / "dist"  # the UI, built with `npm run build` in web/
 TREE_PAGE = Path(__file__).with_name("tree_editor.html")
-# Subtopic renames made on /tree since step 3c ran: {assignment tree version: {label then: label now}}
-RENAMES_PATH = TOPIC_DIR / "renames.json"
-# e.g. CLUSTER_UI_HOST=$(tailscale ip -4) to reach the UI over Tailscale
-HOST = os.environ.get("CLUSTER_UI_HOST", "127.0.0.1")
-PORT = int(os.environ.get("CLUSTER_UI_PORT", "8050"))
-SEARCH_DEVICE = "cpu"  # One short query at a time is fast enough on CPU and keeps the GPUs free
-
-FACET_NAMES = {
-    "goal": "Goal", "method": "Method", "datasets": "Datasets", "data_and_regime": "Data & regime",
-    "findings": "Findings",
-}
-# Vocabulary facets from step 2 that label the clusters of each summary facet.
-FACET_TERMS = {
-    "goal": ("goals",),
-    "method": ("methods",),
-    "datasets": ("data_regimes",),
-    "data_and_regime": ("data_regimes",),
-    "findings": ("goals", "methods", "data_regimes"),
-}
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
 TREE_GROUP_MIN = 25      # The tree editor groups a subtopic's papers by goal cluster from this many papers
@@ -71,17 +52,8 @@ TREE_GROUP_MIN_SIZE = 3  # Smaller goal groups are pooled
 TREE_GROUP_TERMS = 6
 
 
-def byline(p: dict) -> str:
-    """'Smith, Jones et al. (2021)' from the Zotero metadata."""
-    authors = p.get("authors") or []
-    names = ", ".join(authors[:2]) + (" et al." if len(authors) > 2 else "")
-    year = f" ({p['year']})" if p.get("year") else ""
-    return (names + year).strip()
-
-
 def build_payload() -> dict:
-    papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
-    topics, components = current_topics(), current_components()
+    papers = library
     facets = {}
     for facet in FACETS:
         path = EMBED_DIR / f"{facet}.npz"
@@ -94,7 +66,7 @@ def build_payload() -> dict:
             "xy": np.round(npz["plot_space"].astype(float), 4).tolist(),
             # Rows [cluster a, cluster b, distance, size] in scipy's format; the browser cuts them.
             "linkage": np.round(npz["consensus_linkage"], 6).tolist(),
-            "terms": [sorted({t for vf in FACET_TERMS[facet] for t in papers[i]["terms"][vf]}) for i in ids],
+            "terms": [sorted(set(facet_terms(papers[i], facet))) for i in ids],
         }
     return {
         "facet_order": list(FACETS),
@@ -110,8 +82,8 @@ def build_payload() -> dict:
                 "facets": {f: facet_text(p, f) for f in FACETS},
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],
                 "contribution": p.get("contribution"),  # step 3b, None until it has run
-                "topic": topics.get(i),                 # step 3c, under the current tree's names
-                "component": components.get(i),         # step 3d: {main (None: no component), secondary, about}
+                "topic": p["topic"],                    # step 3c, under the current tree's names
+                "component": p["component"],            # step 3d: {main (None: no component), secondary, about}
                 "datasets": p.get("datasets") or [],
             }
             for i, p in papers.items()
@@ -123,16 +95,17 @@ app = Flask(__name__)
 payload_gz = b""
 embeddings: dict[str, np.ndarray] = {}    # facet -> normalized bge-m3 embeddings, rows in payload order
 row_of: dict[str, dict[str, int]] = {}    # facet -> paper id -> row
-encoder: SentenceTransformer | None = None  # loaded in the background at startup
+encoder = None                              # SentenceTransformer, loaded in the background at startup
 acronyms: dict[str, str] = {}               # short form -> long form, from the summaries and vocabulary
 paper_parent: dict[str, str] = {}           # paper id -> Zotero item key (chapters share their book's)
-library: dict[str, dict] = {}               # papers.json
+library: dict[str, dict] = mcp_server.papers  # library.load_library(), shared with the assistant's tools
 goal_distance: np.ndarray = np.empty(0)     # cophenetic distances of the goal consensus tree
 
 
 def load_encoder() -> None:
     global encoder
-    encoder = SentenceTransformer(EMBED_MODEL, device=SEARCH_DEVICE)
+    from sentence_transformers import SentenceTransformer  # slow to import; the page is served meanwhile
+    encoder = SentenceTransformer(cfg.embed.model, device=cfg.embed.search_device)
     mcp_server.encoder = encoder  # the assistant's tools search with the same model
     mcp_server.encoder_ready.set()
 
@@ -211,7 +184,7 @@ def cluster_labels_names():
     if not cluster_labels.status()["available"]:
         abort(503)
     texts = {i: facet_text(library[i], facet) for c in clusters for i in c}
-    terms = {i: [t for vf in FACET_TERMS[facet] for t in library[i]["terms"][vf]] for i in row_of[facet]}
+    terms = {i: facet_terms(library[i], facet) for i in row_of[facet]}
     return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts, embeddings[facet],
                                                    row_of[facet], terms)}
 
@@ -278,34 +251,13 @@ def goal_groups(members: list[str]) -> list[dict]:
     return groups + ([{"terms": [], "members": rest}] if rest else [])
 
 
-def read_assignments() -> dict[str, dict]:
-    """Step 3c's assignments as stored, with the labels of the tree each was made with."""
-    return {path.stem: json.loads(path.read_text(encoding="utf-8"))
-            for path in sorted(TOPIC_DIR.glob("*.json")) if path.stem in library}
-
-
-def load_renames() -> dict[str, dict[str, str]]:
-    return json.loads(RENAMES_PATH.read_text(encoding="utf-8")) if RENAMES_PATH.exists() else {}
-
-
-def current_topics() -> dict[str, dict]:
-    """Each paper's step 3c assignment under the names of the current tree: renames made on /tree since
-    step 3c ran are applied, and subtopics the tree no longer has are dropped."""
-    valid, renames, out = set(labels(load_tree() or [])), load_renames(), {}
-    for i, a in read_assignments().items():
-        now = renames.get(a["tree"], {})
-        sub = now.get(a["subtopic"], a["subtopic"])
-        if sub in valid:
-            out[i] = {"topic": sub.split(SEP)[0], "subject": a["subject"], "subtopic": sub, "fit": a["fit"],
-                      "secondary": [x for x in (now.get(t, t) for t in a["secondary"]) if x in valid]}
-    return out
-
-
-def sync_tool_topics() -> None:
-    """The assistant's tools list papers under the current tree's names, like the map."""
-    topics = current_topics()
-    for i, p in mcp_server.papers.items():
+def refresh_topics() -> None:
+    """After the tree editor saved: every paper's topic under the new names, for the map and the assistant."""
+    global payload_gz
+    topics = current_topics(library)
+    for i, p in library.items():
         p["topic"] = topics.get(i)
+    payload_gz = gzip.compress(json.dumps(build_payload()).encode())
 
 
 @app.get("/api/tools")
@@ -341,7 +293,7 @@ def tree_data():
     version = tree_hash(topics) if topics else None
     renames = load_renames()
     papers, by_label = [], {}
-    for i, a in read_assignments().items():
+    for i, a in read_assignments(library).items():
         now = renames.get(a["tree"], {})
         label, p = now.get(a["subtopic"], a["subtopic"]), library[i]
         papers.append({
@@ -362,8 +314,7 @@ def tree_save():
     Each subtopic comes with the label its papers are listed under (`key`, none for a new one), so
     renamed and moved subtopics keep their papers until step 3c reassigns them.
     """
-    global payload_gz
-    body = request.get_json()
+    body = request.get_json(silent=True) or {}
     if body.get("file") != tree_file_version():
         return {"error": f"{TREE_PATH.name} changed since this page loaded it. Reload, then redo the edits."}, 409
     clean = lambda s: " ".join(str(s or "").split())
@@ -382,22 +333,21 @@ def tree_save():
     moved = {s["key"]: t["name"] + SEP + c["name"]
              for t, raw in zip(topics, body["tree"]) for c, s in zip(t["subtopics"], raw["subtopics"]) if s.get("key")}
     renames, updated = load_renames(), {}
-    for a in read_assignments().values():
+    for a in read_assignments(library).values():
         then, now = a["tree"], renames.get(a["tree"], {})
         for label in [a["subtopic"], *a["secondary"]]:
             shown = now.get(label, label)
             if moved.get(shown, shown) != label:
                 updated.setdefault(then, {})[label] = moved.get(shown, shown)
     RENAMES_PATH.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
-    payload_gz = gzip.compress(json.dumps(build_payload()).encode())  # the map's topic labels follow the new names
-    sync_tool_topics()
+    refresh_topics()  # the map's topic labels follow the new names
     return {"file": tree_file_version(), "changed": True, "message": f"Saved {len(topics)} topics. Rerun step 3c to reassign the papers."}
 
 
 @app.post("/api/save")
 def save():
-    record = request.get_json()
-    if record.get("facet") not in FACETS:
+    record = request.get_json(silent=True)
+    if not isinstance(record, dict) or record.get("facet") not in FACETS or not isinstance(record.get("clusters"), dict):
         abort(400)
     # One file per open group, e.g. method_drill_main-goal-2-3.2.json; a flat cut of all papers is method.json.
     name = record["facet"]
@@ -413,28 +363,37 @@ def save():
     return {"message": f"Saved {n} clusters to {path}"}
 
 
+@app.before_request
+def check_password():
+    """HTTP basic auth when the variable server.password_env names is set (e.g. on a public server)."""
+    password = secret(cfg.server.password_env)
+    if not password:
+        return None
+    auth = request.headers.get("Authorization", "")
+    try:
+        user, _, given = base64.b64decode(auth.removeprefix("Basic ")).decode().partition(":")
+    except ValueError:
+        user, given = "", ""
+    if auth.startswith("Basic ") and hmac.compare_digest(given, password) and hmac.compare_digest(user, cfg.server.user):
+        return None
+    return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="Library"'})
+
+
 def main() -> None:
     global payload_gz, goal_distance
     Thread(target=load_encoder, daemon=True).start()
-    papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
-    library.update(papers)
+    mcp_server.load()  # fills `library`
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
-    paper_parent.update({i: p.get("zotero_key", i) for i, p in papers.items()})
-    acronyms.update(build_acronyms(
-        [facet_text(p, f) for p in papers.values() for f in FACETS],
-        json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"] if VOCAB_PATH.exists() else [],
-    ))
+    paper_parent.update({i: p.get("zotero_key", i) for i, p in library.items()})
+    acronyms.update(mcp_server.acronyms)
     for facet in FACETS:
-        path = EMBED_DIR / f"{facet}.npz"
-        if path.exists():
-            npz = np.load(path)
-            embeddings[facet] = npz["embedding"]
-            row_of[facet] = {i: r for r, i in enumerate(npz["ids"].tolist())}
-    mcp_server.load()
-    sync_tool_topics()
+        if facet in mcp_server.emb:
+            embeddings[facet] = mcp_server.emb[facet]
+            row_of[facet] = mcp_server.row[facet]
     goal_distance = squareform(cophenet(np.load(EMBED_DIR / "goal.npz")["consensus_linkage"])).astype(np.float32)
-    print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{HOST}:{PORT}")
-    app.run(host=HOST, port=PORT)
+    lock = " (password required)" if secret(cfg.server.password_env) else ""
+    print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{cfg.server.host}:{cfg.server.port}{lock}")
+    app.run(host=cfg.server.host, port=cfg.server.port, threaded=True)
 
 
 if __name__ == "__main__":

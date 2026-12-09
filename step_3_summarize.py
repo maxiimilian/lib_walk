@@ -4,37 +4,23 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
-import re
 from typing import Annotated
 
-from docling_core.types.doc import DoclingDocument
+from config import DOCLING_DIR as INPUT_DIR, SUMMARY_DIR as OUTPUT_DIR, TERMS_PATH, VOCAB_PATH
 from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
-from transformers import AutoTokenizer
 
 import llm
-from step_2_build_vocab import CACHE_PATH, VOCAB_PATH, entry_lookup
+from paper_text import TooLittleText, paper_body
+from vocabulary import entry_lookup
 
-INPUT_DIR = Path("data/2_lib_json")
-OUTPUT_DIR = Path("data/4_summaries")
-
-TOKENIZER = "Qwen/Qwen3.8-27B-FP8"
 SAVE_REASONING = False  # Set True if you want to inspect the scratchpad later
-
-# Must fit --max-model-len in start_vllm_qwen.sh together with the system prompt and the answer.
-MAX_PAPER_TOKENS = 24_000
-HEAD_FRACTION = 0.75  # Of a truncated paper, keep this share from the start and the rest from the end
 MAX_TOKENS = 3072     # Per summary
 MAX_DATASETS = 8      # Caps the list so constrained decoding cannot run on forever
 MAX_DATASET_CHARS = 80  # Per dataset name; keeps the model from writing its deliberation into the list
 LLM_CONCURRENCY = 32  # Requests in flight; vLLM batches them on the GPUs (LLM_CONCURRENCY in the environment caps it)
 
-tokenizer = AutoTokenizer.from_pretrained(TOKENIZER)
 
-REF_HEADING_RE = re.compile(
-    r"(?im)^#{1,3}\s+(?:[\dA-Z]+(?:\.\d+)*\.?\s+)?"
-    r"(references?(?: and notes)?|bibliography|works cited|literature cited)\s*:?\s*$"
-)
 FACET_LABELS = {"goals": "goal", "methods": "method", "data_regimes": "data/regime"}
 
 
@@ -132,7 +118,7 @@ def load_paper_vocab() -> dict[str, list[dict]]:
     """
     lookup = entry_lookup(json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"])
     paper_vocab = {}
-    for paper_id, terms in json.loads(CACHE_PATH.read_text(encoding="utf-8")).items():
+    for paper_id, terms in json.loads(TERMS_PATH.read_text(encoding="utf-8")).items():
         found = {}
         for facet, facet_terms in terms.items():
             for t in facet_terms:
@@ -150,31 +136,11 @@ def vocab_block(entries: list[dict]) -> str:
     return "\n".join(lines) or "(no entries for this paper)"
 
 
-def load_clean_markdown(doc_path: Path) -> str:
-    doc = DoclingDocument.load_from_json(doc_path)
-    # export_to_markdown() excludes page headers/footers (furniture layer) by default
-    md = doc.export_to_markdown()
-    matches = list(REF_HEADING_RE.finditer(md))
-    if matches:
-        md = md[: matches[-1].start()].rstrip()
-    return truncate(md)
-
-
-def truncate(md: str) -> str:
-    """Cut long texts (mostly books) to the token budget, keeping the start and the conclusions."""
-    ids = tokenizer.encode(md, add_special_tokens=False)
-    if len(ids) <= MAX_PAPER_TOKENS:
-        return md
-    head = int(MAX_PAPER_TOKENS * HEAD_FRACTION)
-    tail = MAX_PAPER_TOKENS - head
-    return tokenizer.decode(ids[:head]) + "\n\n[...]\n\n" + tokenizer.decode(ids[-tail:])
-
-
 def summarize_paper(doc_path: Path, vocab: list[dict]) -> PaperSummary:
     system_prompt = SYSTEM_TEMPLATE.format(field_block=FIELD_BLOCK, vocab_block=vocab_block(vocab))
     messages = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": load_clean_markdown(doc_path)},
+        {"role": "user", "content": paper_body(doc_path)},
     ]
     return llm.parse(messages, PaperSummary, MAX_TOKENS)
 
@@ -203,6 +169,9 @@ def main(limit: int | None = None) -> None:
             doc_path = futures[fut]
             try:
                 summary = fut.result()
+            except TooLittleText as exc:
+                tqdm.write(f"SKIPPED {doc_path.name}: {exc}")
+                continue
             except Exception as exc:
                 tqdm.write(f"FAILED {doc_path.name}: {exc}")
                 continue

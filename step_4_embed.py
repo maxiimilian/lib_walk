@@ -5,42 +5,22 @@ is more stable than any single run. PCA 50-D was tried and dropped: its clusters
 stable, as ward splits the near-continuum of the raw embeddings arbitrarily.
 """
 
+import hashlib
 import json
-from pathlib import Path
-import re
 
+# config first: it picks the GPUs before torch is imported
+from config import (CONTRIBUTION_DIR, DOCLING_DIR, EMBED_CACHE_PATH, EMBED_DIR as OUTPUT_DIR, PAPERS_PATH,
+                    SUMMARY_DIR as INPUT_DIR, TOPIC_DIR, cfg)
 from joblib import Parallel, delayed
 import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
-from sentence_transformers import SentenceTransformer
 from umap import UMAP
 
+from library import FACETS, facet_text, in_facet
+from paper_text import guess_title
 from topic_tree import SEP, load_tree, tree_hash
 from zotero_db import load_metadata
-
-INPUT_DIR = Path("data/4_summaries")
-CONTRIBUTION_DIR = Path("data/4_contributions")  # step 3b
-TOPIC_DIR = Path("data/4_topics")                # step 3c
-DOCLING_DIR = Path("data/2_lib_json")
-OUTPUT_DIR = Path("data/5_embeddings")
-PAPERS_PATH = OUTPUT_DIR / "papers.json"
-
-EMBED_MODEL = "BAAI/bge-m3"
-# `datasets` is a list of names and empty when a paper names none; those papers are left out of it.
-FACETS = ("goal", "method", "datasets", "data_and_regime", "findings")
-# Zotero item types without research findings (textbooks, manuals, software); left out of `findings`.
-NO_FINDINGS_TYPES = {"book", "computerProgram", "document", "standard", "webpage"}
-
-# Summaries of front matter or an index say a field is missing ('No method is described in the
-# provided text.'). Such placeholders all embed alike and would form one artificial cluster.
-PLACEHOLDER_MAX_CHARS = 250
-PLACEHOLDER_RE = re.compile(
-    r"\bno\b[^.]{0,100}\b(is|are) (described|specified|reported|provided|given|stated|presented|mentioned)\b"
-    r"|\b(does|do) not (describe|specify|provide|contain|report|present|include|mention|detail|state|characterize)\b"
-    r"|\bcontains? no\b",
-    re.I,
-)
 
 # Step 3b asks for 'case' (findings about one site or event) separately, which keeps evaluation
 # papers out of 'understanding', but in hand checks the two were not told apart, so they are merged.
@@ -53,28 +33,6 @@ PLOT_MIN_DIST = 0.1     # Spreads points a little for a readable 2D plot
 SEED = 42
 CONSENSUS_SEEDS = 8                    # UMAP runs whose clusterings are combined
 CONSENSUS_CUTS = (10, 15, 20, 30, 40)  # Cluster counts per run that vote on which papers belong together
-
-
-def guess_title(doc_path: Path) -> str:
-    """First section header on the opening pages that looks like a title.
-
-    Headers with fewer than 4 words are usually journal names or 'Abstract'.
-    """
-    texts = json.loads(doc_path.read_text(encoding="utf-8"))["texts"]
-    headers = [t["text"] for t in texts if t["label"] in ("title", "section_header")][:3]
-    return next((h for h in headers if len(h.split()) >= 4), headers[0] if headers else doc_path.stem)
-
-
-def facet_text(paper: dict, facet: str) -> str:
-    value = paper.get(facet, "")
-    return "; ".join(value) if isinstance(value, list) else value
-
-
-def in_facet(paper: dict, facet: str) -> bool:
-    if facet == "findings" and paper.get("item_type") in NO_FINDINGS_TYPES:
-        return False
-    text = facet_text(paper, facet)
-    return bool(text) and not (len(text) < PLACEHOLDER_MAX_CHARS and PLACEHOLDER_RE.search(text))
 
 
 def load_contribution(paper_id: str) -> dict | None:
@@ -114,7 +72,7 @@ def consensus_linkage(emb: np.ndarray) -> np.ndarray:
     In tests this kept 80-84% of the clustering between two sets of seeds, against 71-76% for a
     single UMAP run.
     """
-    spaces = Parallel(n_jobs=CONSENSUS_SEEDS)(
+    spaces = Parallel(n_jobs=min(CONSENSUS_SEEDS, cfg.embed.umap_jobs))(
         delayed(reduce)(emb, CLUSTER_DIMS, CLUSTER_MIN_DIST, seed) for seed in range(CONSENSUS_SEEDS)
     )
     together = np.zeros((len(emb), len(emb)), dtype=np.float32)
@@ -128,6 +86,34 @@ def consensus_linkage(emb: np.ndarray) -> np.ndarray:
     return linkage(squareform(dist, checks=False), "average")
 
 
+
+def embed(texts: list[str]) -> np.ndarray:
+    """bge-m3 embeddings (normalized), from the cache where the same text was embedded before.
+
+    The cache is keyed by model and text, so a run with a few new papers embeds only theirs: on a 2-core
+    server embedding the library takes ~30 min, the UMAP runs ~6.
+    """
+    keys = [hashlib.sha1(f"{cfg.embed.model}\n{t}".encode()).hexdigest() for t in texts]
+    cached: dict[str, np.ndarray] = {}
+    if EMBED_CACHE_PATH.exists():
+        npz = np.load(EMBED_CACHE_PATH)
+        cached = dict(zip(npz["keys"].tolist(), npz["vectors"]))
+    todo = sorted({k: t for k, t in zip(keys, texts) if k not in cached}.items())
+    if todo:
+        from sentence_transformers import SentenceTransformer  # slow to import; only when something is new
+        encoder = SentenceTransformer(cfg.embed.model, device=None if cfg.embed.device == "auto" else cfg.embed.device)
+        vectors = encoder.encode([t for _, t in todo], normalize_embeddings=True, batch_size=cfg.embed.batch_size,
+                                 show_progress_bar=len(todo) > 50)
+        cached.update(zip((k for k, _ in todo), vectors))
+        EMBED_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(EMBED_CACHE_PATH, keys=np.array(list(cached)), vectors=np.stack(list(cached.values())))
+    return np.stack([cached[k] for k in keys]).astype(np.float32)
+
+
+def inputs_hash(ids: list[str], emb: np.ndarray) -> str:
+    """What a facet's layout and tree depend on; unchanged, the facet is not recomputed."""
+    settings = (N_NEIGHBORS, CLUSTER_DIMS, CLUSTER_MIN_DIST, PLOT_MIN_DIST, SEED, CONSENSUS_SEEDS, CONSENSUS_CUTS)
+    return hashlib.sha1(json.dumps([ids, repr(settings)]).encode() + emb.tobytes()).hexdigest()
 
 
 def main() -> None:
@@ -155,25 +141,21 @@ def main() -> None:
         n = sum(p["topic"] is not None for p in papers.values())
         print(f"{n} of {len(papers)} papers are assigned to the current topic tree" + ("" if n == len(papers) else "; run step 3c"))
 
-    encoder = SentenceTransformer(EMBED_MODEL)
     for facet in FACETS:
+        path = OUTPUT_DIR / f"{facet}.npz"
         ids = [i for i in papers if in_facet(papers[i], facet)]
         if len(ids) <= CLUSTER_DIMS + 1:
             print(f"Skipping {facet}: only {len(ids)} papers have it")
-            (OUTPUT_DIR / f"{facet}.npz").unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
             continue
-        print(f"Embedding and reducing {facet} ({len(ids)} papers) ...")
-        emb = encoder.encode(
-            [facet_text(papers[i], facet) for i in ids], normalize_embeddings=True, batch_size=32,
-            show_progress_bar=True,
-        )
-        np.savez(
-            OUTPUT_DIR / f"{facet}.npz",
-            ids=np.array(ids),
-            embedding=emb,
-            plot_space=reduce(emb, 2, PLOT_MIN_DIST),
-            consensus_linkage=consensus_linkage(emb),
-        )
+        emb = embed([facet_text(papers[i], facet) for i in ids])
+        key = inputs_hash(ids, emb)
+        if path.exists() and str(np.load(path).get("inputs", "")) == key:
+            print(f"{facet}: unchanged")
+            continue
+        print(f"Reducing {facet} ({len(ids)} papers) ...")
+        np.savez(path, ids=np.array(ids), embedding=emb, plot_space=reduce(emb, 2, PLOT_MIN_DIST),
+                 consensus_linkage=consensus_linkage(emb), inputs=np.array(key))
     print(f"Saved embeddings of {len(papers)} papers to {OUTPUT_DIR}")
 
 

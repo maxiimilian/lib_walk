@@ -1,0 +1,81 @@
+# Default machine settings. A profile (config/<name>.toml, chosen with ZC_CONFIG=<name>) or config/local.toml
+# overrides any of them; see config.py. Relative paths are relative to the repository. No secrets here: a
+# setting ending in _env names the environment variable that holds one.
+
+[paths]
+data_dir = "data"                     # pipeline inputs and outputs (data/1_lib ... data/6_clusters)
+zotero_db = "data/zotero.sqlite"      # Zotero's database, for titles, authors, years; the live one in production
+topic_tree = "topic_tree.md"          # hand-kept topic tree (step 3c, tree editor)
+components = "components.md"          # hand-kept model components (step 3d)
+
+[devices]
+# GPUs torch may use in the steps and servers, as for CUDA_VISIBLE_DEVICES ("" = CPU only). Not set: whatever
+# the environment says. An explicit CUDA_VISIBLE_DEVICES in the environment always wins.
+# cuda_visible_devices = "0"
+
+[llm]
+# The LLM of steps 2, 3, 3b, 3c, 3d and the cluster names: "vllm" (an OpenAI-style server, e.g. start_vllm_qwen.sh)
+# or "openrouter".
+provider = "vllm"
+base_url = "http://localhost:8001/v1"
+model = "qwen3.8-27b"
+api_key_env = ""                      # e.g. "OPENROUTER_API_KEY"; empty for a local server
+concurrency = 32                      # requests in flight at most; vLLM batches them, hosted APIs rate-limit
+reasoning = "none"                    # OpenRouter: reasoning effort ("none", "low", ...; "default" sends nothing)
+timeout = 1200                        # seconds per request
+tokenizer = "Qwen/Qwen3.8-27B-FP8"    # counts tokens when cutting papers to fit (steps 3, 3b); any close one will do
+
+[embed]
+model = "BAAI/bge-m3"
+device = "auto"                       # steps 2 and 4: "auto" (a GPU if visible), "cpu" or "cuda"
+search_device = "cpu"                 # the servers' query embedding: one short text at a time, fast on CPU
+batch_size = 32
+umap_jobs = 8                         # step 4: UMAP runs in parallel; at most the CPU cores
+
+[docling]
+# Step 1. "server": docling-serve at `url` (start_docling.sh, with the VLM pipeline on start_vllm.sh). "local":
+# docling in the step's own process, the standard pipeline (layout model, no VLM) on CPU or GPU.
+mode = "server"
+url = "http://localhost:5001"
+pipeline = "vlm"                      # server mode: "vlm" or "standard"
+workers = 6                           # server mode: documents in flight; keep equal to the server's workers
+job_timeout = 3600                    # server mode: seconds per document
+threads = 4                           # local mode: CPU threads
+ocr = false                           # local mode: OCR pages without a text layer (slow on CPU)
+device = "auto"                       # local mode: "auto", "cpu" or "cuda"
+
+[docling_serve]
+# start_docling.sh and start_vllm.sh (step 1's VLM pipeline on the GPUs)
+port = 5001
+workers = 6
+vlm_concurrency = 64                  # pages in flight per document
+device = "cuda"
+vlm_port = 8000
+vlm_gpus = "0,1,2"
+vlm_data_parallel = 3
+
+[vllm]
+# start_vllm_qwen.sh: the LLM server for the steps (its address is llm.base_url)
+model = "Qwen/Qwen3.8-27B-FP8"
+served_name = "qwen3.8-27b"
+host = "127.0.0.1"
+port = 8001
+gpus = "0,1,2"
+data_parallel = 3                     # one replica per GPU in `gpus`
+max_model_len = 32768
+max_num_seqs = 128                    # Qwen3.8's linear-attention state caps this; 256 fails at startup
+gpu_memory_utilization = 0.85
+
+[server]
+# step_5_cluster_ui.py
+host = "127.0.0.1"
+port = 8050
+# Ask for a password (HTTP basic auth) when the environment variable this names is set, e.g. on a public server.
+user = "zotero"
+password_env = "CLUSTER_UI_PASSWORD"
+cluster_names = true                  # offer LLM names for flat clusters when the LLM answers
+
+[mcp]
+# mcp_server.py --http
+host = "127.0.0.1"
+port = 8060

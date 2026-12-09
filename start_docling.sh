@@ -6,8 +6,10 @@
 #
 # Parallelism must come from the local engine's worker pool, not UVICORN_WORKERS:
 # with >1 uvicorn process each one keeps its own task store, so async task
-# status polls land on the wrong process and 404.
-VLM_CONCURRENCY=64  # pages in flight per document
+# status polls land on the wrong process and 404. Settings: [docling_serve] in the config.
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+eval "$(cd "$ROOT" && uv run --quiet python config.py shell docling_serve)" || exit 1
+VLM_CONCURRENCY=$DOCLING_SERVE_VLM_CONCURRENCY  # pages in flight per document
 
 VLM_PRESET=$(cat <<JSON
 {"granite_docling_vllm": {
@@ -20,7 +22,7 @@ VLM_PRESET=$(cat <<JSON
   },
   "engine_options": {
     "engine_type": "api",
-    "url": "http://localhost:8000/v1/chat/completions",
+    "url": "http://localhost:$DOCLING_SERVE_VLM_PORT/v1/chat/completions",
     "params": {
       "model": "ibm-granite/granite-docling-258M",
       "max_tokens": 4096,
@@ -33,10 +35,10 @@ VLM_PRESET=$(cat <<JSON
 JSON
 )
 
-DOCLING_SERVE_ENG_LOC_NUM_WORKERS=6 \
+DOCLING_SERVE_ENG_LOC_NUM_WORKERS=$DOCLING_SERVE_WORKERS \
 DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true \
 DOCLING_SERVE_CUSTOM_VLM_PRESETS="$VLM_PRESET" \
 DOCLING_SERVE_DEFAULT_VLM_PRESET=granite_docling_vllm \
 DOCLING_PERF_PAGE_BATCH_SIZE=$VLM_CONCURRENCY \
-DOCLING_DEVICE=cuda \
-    uv run docling-serve run
+DOCLING_DEVICE=$DOCLING_SERVE_DEVICE \
+    uv run --project "$ROOT" docling-serve run --port "$DOCLING_SERVE_PORT"

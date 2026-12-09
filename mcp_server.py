@@ -1,12 +1,12 @@
 """MCP server: lets other LLMs query the library's facet summaries, labels, embeddings and semantic search.
 
-Serves what steps 3-4 produced (papers.json and the facet embeddings), read-only. Semantic search
-embeds the query with bge-m3 on CPU, like the clustering UI, and writes acronyms out the way the
-summaries do. Restart it after rerunning step 4.
+Serves what steps 3-4 produced (papers.json and the facet embeddings, with the current topic names and model
+components), read-only. Semantic search embeds the query with bge-m3 on the CPU (embed.search_device), like the
+clustering UI, and writes acronyms out the way the summaries do. Restart it after rerunning steps 3c, 3d or 4.
 
   uv run python mcp_server.py                      # stdio, e.g. for Claude Code:
-  claude mcp add zotero-library -- uv run --directory /home/max/projects/zotero_cluster python mcp_server.py
-  uv run python mcp_server.py --http --host $(tailscale ip -4)   # streamable HTTP on :8060/mcp
+  claude mcp add zotero-library -- uv run --directory /path/to/zotero_cluster python mcp_server.py
+  uv run python mcp_server.py --http               # streamable HTTP on [mcp] host:port/mcp of the config
 """
 
 import argparse
@@ -15,20 +15,19 @@ import json
 from threading import Event, Thread
 from typing import Literal
 
-import numpy as np
+# config first: it picks the GPUs before torch is imported
+from config import EMBED_DIR, VOCAB_PATH, cfg
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from sentence_transformers import SentenceTransformer
+import numpy as np
 
 from acronyms import build_acronyms, expand
-from step_2_build_vocab import VOCAB_PATH
-from step_4_embed import EMBED_MODEL, FACETS, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, facet_text
-from components import current_components, load_components
+from components import load_components
+from library import FACETS, facet_text, load_library
 from topic_tree import load_tree
 
-PORT = 8060
 MAX_RESULTS = 100
 MAX_VECTORS = 20  # Per get_embeddings call; each vector is 1024 numbers
 
@@ -70,15 +69,12 @@ ids: dict[str, list[str]] = {}             # facet -> paper id per row
 row: dict[str, dict[str, int]] = {}        # facet -> paper id -> row
 pair_sims: dict[str, np.ndarray] = {}      # facet -> sorted cosine similarities of all paper pairs
 acronyms: dict[str, str] = {}
-encoder: SentenceTransformer | None = None
-encoder_ready = Event()  # set once the background load at startup is done
+encoder = None           # SentenceTransformer, loaded in the background at startup
+encoder_ready = Event()  # set once it is
 
 
 def load() -> None:
-    papers.update(json.loads(PAPERS_PATH.read_text(encoding="utf-8")))
-    for i, c in current_components().items():  # step 3d, read directly so that no step 4 rerun is needed
-        if i in papers:
-            papers[i]["component"] = c
+    papers.update(load_library())
     for facet in FACETS:
         path = EMBED_DIR / f"{facet}.npz"
         if not path.exists():
@@ -96,7 +92,8 @@ def load() -> None:
 
 def load_encoder() -> None:
     global encoder
-    encoder = SentenceTransformer(EMBED_MODEL, device="cpu")
+    from sentence_transformers import SentenceTransformer  # slow to import; tools without search work meanwhile
+    encoder = SentenceTransformer(cfg.embed.model, device=cfg.embed.search_device)
     encoder_ready.set()
 
 
@@ -326,7 +323,7 @@ def get_embeddings(facet: Facet, paper_ids: list[str] | None = None, texts: list
     if missing:
         raise ToolError(f"No {facet} summary for {', '.join(missing)}")
     return {
-        "model": EMBED_MODEL, "facet": facet,
+        "model": cfg.embed.model, "facet": facet,
         "papers": {i: np.round(emb[facet][row[facet][i]].astype(float), 5).tolist() for i in paper_ids},
         "texts": [np.round(v.astype(float), 5).tolist() for v in encode(texts)] if texts else [],
     }
@@ -335,8 +332,8 @@ def get_embeddings(facet: Facet, paper_ids: list[str] | None = None, texts: list
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--http", action="store_true", help="serve streamable HTTP instead of stdio")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--host", default=cfg.mcp.host)
+    parser.add_argument("--port", type=int, default=cfg.mcp.port)
     args = parser.parse_args()
     load()
     Thread(target=load_encoder, daemon=True).start()

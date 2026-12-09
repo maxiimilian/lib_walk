@@ -6,9 +6,8 @@ labels are named 'Topic › Subtopic'.
 """
 
 import hashlib
-from pathlib import Path
 
-TREE_PATH = Path(__file__).with_name("topic_tree.md")
+from config import TOPIC_TREE_PATH as TREE_PATH
 SEP = " › "
 TREE_HEADER = """\
 # Topic tree for step 3c: research subjects, what a paper studies (not how, nor what it contributes).

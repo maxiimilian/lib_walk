@@ -12,23 +12,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 from pathlib import Path
-import re
 
-from docling_core.types.doc import DoclingDocument
+# config first: it picks the GPUs before torch is imported
+from config import CANON_CACHE_PATH, DOCLING_DIR as INPUT_DIR, TERMS_PATH as CACHE_PATH, VOCAB_DIR as OUTPUT_DIR, VOCAB_PATH, cfg
 from pydantic import BaseModel, Field
 from sentence_transformers import SentenceTransformer
 from sklearn.cluster import AgglomerativeClustering
 from tqdm import tqdm
 
 import llm
+from paper_text import markdown
+from vocabulary import entry_lookup, norm, spelling_key
 
-INPUT_DIR = Path("data/2_lib_json")
-OUTPUT_DIR = Path("data/3_vocab")
-CACHE_PATH = OUTPUT_DIR / "raw_terms_cache.json"
-CANON_CACHE_PATH = OUTPUT_DIR / "canonical_cache.json"
-VOCAB_PATH = OUTPUT_DIR / "vocabulary.json"
-
-EMBED_MODEL = "BAAI/bge-m3"
 
 MAX_CHARS = 12_000
 MAX_TERMS_PER_FACET = 15  # Caps each list so constrained decoding cannot run on forever
@@ -39,6 +34,7 @@ MIN_FREQ = 2              # Min. number of papers per synonym cluster; set to 1 
 DIST_THRESHOLD = 0.25     # Cosine distance (1 - sim) for pre-clustering synonyms
 CLUSTER_BATCH_SIZE = 25   # Candidate clusters per LLM call
 CHECK_BATCH_SIZE = 20     # Vocabulary entries per alias check call
+SAVE_EVERY = 25           # Write the caches after this many new answers (and at the end), not after each
 
 FACETS = ("goals", "methods", "data_regimes")
 
@@ -73,9 +69,11 @@ class AliasCheck(BaseModel):
     rejected: list[str] = Field(description="Aliases that do not name exactly the same concept as their canonical term.")
 
 
-def norm(term: str) -> str:
-    """Key for counting and matching terms: case and whitespace insensitive."""
-    return " ".join(term.split()).casefold()
+def save_json(path: Path, data: dict) -> None:
+    """Write via a temporary file, so an interrupted run never leaves a cut-off cache."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp.replace(path)
 
 
 def parse(messages: list[dict], response_format: type[BaseModel], max_tokens: int = MAX_TOKENS) -> BaseModel:
@@ -83,8 +81,7 @@ def parse(messages: list[dict], response_format: type[BaseModel], max_tokens: in
 
 
 def extract_terms(doc_path: Path) -> dict[str, list[str]]:
-    doc = DoclingDocument.load_from_json(doc_path)
-    text = doc.export_to_markdown()[:MAX_CHARS]
+    text = markdown(doc_path)[:MAX_CHARS]
     parsed = parse(
         [
             {
@@ -214,7 +211,9 @@ def remove_rejected_aliases(facet: str, entries: list[VocabEntry], canon_cache: 
             except Exception as exc:
                 tqdm.write(f"FAILED {facet} alias check: {exc}")
                 continue
-            CANON_CACHE_PATH.write_text(json.dumps(canon_cache, indent=2), encoding="utf-8")
+            if len(canon_cache) % SAVE_EVERY == 0:
+                save_json(CANON_CACHE_PATH, canon_cache)
+    save_json(CANON_CACHE_PATH, canon_cache)
 
     removed = []
     for k, b in zip(batch_keys, batches):
@@ -244,12 +243,6 @@ def canonicalize_batch(facet: str, batch: list[list[str]]) -> FacetBatch:
     return result
 
 
-def spelling_key(term: str) -> str:
-    """Key under which spelling variants coincide: no acronym in parentheses, hyphens, or plural s."""
-    words = re.sub(r"\s*\([^)]*\)", "", term).replace("-", " ").casefold().split()
-    return " ".join(w.removesuffix("s") for w in words)
-
-
 def recover_lost_terms(batch: list[list[str]], result: FacetBatch) -> tuple[list[VocabEntry], set[str]]:
     """Attach input terms the model left out (often by rewording them) back onto an entry.
 
@@ -274,21 +267,6 @@ def recover_lost_terms(batch: list[list[str]], result: FacetBatch) -> tuple[list
             target.aliases.append(term)
             entry_of[key] = target
     return entries, lost
-
-
-def entry_lookup(entries: list[dict]) -> Callable[[str, str], dict | None]:
-    """Find the vocabulary entry for a (facet, term): exact match, else a spelling variant.
-
-    Spelling variants that would match more than one entry are left out.
-    """
-    exact = {(e["facet"], norm(t)): e for e in entries for t in (e["canonical"], *e["aliases"])}
-    by_spelling: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for e in entries:
-        for t in (e["canonical"], *e["aliases"]):
-            if e not in by_spelling[(e["facet"], spelling_key(t))]:
-                by_spelling[(e["facet"], spelling_key(t))].append(e)
-    spelling = {k: es[0] for k, es in by_spelling.items() if len(es) == 1}
-    return lambda facet, term: exact.get((facet, norm(term))) or spelling.get((facet, spelling_key(term)))
 
 
 def coverage(papers: list[dict[str, list[str]]], lookup: Callable[[str, str], dict | None]) -> float:
@@ -349,7 +327,9 @@ def canonicalize_facet(
             except Exception as exc:
                 tqdm.write(f"FAILED {facet} batch: {exc}")
                 continue
-            CANON_CACHE_PATH.write_text(json.dumps(canon_cache, indent=2), encoding="utf-8")
+            if len(canon_cache) % SAVE_EVERY == 0:
+                save_json(CANON_CACHE_PATH, canon_cache)
+    save_json(CANON_CACHE_PATH, canon_cache)
 
     entries = []
     lost: set[str] = set()
@@ -391,7 +371,9 @@ def main(rebuild: bool = False) -> None:
                 except Exception as exc:
                     tqdm.write(f"FAILED {doc_path.name}: {exc}")
                     continue
-                CACHE_PATH.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+                if len(new) % SAVE_EVERY == 0:
+                    save_json(CACHE_PATH, cache)
+        save_json(CACHE_PATH, cache)
 
     if VOCAB_PATH.exists() and not rebuild:
         lookup = entry_lookup(json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"])
@@ -401,7 +383,7 @@ def main(rebuild: bool = False) -> None:
         print("Run with --rebuild to recompute the vocabulary from all papers.")
         return
 
-    encoder = SentenceTransformer(EMBED_MODEL)
+    encoder = SentenceTransformer(cfg.embed.model, device=None if cfg.embed.device == "auto" else cfg.embed.device)
     all_entries: list[dict] = []
     for facet in FACETS:
         all_entries.extend(canonicalize_facet(facet, cache, canon_cache, encoder))

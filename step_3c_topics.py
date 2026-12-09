@@ -23,13 +23,11 @@ from pydantic import BaseModel, Field, StringConstraints
 from scipy.cluster.hierarchy import fcluster
 from tqdm import tqdm
 
+from config import DOCLING_DIR, EMBED_DIR, PAPERS_PATH, SUMMARY_DIR, TOPIC_DIR as OUTPUT_DIR
 import llm
-from step_3_summarize import OUTPUT_DIR as SUMMARY_DIR
-from step_4_embed import DOCLING_DIR, OUTPUT_DIR as EMBED_DIR, PAPERS_PATH, guess_title
+from paper_text import guess_title
 from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, tree_hash
 from zotero_db import load_metadata
-
-OUTPUT_DIR = Path("data/4_topics")
 
 DRAFT_CLUSTERS = 40   # Goal clusters shown to Qwen when drafting the tree
 DRAFT_TITLES = 10     # Sample titles per cluster

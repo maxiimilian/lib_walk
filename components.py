@@ -8,10 +8,8 @@ component (or none) and up to two more.
 
 import hashlib
 import json
-from pathlib import Path
 
-COMPONENTS_PATH = Path(__file__).with_name("components.md")
-OUTPUT_DIR = Path("data/4_components")
+from config import COMPONENT_DIR as OUTPUT_DIR, COMPONENTS_PATH
 
 
 def parse_components(text: str) -> list[dict]:

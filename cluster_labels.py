@@ -1,7 +1,8 @@
 """Short LLM names for the clusters of a flat cut: what a cluster's papers have in common in one facet.
 
-Asked of llm.py's model, the local Qwen by default (LLM_PROVIDER=openrouter and its key would switch it, but the
-UI server does not set them), only on request (the UI's "Name groups" button) and while that server answers. Each cluster is named from the facet summaries of
+Asked of llm.py's model ([llm] in the config: the local Qwen on the workstation; OpenRouter would work the same
+way), only on request (the UI's "Name groups" button), while that server answers, and if server.cluster_names
+is on. Each cluster is named from the facet summaries of
 its papers closest to its centre. Names are cached on disk by facet and members; a cluster that differs from a named
 one by a few papers (Jaccard >= REUSE_JACCARD) keeps that name, so moving the threshold renames only the clusters
 that really changed.
@@ -12,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
-from pathlib import Path
 import threading
 import time
 from typing import Annotated
@@ -20,16 +20,17 @@ from typing import Annotated
 import numpy as np
 from pydantic import BaseModel, Field, StringConstraints
 
+from config import CLUSTER_DIR, cfg
 import llm
 
-CACHE_PATH = Path("data/6_clusters/llm_labels.json")
+CACHE_PATH = CLUSTER_DIR / "llm_labels.json"
 # Reading the prompts dominates (~0.8 s per cluster of 19 on one A6000 at these sizes); more summaries gave no better names.
 SAMPLE = 10            # summaries shown per cluster: the ones closest to its centre
 MAX_CHARS = 350        # per summary
 REUSE_JACCARD = 0.8    # a cached cluster this similar in members lends its name
 PROBE_TTL = 20         # seconds an answer to "is the LLM up?" is kept
 MAX_TOKENS = 60
-WORKERS = 32           # requests in flight; vLLM batches them
+WORKERS = 32           # requests in flight (capped by llm.concurrency); vLLM batches them
 TERMS = 10             # typical vocabulary terms shown per cluster
 
 
@@ -80,6 +81,8 @@ def _save() -> None:
 
 def status() -> dict:
     """Whether the LLM answers now (asked at most every PROBE_TTL seconds) and which model it is."""
+    if not cfg.server.cluster_names:
+        return {"available": False, "model": ""}
     if time.time() - _probe["at"] > PROBE_TTL:
         try:
             llm.client().with_options(timeout=2, max_retries=0).models.list()
@@ -139,7 +142,7 @@ def name_clusters(facet: str, facet_name: str, clusters: list[list[str]], texts:
     todo = [j for j, name in enumerate(out) if name is None]
     if todo:
         df = Counter(t for ts in terms.values() for t in set(ts))
-        with ThreadPoolExecutor(WORKERS) as pool:
+        with ThreadPoolExecutor(llm.workers(WORKERS)) as pool:
             futures = {j: pool.submit(_ask, facet_name, clusters[j], texts, emb, row,
                                       typical_terms(clusters[j], terms, df, len(terms))) for j in todo}
         for j, fut in futures.items():

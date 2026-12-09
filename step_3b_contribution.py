@@ -11,17 +11,15 @@ test against data are still missed sometimes.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import json
 from pathlib import Path
 from typing import Annotated, Literal
 
+from config import CONTRIBUTION_DIR as OUTPUT_DIR, DOCLING_DIR as INPUT_DIR
 from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 
 import llm
-from step_3_summarize import INPUT_DIR, load_clean_markdown, tokenizer
-
-OUTPUT_DIR = Path("data/4_contributions")
+from paper_text import TooLittleText, cut_tokens, paper_body
 
 # Of the (already truncated) paper, keep this many tokens from the start and from the end. The full
 # text gave the same labels on 96 of 100 papers, at four times the cost.
@@ -94,11 +92,8 @@ Fill the fields in this order:
 
 
 def excerpt(doc_path: Path) -> str:
-    md = load_clean_markdown(doc_path)
-    ids = tokenizer.encode(md, add_special_tokens=False)
-    if len(ids) <= EXCERPT_HEAD + EXCERPT_TAIL:
-        return md
-    return tokenizer.decode(ids[:EXCERPT_HEAD]) + "\n\n[...]\n\n" + tokenizer.decode(ids[-EXCERPT_TAIL:])
+    return cut_tokens(paper_body(doc_path), EXCERPT_HEAD + EXCERPT_TAIL,
+                      EXCERPT_HEAD / (EXCERPT_HEAD + EXCERPT_TAIL))
 
 
 def label_paper(doc_path: Path) -> Contribution:
@@ -120,6 +115,9 @@ def main(limit: int | None = None) -> None:
             doc_path = futures[fut]
             try:
                 label = fut.result()
+            except TooLittleText as exc:
+                tqdm.write(f"SKIPPED {doc_path.name}: {exc}")
+                continue
             except Exception as exc:
                 tqdm.write(f"FAILED {doc_path.name}: {exc}")
                 continue

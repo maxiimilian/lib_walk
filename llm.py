@@ -1,12 +1,10 @@
-"""The LLM behind steps 2, 3, 3b and 3c: the local vLLM server (default) or OpenRouter.
+"""The LLM behind steps 2, 3, 3b, 3c, 3d and the cluster names: a vLLM server (default) or OpenRouter.
 
-Chosen by environment variables, so the same scripts run on the GPU workstation and on a small server:
-    LLM_PROVIDER=openrouter OPENROUTER_API_KEY=... LLM_MODEL=<openrouter model id> uv run python step_3_summarize.py
-LLM_MODEL and LLM_BASE_URL override the provider's model and address (e.g. vLLM on another machine);
-LLM_CONCURRENCY caps the requests in flight.
-LLM_REASONING sets OpenRouter's reasoning effort (default 'none'; 'default' sends nothing, for models whose
-reasoning cannot be turned off). Reasoning counts against max_tokens, so with reasoning on every call gets
-REASONING_HEADROOM more.
+Chosen in the config ([llm] in config/*.toml), so the same scripts run on the GPU workstation and on a small
+server: provider "vllm" (any OpenAI-style server at base_url, e.g. start_vllm_qwen.sh) or "openrouter" with
+api_key_env naming the variable that holds the key. `concurrency` caps the requests in flight. `reasoning` sets
+OpenRouter's reasoning effort ("none"; "default" sends nothing, for models whose reasoning cannot be turned off).
+Reasoning counts against max_tokens, so with reasoning on every call gets REASONING_HEADROOM more.
 
 Every answer is a pydantic model decoded with a JSON schema. vLLM enforces the schema while decoding.
 OpenRouter routes only to providers that support structured outputs (`require_parameters`); whether a provider
@@ -16,43 +14,38 @@ validation and that paper is retried on the next run.
 
 import atexit
 import functools
-import os
 import threading
 
 from openai import OpenAI
 from pydantic import BaseModel
 
-PROVIDERS = {
-    "vllm": {"base_url": "http://localhost:8001/v1", "model": "qwen3.8-27b", "key_env": None},  # start_vllm_qwen.sh
-    "openrouter": {"base_url": "https://openrouter.ai/api/v1", "model": None, "key_env": "OPENROUTER_API_KEY"},
-}
-REASONING_HEADROOM = 8192
-TIMEOUT = 1200  # seconds per request; long papers on a busy server
+from config import cfg, secret
 
-PROVIDER = os.environ.get("LLM_PROVIDER", "vllm")
-MODEL = os.environ.get("LLM_MODEL") or PROVIDERS.get(PROVIDER, {}).get("model")
-REASONING = os.environ.get("LLM_REASONING", "none")
+PROVIDERS = ("vllm", "openrouter")
+REASONING_HEADROOM = 8192
+
+PROVIDER = cfg.llm.provider
+MODEL = cfg.llm.model
+REASONING = cfg.llm.reasoning
 
 
 @functools.cache
 def client() -> OpenAI:
-    """Checked on first use, so that modules importing a step (the UI server) need no LLM settings."""
+    """Checked on first use, so that modules importing a step (the UI server) need no working LLM settings."""
     if PROVIDER not in PROVIDERS:
-        raise SystemExit(f"LLM_PROVIDER must be one of {', '.join(PROVIDERS)}, not {PROVIDER!r}")
-    p = PROVIDERS[PROVIDER]
+        raise SystemExit(f"llm.provider must be one of {', '.join(PROVIDERS)}, not {PROVIDER!r}")
     if not MODEL:
-        raise SystemExit(f"Set LLM_MODEL to a model id for LLM_PROVIDER={PROVIDER}, one with structured outputs: "
+        raise SystemExit("Set llm.model in the config to a model id with structured outputs, e.g. from "
                          "https://openrouter.ai/models?supported_parameters=structured_outputs")
-    key = os.environ.get(p["key_env"], "") if p["key_env"] else "not-needed"
+    key = secret(cfg.llm.api_key_env) if cfg.llm.api_key_env else "not-needed"
     if not key:
-        raise SystemExit(f"Set {p['key_env']} for LLM_PROVIDER={PROVIDER}")
-    return OpenAI(base_url=os.environ.get("LLM_BASE_URL") or p["base_url"], api_key=key, max_retries=5, timeout=TIMEOUT)
+        raise SystemExit(f"Set {cfg.llm.api_key_env} to the API key for llm.provider = {PROVIDER!r}")
+    return OpenAI(base_url=cfg.llm.base_url, api_key=key, max_retries=5, timeout=cfg.llm.timeout)
 
 
 def workers(default: int) -> int:
-    """Requests in flight: the step's own default unless LLM_CONCURRENCY caps it."""
-    cap = os.environ.get("LLM_CONCURRENCY")
-    return min(default, int(cap)) if cap else default
+    """Requests in flight: the step's own default, capped by llm.concurrency."""
+    return max(1, min(default, int(cfg.llm.concurrency)))
 
 
 _usage = {"calls": 0, "prompt": 0, "completion": 0, "cost": 0.0}

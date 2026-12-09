@@ -1,0 +1,26 @@
+# Inside the containers of docker-compose.yml: the data volume is mounted at /data, the servers listen on all
+# interfaces of the container, and the optional vllm service (profile gpu) is the LLM. For OpenRouter instead,
+# override llm.* in config/local.toml or a profile of your own.
+[paths]
+data_dir = "/data"
+zotero_db = "/data/zotero.sqlite"
+
+[devices]
+cuda_visible_devices = ""
+
+[llm]
+base_url = "http://vllm:8001/v1"
+
+[embed]
+device = "cpu"
+umap_jobs = 4
+
+[docling]
+mode = "local"
+device = "cpu"
+
+[server]
+host = "0.0.0.0"
+
+[mcp]
+host = "0.0.0.0"

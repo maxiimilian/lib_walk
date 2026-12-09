@@ -11,3 +11,6 @@ wheels/
 
 # Pipeline inputs and outputs (PDF library, converted documents, vocabulary)
 data/
+
+# Machine settings of this checkout (see config.py)
+config/local.toml

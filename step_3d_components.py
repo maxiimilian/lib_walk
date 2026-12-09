@@ -16,11 +16,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 
-import llm
 from components import COMPONENTS_PATH, OUTPUT_DIR, components_hash, load_components
-from step_3_summarize import OUTPUT_DIR as SUMMARY_DIR
-from step_3b_contribution import OUTPUT_DIR as CONTRIBUTION_DIR
-from step_4_embed import DOCLING_DIR, guess_title
+from config import CONTRIBUTION_DIR, DOCLING_DIR, SUMMARY_DIR
+import llm
+from paper_text import guess_title
 from zotero_db import load_metadata
 
 NONE = "None"
