@@ -229,7 +229,9 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   words). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
   (any value within a row, all rows; each chip counts what it would leave; the tree's counts follow them), grouping by
   component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
-  Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart.
+  Labels are shaded by kind, not by value (intent amber, model component blue, subtopic green, terms grey, datasets teal:
+  `--k-*` in styles.css), in the chips, the table's headers and each paper's tags, so the list reads by kind at a
+  glance; the per-value colors stay for coloring the map. Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart.
   "Paper list" on the map (a selected group of a distance cut, under its terms next to Split; the open group in the path
   bar) opens this page limited to that group's papers (`?set=<name>&papers=<ids>`, a banner with Back to the map and ×):
   the tree's counts then show how the group spreads over the topics. Clicking a paper opens the same

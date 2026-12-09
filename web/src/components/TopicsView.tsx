@@ -92,7 +92,6 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; showTopic: boolean; inTopic?: string; on: boolean }) {
   const L = useStore(s => s.L), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
-  const compColor = (name: string) => L["@component"]?.cats.find(x => x.name === name)?.color;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
     <li className={`${on ? "on" : ""}${picked ? " picked" : ""}`}>
@@ -108,28 +107,29 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
         {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
         <span className="pl-tags">
           {project?.ids?.has(id) && <span className="tag project"><i />{project.name}</span>}
-          {intent && <span className="tag" style={{ ["--c" as string]: intent.color }}><i />{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</span>}
-          {k?.main && <span className="tag comp" style={{ ["--c" as string]: compColor(k.main) }} title={k.about}>
-            <i />{k.main}{k.secondary.length > 0 && <em> · also {k.secondary.join(", ")}</em>}
+          {intent && <span className="tag k-intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</span>}
+          {k?.main && <span className="tag k-comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>
+            {k.main}{k.secondary.length > 0 && <em> · also {k.secondary.join(", ")}</em>}
           </span>}
-          {showTopic && p.topic && <span className="tag plain">{p.topic.topic === inTopic ? p.topic.subtopic.slice(inTopic.length + 3) : p.topic.subtopic}</span>}
+          {showTopic && p.topic && <span className="tag k-topic" title="Subtopic">{p.topic.topic === inTopic ? p.topic.subtopic.slice(inTopic.length + 3) : p.topic.subtopic}</span>}
         </span>
       </a>
     </li>
   );
 }
 
-function Chip({ label, n, on, color, title, onClick }: { label: string; n: number; on: boolean; color?: string; title?: string; onClick: () => void }) {
+function Chip({ label, n, on, title, onClick }: { label: string; n: number; on: boolean; title?: string; onClick: () => void }) {
   return (
     <button className={`fchip${on ? " on" : ""}${n ? "" : " empty"}`} aria-pressed={on} title={title ?? label} onClick={onClick}>
-      {color && <i style={{ background: color }} />}<span className="fchip-name">{label}</span><span className="n">{n}</span>
+      <span className="fchip-name">{label}</span><span className="n">{n}</span>
     </button>
   );
 }
 
-function FilterRow({ name, help, children }: { name: string; help: ReactNode; children: ReactNode }) {
+/** kind: the shade of its chips, the same as the paper list's tags of that kind. */
+function FilterRow({ name, kind, help, children }: { name: string; kind: string; help: ReactNode; children: ReactNode }) {
   return (
-    <div className="frow">
+    <div className={`frow k-${kind}`}>
       <span className="frow-name">{name}<Help>{help}</Help></span>
       <div className="fchips">{children}</div>
     </div>
@@ -158,9 +158,9 @@ function FilterBar({ base }: { base: Entry[] }) {
   const total = Object.keys(s.D.papers).length;
   const terms = top("term", TOP_TERMS, (v, n) => n * Math.log(total / (df.get(v) ?? 1)));
   const datasets = top("dataset", TOP_DATASETS, (_, n) => n);
-  const chips = (k: FilterKey, values: string[], color?: (v: string) => string | undefined, title?: (v: string) => string | undefined) =>
+  const chips = (k: FilterKey, values: string[], title?: (v: string) => string | undefined) =>
     values.filter(v => (counts[k].get(v) ?? 0) > 0 || picked(k, v)).map(v => (
-      <Chip key={v} label={v} n={counts[k].get(v) ?? 0} on={picked(k, v)} color={color?.(v)} title={title?.(v)} onClick={() => toggleTopicFilter(k, v)} />
+      <Chip key={v} label={v} n={counts[k].get(v) ?? 0} on={picked(k, v)} title={title?.(v)} onClick={() => toggleTopicFilter(k, v)} />
     ));
   const intent = s.L["@intent"], comp = s.L["@component"];
   const [more, setMore] = useState(false);
@@ -176,19 +176,19 @@ function FilterBar({ base }: { base: Entry[] }) {
   );
   return (
     <div className="filters">
-      <FilterRow name="Intent" help="What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data, reviews or documents.">
-        {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.color, v => intent.cats.find(c => c.name === v)?.definition)}
+      <FilterRow name="Intent" kind="intent" help="What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data, reviews or documents.">
+        {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.definition)}
       </FilterRow>
       {comp && (
-        <FilterRow name="Model component" help={<>The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
-          {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.color, v => comp.cats.find(c => c.name === v)?.definition)}
+        <FilterRow name="Model component" kind="comp" help={<>The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
+          {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.definition)}
         </FilterRow>
       )}
       {moreOpen ? <>
-        <FilterRow name="Terms" help="The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name concepts exactly, e.g. one scheme.">
+        <FilterRow name="Terms" kind="term" help="The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name concepts exactly, e.g. one scheme.">
           {chips("term", terms)}
         </FilterRow>
-        <FilterRow name="Datasets" help="Datasets, campaigns and benchmarks the listed papers name most often (step 3).">
+        <FilterRow name="Datasets" kind="dataset" help="Datasets, campaigns and benchmarks the listed papers name most often (step 3).">
           {chips("dataset", datasets)}
         </FilterRow>
       </> : null}
@@ -253,7 +253,7 @@ function Overview({ base }: { base: Entry[] }) {
               <tr>
                 <th />
                 {cols.map(c => (
-                  <th key={c} scope="col"><button className={`link${isOn("intent", c) ? " on" : ""}`} onClick={() => pick({ intent: c })}>{c}</button></th>
+                  <th key={c} scope="col" className="k-intent"><button className={`link${isOn("intent", c) ? " on" : ""}`} onClick={() => pick({ intent: c })}>{c}</button></th>
                 ))}
                 <th scope="col" className="num">all</th>
               </tr>
@@ -261,10 +261,8 @@ function Overview({ base }: { base: Entry[] }) {
             <tbody>
               {rows.map(r => (
                 <tr key={r}>
-                  <th scope="row">
-                    <button className={`link${isOn("component", r) ? " on" : ""}`} onClick={() => pick({ component: r })}>
-                      <i style={{ background: comp.cats.find(c => c.name === r)?.color ?? "var(--faint)" }} />{r}
-                    </button>
+                  <th scope="row" className="k-comp">
+                    <button className={`link${isOn("component", r) ? " on" : ""}`} onClick={() => pick({ component: r })}>{r}</button>
                   </th>
                   {cols.map(c => {
                     const v = table.n.get(`${r}\u0000${c}`) ?? 0;
