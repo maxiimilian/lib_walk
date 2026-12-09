@@ -3,7 +3,10 @@
 # setting ending in _env names the environment variable that holds one.
 
 [paths]
-data_dir = "data"                     # pipeline inputs and outputs (data/1_lib ... data/6_clusters)
+data_dir = "data"                     # pipeline inputs and outputs (data/2_lib_json ... data/6_clusters)
+# The papers' files for step 1, as a glob: Zotero's WebDAV storage (one <attachment key>.zip each) or the storage
+# folder of a local Zotero (storage/<attachment key>/<file>.pdf). A zip's name, or else a PDF's folder, is its key.
+pdfs = "data/1_lib/*.zip"             # e.g. "~/Zotero/storage/*/*.pdf"
 zotero_db = "data/zotero.sqlite"      # Zotero's database, for titles, authors, years; the live one in production
 topic_tree = "topic_tree.md"          # hand-kept topic tree (step 3c, tree editor)
 components = "components.md"          # hand-kept model components (step 3d)
@@ -82,8 +85,10 @@ port = 8060
 allowed_hosts = []                    # other names clients reach it by (Host header), e.g. ["myserver.example"]
 
 [zotero]
-# The Zotero web API (zotero_api.py), for what goes back into Zotero: step 6 mirrors the topic tree as a collection.
-library_id = ""                       # numeric user or group id; empty: the user id from paths.zotero_db
+# The Zotero web API (zotero_api.py): step 0 copies the library's metadata, step 6 mirrors the topic tree and the
+# model components as collections.
+metadata = "api"                      # where titles, authors, years come from: "api" (step 0's copy) or "sqlite" (paths.zotero_db)
+library_id = "5605505"                # numeric user or group id; empty: the user id from paths.zotero_db
 library_type = "user"                 # or "group"
 api_key_env = "ZOTERO_API_KEY"        # a key from https://www.zotero.org/settings/keys, with write access for step 6
 # Top-level collections step 6 maintains; their contents are overwritten on every run.

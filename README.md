@@ -13,9 +13,11 @@ Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 1. **Python** (3.12+, [uv](https://docs.astral.sh/uv/)): `uv sync`. torch comes from PyTorch's CUDA 12.6 index; on a
    machine without a GPU it runs on the CPU as well, or use Docker (below), whose image has the CPU build.
 2. **Web app** (Node 24): `cd web && npm install && npm run build`.
-3. **Data** in `data/`: the Zotero WebDAV storage as `data/1_lib/<key>.zip` and Zotero's database as
-   `data/zotero.sqlite` (both paths can be changed in the config). The hand-kept `topic_tree.md` and `components.md`
-   are in the repository.
+3. **Data**: the papers' files, matched by the glob `paths.pdfs` in the config: a copy of Zotero's WebDAV storage
+   (`data/1_lib/*.zip`, the default) or the storage folder of a local Zotero (`~/Zotero/storage/*/*.pdf`). Titles,
+   authors and years come from the Zotero web API (step 0, `ZOTERO_API_KEY`; set `zotero.library_id` to your user
+   id), or from a `zotero.sqlite` with `zotero.metadata = "sqlite"`. Outputs go to `data/`. The hand-kept
+   `topic_tree.md` and `components.md` are in the repository.
 4. **Config**: create `config/local.toml` (not committed) with the settings that differ on this machine, usually by
    extending a profile:
 
@@ -34,13 +36,14 @@ Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 ## Running
 
 ```bash
-uv run python pipeline.py              # steps 1-4 on new papers; each skips what it has done
+uv run python pipeline.py              # steps 0-4 and 6 on new papers; each skips what it has done
 uv run python step_5_cluster_ui.py     # the web app on [server] host:port (default http://127.0.0.1:8050)
 uv run python mcp_server.py --http     # MCP for other LLMs on [mcp] host:port/mcp (stdio without --http)
 ```
 
 | Step | What it does |
 |---|---|
+| 0 `step_0_zotero_sync.py` | Copies the library's metadata from the Zotero web API; later runs fetch only the changes |
 | 1 `step_1_pdf_to_md.py` | PDFs to DoclingDocument JSON: docling-serve with a VLM on GPUs, or docling in-process on a CPU (`docling.mode`) |
 | 2 `step_2_build_vocab.py` | Terms per paper and a controlled vocabulary, so summaries name concepts the same way |
 | 3 `step_3_summarize.py` | Facet summaries |

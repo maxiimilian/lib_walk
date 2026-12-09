@@ -1,8 +1,8 @@
-"""Run the pipeline on new papers: steps 1 to 4, then 6 (the topic tree as a Zotero collection), each in its own
-process. Every step skips the work it has already done, so a run without new papers only checks, and a cron job can
-call this regularly.
+"""Run the pipeline on new papers: step 0 (the Zotero metadata), steps 1 to 4, then 6 (the topic tree and model
+components as Zotero collections), each in its own process. Every step skips the work it has already done, so a run
+without new papers only checks, and a cron job can call this regularly.
 
-  uv run python pipeline.py               # all steps (6 is skipped without a Zotero API key)
+  uv run python pipeline.py               # all steps (0 and 6 are skipped without a Zotero API key)
   uv run python pipeline.py --from 3      # steps 3, 3b, 3c, 3d, 4 and 6
   uv run python pipeline.py --only 3c 3d  # just these
 
@@ -18,6 +18,7 @@ import time
 from config import ROOT, cfg
 
 STEPS = {
+    "0": "step_0_zotero_sync.py",
     "1": "step_1_pdf_to_md.py",
     "2": "step_2_build_vocab.py",
     "3": "step_3_summarize.py",
@@ -60,5 +61,5 @@ if __name__ == "__main__":
     group.add_argument("--only", nargs="+", choices=STEPS, help="run only these steps, in pipeline order")
     args = parser.parse_args()
     order = list(STEPS)
-    chosen = [s for s in order if s in args.only] if args.only else order[order.index(args.start or "1"):]
+    chosen = [s for s in order if s in args.only] if args.only else order[order.index(args.start or "0"):]
     sys.exit(main(chosen))

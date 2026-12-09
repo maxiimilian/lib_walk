@@ -94,7 +94,6 @@ ZOTERO_DB = _path(cfg.paths.zotero_db)
 TOPIC_TREE_PATH = _path(cfg.paths.topic_tree)
 COMPONENTS_PATH = _path(cfg.paths.components)
 
-LIB_DIR = DATA_DIR / "1_lib"                    # Zotero WebDAV storage: <attachment key>.zip
 DOCLING_DIR = DATA_DIR / "2_lib_json"           # step 1: DoclingDocument JSON
 VOCAB_DIR = DATA_DIR / "3_vocab"                # step 2
 TERMS_PATH = VOCAB_DIR / "raw_terms_cache.json"
@@ -109,6 +108,15 @@ EMBED_DIR = DATA_DIR / "5_embeddings"           # step 4
 PAPERS_PATH = EMBED_DIR / "papers.json"
 EMBED_CACHE_PATH = EMBED_DIR / "embedding_cache.npz"
 CLUSTER_DIR = DATA_DIR / "6_clusters"           # step 5: saved clusters and cached cluster names
+ZOTERO_CACHE_PATH = DATA_DIR / "zotero_metadata.json"  # step 0: the library's items from the Zotero web API
+
+
+def pdf_files() -> list[Path]:
+    """The PDFs paths.pdfs matches (a pathlib glob; '~', absolute or relative to the repository; '**' for nesting)."""
+    pattern = Path(cfg.paths.pdfs).expanduser()
+    if not pattern.is_absolute():
+        pattern = ROOT / pattern
+    return sorted(Path(pattern.anchor).glob(str(pattern.relative_to(pattern.anchor))))
 
 
 def _flat(d: dict, prefix: str = "") -> dict[str, object]:

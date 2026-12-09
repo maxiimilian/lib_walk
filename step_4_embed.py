@@ -20,7 +20,7 @@ from umap import UMAP
 from library import FACETS, facet_text, in_facet
 from paper_text import guess_title
 from topic_tree import SEP, load_tree, tree_hash
-from zotero_db import load_metadata
+from zotero_db import load_metadata, uses_api_copy
 
 # Step 3b asks for 'case' (findings about one site or event) separately, which keeps evaluation
 # papers out of 'understanding', but in hand checks the two were not told apart, so they are merged.
@@ -124,6 +124,11 @@ def main() -> None:
         return
 
     metadata = load_metadata()
+    if uses_api_copy():  # the copy of the live library: a paper missing from it was deleted or trashed in Zotero
+        gone = [p.stem for p in summary_paths if p.stem not in metadata]
+        summary_paths = [p for p in summary_paths if p.stem in metadata]
+        if gone:
+            print(f"Leaving out {len(gone)} papers no longer in the Zotero library: {gone[:8]}")
     topics = load_tree()
     version = tree_hash(topics) if topics else None
     papers = {}

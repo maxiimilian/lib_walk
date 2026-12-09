@@ -1,15 +1,18 @@
-"""Item metadata from a Zotero database (zotero.sqlite), keyed by attachment key.
+"""Item metadata of the Zotero library, keyed by attachment key.
 
-The attachment key names each file in Zotero's storage (data/1_lib/<key>.zip), so it is the paper id
-throughout the pipeline. paths.zotero_db in the config points at the database; in production the live
-library's zotero.sqlite (read without a lock, so Zotero may keep it open).
+The attachment key names each file in Zotero's storage (<key>.zip in WebDAV storage, storage/<key>/ in a local
+Zotero), so it is the paper id throughout the pipeline. Two sources, chosen by zotero.metadata in the config:
+- "api": the copy step 0 keeps of the live library (data/zotero_metadata.json, through the web API);
+- "sqlite": a zotero.sqlite (paths.zotero_db), e.g. the live one of Zotero on this machine (read without a lock,
+  so Zotero may keep it open). Also the fallback while there is no API copy yet.
 """
 
+import json
 from pathlib import Path
 import sqlite3
 import sys
 
-from config import ZOTERO_DB
+from config import ZOTERO_CACHE_PATH, ZOTERO_DB, cfg
 
 FIELD_QUERY = """
     SELECT v.value FROM itemData d
@@ -34,12 +37,51 @@ CREATOR_QUERY = """
 """
 
 
-def load_metadata(db_path: Path = ZOTERO_DB) -> dict[str, dict]:
+def uses_api_copy() -> bool:
+    """Whether the metadata comes from step 0's copy of the live library; then an attachment missing from it was
+    deleted or trashed in Zotero."""
+    return cfg.zotero.metadata == "api" and ZOTERO_CACHE_PATH.exists()
+
+
+def load_metadata() -> dict[str, dict]:
     """Metadata of each attachment's parent item: title, authors, year, venue, DOI, item type.
 
     Authors are the item's authors; editors or other creators only when it has none (e.g. an edited
-    volume). Without a database (e.g. a fresh machine) it returns nothing, and step 4 guesses titles.
+    volume). Items in the trash are left out. Without any source (e.g. a fresh machine) it returns nothing,
+    and step 4 guesses titles.
     """
+    if uses_api_copy():
+        return from_api_copy()
+    if cfg.zotero.metadata == "api":
+        print(f"No copy of the Zotero metadata yet ({ZOTERO_CACHE_PATH.name}): run step 0. Reading {ZOTERO_DB.name}.",
+              file=sys.stderr)
+    return from_sqlite()
+
+
+def from_api_copy() -> dict[str, dict]:
+    items = json.loads(ZOTERO_CACHE_PATH.read_text(encoding="utf-8"))["items"]
+    meta = {}
+    for key, a in items.items():
+        parent = items.get(a.get("parent") or "")
+        if a["type"] != "attachment" or a["trashed"] or not parent or parent["trashed"]:
+            continue
+        by_kind: dict[str, list[str]] = {}
+        for kind, name in parent["creators"]:
+            by_kind.setdefault(kind, []).append(name)
+        date = parent["date"] or ""
+        meta[key] = {
+            "zotero_key": a["parent"],
+            "item_type": parent["type"],
+            "title": parent["title"],
+            "authors": by_kind.get("author") or next(iter(by_kind.values()), []),
+            "year": int(date[:4]) if date[:4].isdigit() and date[:4] != "0000" else None,
+            "venue": parent["venue"],
+            "doi": parent["doi"],
+        }
+    return meta
+
+
+def from_sqlite(db_path: Path = ZOTERO_DB) -> dict[str, dict]:
     if not db_path.exists():
         print(f"No Zotero database at {db_path} (paths.zotero_db); titles are guessed from the documents.",
               file=sys.stderr)

@@ -3,6 +3,7 @@
 # override llm.* in config/local.toml or a profile of your own.
 [paths]
 data_dir = "/data"
+pdfs = "/data/1_lib/*.zip"            # or mount a Zotero storage folder and match its PDFs
 zotero_db = "/data/zotero.sqlite"
 
 [devices]

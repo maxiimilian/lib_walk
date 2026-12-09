@@ -68,6 +68,24 @@ def top_items() -> list[dict]:
     return zot.everything(zot.top(limit=100))
 
 
+def library_version() -> int:
+    return client().last_modified_version()
+
+
+def changed_items(since: int) -> list[dict]:
+    """Top-level items and attachments changed after library version `since` (0: all), trashed ones included (their
+    data.deleted is set), without notes and annotations."""
+    zot = client()
+    top = zot.everything(zot.top(since=since, includeTrashed=1, limit=100))
+    attachments = zot.everything(zot.items(itemType="attachment", since=since, includeTrashed=1, limit=100))
+    return top + attachments
+
+
+def deleted_keys(since: int) -> list[str]:
+    """Items deleted for good (not just trashed) after library version `since`."""
+    return client().deleted(since=since).get("items", [])
+
+
 def items(keys: list[str]) -> list[dict]:
     zot = client()
     return [it for part in chunks(sorted(set(keys))) for it in zot.items(itemKey=",".join(part), limit=BATCH)]

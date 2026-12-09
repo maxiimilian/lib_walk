@@ -51,8 +51,12 @@ only, one facet at a time, tuned by hand in an interactive UI.
   Papers that study a process without a model's representation of it, measure it, or analyse engineering systems with
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
-- Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, `paths.zotero_db` in the config, default
-  `data/zotero.sqlite`). Production will point it at the live library.
+- Zotero metadata comes from the live library through the web API: step 0 keeps a copy (`data/zotero_metadata.json`)
+  that `zotero_db.load_metadata()` reads (`zotero.metadata = "api"`). A copied zotero.sqlite fell behind within days
+  (one paper and its PDF missing after five days); `"sqlite"` (`paths.zotero_db`) remains for a machine with Zotero
+  desktop, and is the fallback while there is no copy. The PDFs do not come through the API (WebDAV files cannot be
+  downloaded through it): `paths.pdfs` is a pathlib glob for them, `data/1_lib/*.zip` for a copy of the WebDAV
+  storage or `~/Zotero/storage/*/*.pdf` for a local Zotero's live files (uncompressed, one folder per attachment).
 
 ## Pipeline
 
@@ -63,7 +67,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
-| 1 | `step_1_pdf_to_md.py [--pipeline standard]` | `data/1_lib/*.zip` (Zotero WebDAV storage) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
+| 0 | `step_0_zotero_sync.py [--full]` | Zotero web API → `data/zotero_metadata.json` (top-level items and attachments, incremental by library version) | `ZOTERO_API_KEY` |
+| 1 | `step_1_pdf_to_md.py [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `step_2_build_vocab.py [--rebuild]` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
@@ -81,7 +86,12 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   max_tokens, so it adds headroom). Each run prints the tokens
   used (and OpenRouter's cost). Outputs do not record the model, and summaries from a different model word things
   differently, so switching models for new papers alone would split clusters by model.
-- Step 1: `docling.mode = "server"`: granite-docling VLM pipeline; docling-serve renders pages, a vLLM server runs
+- Step 0: the first run fetched 2746 items in 59 s; later runs ask only for what changed since the stored library
+  version (`since`, trashed items included so that trashing shows up; `deleted` for removed ones) and take seconds.
+  With the copy in use, step 4 leaves out papers whose attachment is no longer in the library (trashed or deleted),
+  e.g. an old PDF of a paper whose current one has another key.
+- Step 1: the key of a file `paths.pdfs` matches is the zip's name, or else the PDF's folder; the first file per key
+  is converted. `docling.mode = "server"`: granite-docling VLM pipeline; docling-serve renders pages, a vLLM server runs
   the VLM. `"local"`: docling's standard pipeline in the step's own process (CPU: ~1.5 s per page on 2 cores, 3 GB),
   for machines without docling-serve; same JSON output.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
@@ -235,7 +245,7 @@ titles, authors, new-method and dataset names; label filters), `get_paper` (full
 read) and `get_embeddings` (raw vectors, also of given texts). It loads papers.json and the
 embeddings at startup, so restart it after steps 3c, 3d or 4; bge-m3 runs on CPU.
 
-Paper ids are Zotero attachment keys (the zip names). `zotero_db.py` maps them to the parent
+Paper ids are Zotero attachment keys (the zip names, or the storage folders). `zotero_db.py` maps them to the parent
 item's key, title, authors, year, venue, DOI and item type. Authors are the item's authors (editors only when it has
 none: before, 36 chapters were listed under their book's editors); items in Zotero's trash are left out. When an
 item is missing from the database, or there is no database, step 4 guesses the title from the docling JSON.
@@ -254,7 +264,8 @@ since `uv add` once broke the venv).
 password), `docker` (paths in the containers). Sections: `paths`, `devices` (CUDA_VISIBLE_DEVICES for torch; an
 explicit environment variable wins), `llm`, `embed`, `docling`, `docling_serve` and `vllm` (read by the start
 scripts through `config.py shell <section>`), `server` (host, port, optional basic auth when the variable in
-`password_env` is set, `cluster_names`), `mcp`, `zotero` (web API: library, key variable, collection name). Secrets never go into the files: `*_env` settings name environment
+`password_env` is set, `cluster_names`), `mcp`, `zotero` (web API: metadata source, library, key variable,
+collection names, include_secondary). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run python config.py` prints the merged settings.
 
 Docker (optional, `docker-compose.yml`, `docker/Dockerfile`): one CPU image (3 GB) for the UI (`ui`), the MCP server
@@ -267,7 +278,8 @@ Face cache are mounted from the host; containers run as `HOST_UID:HOST_GID` (UID
 
 ```bash
 ./start_vllm_qwen.sh                                              # Qwen on [vllm] gpus (here GPU 2), port 8001
-uv run python pipeline.py                                         # steps 1-4 on new papers
+uv run python pipeline.py                                         # steps 0-4 and 6 on new papers
+uv run python step_0_zotero_sync.py                               # the Zotero metadata (ZOTERO_API_KEY)
 uv run python step_3_summarize.py --limit 20                      # or one step on its own
 ZC_CONFIG=vps uv run python step_3_summarize.py                   # with another profile (OpenRouter)
 uv run python step_3c_topics.py [--draft]                         # topic tree, then assignments
