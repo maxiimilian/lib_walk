@@ -6,3 +6,7 @@ web/dist
 vllm_server/.venv
 **/__pycache__
 config/local.toml
+.env
+.env.*
+*.log
+.githooks

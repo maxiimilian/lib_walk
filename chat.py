@@ -56,7 +56,7 @@ SHOW_PAPERS = {
     },
 }
 
-SYSTEM = f"""You are the research assistant in "Library map", a web app for exploring the user's research library.
+SYSTEM = f"""You are the research assistant in LibWalk, a web app for exploring the user's research library.
 
 {mcp_server.INSTRUCTIONS}
 

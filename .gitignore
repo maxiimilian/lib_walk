@@ -15,5 +15,12 @@ data/*
 !data/components.yaml
 !data/not_duplicates.yaml
 
-# Machine settings of this checkout (see config.py)
+# Machine settings and secrets of this checkout (see config.py; secrets go in environment variables, e.g. from .env)
 config/local.toml
+.env
+.env.*
+*.log
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/

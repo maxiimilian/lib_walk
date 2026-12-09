@@ -1,4 +1,4 @@
-# Zotero library clustering
+# LibWalk
 
 Browse a Zotero library by research facet. An LLM summarizes every paper per facet (goal, method, datasets, data and
 regime, findings) and labels what it contributes, its topic (from a hand-kept topic tree) and the model components it
@@ -10,6 +10,16 @@ papers you select with Cmd/Ctrl+click); an MCP server offers the same tools to o
 Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 
 ## Setup on a new machine
+
+The repository is public. Secrets (API keys, the UI password) live only in environment variables, never in a file of
+the repository: export them in your shell, or put them in a `.env` file next to `docker-compose.yml` for Docker
+(gitignored). After cloning, enable the pre-commit hook, which refuses commits that contain a secret's value, an
+API-key-like string, `.env`, `config/local.toml` or the library's data:
+
+```bash
+git clone git@github.com:maxiimilian/lib_walk.git && cd lib_walk
+git config core.hooksPath .githooks
+```
 
 1. **Python** (3.12+, [uv](https://docs.astral.sh/uv/)): `uv sync`. torch comes from PyTorch's CUDA 12.6 index; on a
    machine without a GPU it runs on the CPU as well, or use Docker (below), whose image has the CPU build.

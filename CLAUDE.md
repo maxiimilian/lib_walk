@@ -1,4 +1,4 @@
-# zotero_cluster
+# LibWalk
 
 Clusters a Zotero library of ~1150 items (atmospheric turbulence, boundary-layer meteorology,
 optical propagation, weather/climate ML; ~200 are books) by research facet:
@@ -324,6 +324,14 @@ longer import each other. `tests/` checks the pure logic: `uv run --with pytest 
 since `uv add` once broke the venv).
 
 ## Configuration
+
+The repository is public (github.com/maxiimilian/lib_walk). Secrets live only in environment variables (`*_env`
+settings name them; `.env` for Docker, gitignored). `.githooks/pre-commit` (enable per clone with `git config
+core.hooksPath .githooks`) refuses staged changes that contain the value of any variable a `*_env` setting names,
+API-key-like strings, `.env`, `config/local.toml`, `zotero.sqlite` or pipeline outputs in `data/`. Checked when the
+repository went public: no secret in any of the first 60 commits (the Zotero key matched by value, key formats by
+pattern). Public but not secret: the workstation's Tailscale address, the Zotero user id and the projects collection's
+path in the config. Nothing is pushed from here; the user pushes.
 
 `config.py` reads `config/default.toml`, then the profile `ZC_CONFIG` names (`ZC_CONFIG=vps` or a path), or else
 `config/local.toml` (gitignored; here one line, `extends = "workstation"`). Later files override key by key; a file can

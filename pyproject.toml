@@ -1,5 +1,5 @@
 [project]
-name = "zotero-cluster"
+name = "libwalk"
 version = "0.1.0"
 description = "Cluster a Zotero library by research facet from LLM summaries, and browse it in a web app"
 readme = "README.md"

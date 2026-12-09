@@ -61,7 +61,7 @@ export function TopBar() {
   const facets = D.facet_order.filter(f => D.facets[f]);
   return (
     <header className="topbar">
-      <div className="brand">Library</div>
+      <div className="brand">LibWalk</div>
 
       <div className="seg" role="radiogroup" aria-label="View">
         <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}

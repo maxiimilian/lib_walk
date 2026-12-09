@@ -507,7 +507,7 @@ def check_password():
         user, given = "", ""
     if auth.startswith("Basic ") and hmac.compare_digest(given, password) and hmac.compare_digest(user, cfg.server.user):
         return None
-    return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="Library"'})
+    return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="LibWalk"'})
 
 
 def main() -> None:

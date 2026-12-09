@@ -8,7 +8,7 @@
 
 x-app: &app
   build: { context: ., dockerfile: docker/Dockerfile }
-  image: zotero-cluster
+  image: libwalk
   user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   environment:
     ZC_CONFIG: ${ZC_CONFIG:-docker}

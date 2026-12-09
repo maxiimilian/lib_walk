@@ -5,7 +5,7 @@ components), read-only. Semantic search embeds the query with bge-m3 on the CPU 
 clustering UI, and writes acronyms out the way the summaries do. Restart it after rerunning steps 3c, 3d or 4.
 
   uv run python mcp_server.py                      # stdio, e.g. for Claude Code:
-  claude mcp add zotero-library -- uv run --directory /path/to/zotero_cluster python mcp_server.py
+  claude mcp add libwalk -- uv run --directory /path/to/libwalk python mcp_server.py
   uv run python mcp_server.py --http               # streamable HTTP on [mcp] host:port/mcp of the config
 """
 
@@ -60,7 +60,7 @@ authors, new-method names and dataset names, and lists papers by label. get_pape
 full record. Paper ids are Zotero attachment keys; zotero_key is the parent item (chapters of a book \
 share it). Summaries were written by an LLM from the paper text and can be wrong in details."""
 
-mcp = MCPServer("zotero-library", instructions=INSTRUCTIONS, log_level="WARNING")
+mcp = MCPServer("libwalk", instructions=INSTRUCTIONS, log_level="WARNING")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
 papers: dict[str, dict] = {}
