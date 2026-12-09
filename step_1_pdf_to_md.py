@@ -20,7 +20,7 @@ import zipfile
 
 from tqdm import tqdm
 
-from config import DOCLING_DIR as OUTPUT_DIR, cfg, pdf_files
+from config import DOCLING_DIR as OUTPUT_DIR, cfg, paper_key, pdf_files
 
 
 def find_pdf_in_zip(zf: zipfile.ZipFile) -> str | None:
@@ -38,7 +38,7 @@ def pending_jobs(limit: int | None) -> list[Job]:
     """Every file paths.pdfs matches whose key has no converted document yet; the first file of each key."""
     jobs, seen = [], set()
     for path in pdf_files():
-        key = path.stem if path.suffix.lower() == ".zip" else path.parent.name
+        key = paper_key(path)
         if key in seen or (OUTPUT_DIR / f"{key}.json").exists():
             continue
         member = None

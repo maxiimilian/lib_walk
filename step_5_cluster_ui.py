@@ -39,6 +39,7 @@ from scipy.spatial.distance import squareform
 from acronyms import expand
 import chat
 import cluster_labels
+import library_status
 from components import load_components
 import llm
 from library import FACET_NAMES, FACETS, byline, current_topics, facet_terms, facet_text, load_renames, read_assignments
@@ -342,6 +343,23 @@ def refresh_topics() -> None:
     for i, p in library.items():
         p["topic"] = topics.get(i)
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
+
+
+@app.get("/api/status")
+def status():
+    """The status page: the pipeline's progress per Zotero PDF, items without a PDF, orphan files, likely duplicates."""
+    return library_status.status(library, embeddings.get("goal"), row_of.get("goal", {}),
+                                 fresh=request.args.get("fresh") == "1")
+
+
+@app.post("/api/status/not-duplicates")
+def not_duplicates():
+    """Keep a group of papers off the duplicates list (data/not_duplicates.yaml), {ids: [paper id, ...]}."""
+    ids = [i for i in (request.get_json(silent=True) or {}).get("ids") or [] if i in library]
+    if len(ids) < 2:
+        abort(400)
+    library_status.mark_not_duplicates(ids, [library[i]["title"] for i in ids])
+    return library_status.status(library, embeddings.get("goal"), row_of.get("goal", {}), fresh=True)
 
 
 @app.get("/api/chat")

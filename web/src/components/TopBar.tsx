@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
-import { setColorBy, setFacet, setQuery, showMapPage, showTopics, useStore } from "../store";
+import { setColorBy, setFacet, setQuery, showMapPage, showStatus, showTopics, useStore } from "../store";
 import { Help } from "./Help";
 import { ProjectMenu } from "./ProjectMenu";
 import { TypesMenu } from "./TypesMenu";
@@ -66,8 +66,10 @@ export function TopBar() {
       <div className="seg" role="radiogroup" aria-label="View">
         <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}
           onClick={() => s.page !== "map" && showMapPage()}>Map</button>
-        <button role="radio" aria-checked={s.page !== "map"} className={s.page !== "map" ? "on" : ""}
+        <button role="radio" aria-checked={s.page === "topics" || s.page === "tree"} className={s.page === "topics" || s.page === "tree" ? "on" : ""}
           onClick={() => s.page !== "topics" && showTopics()}>Topics</button>
+        <button role="radio" aria-checked={s.page === "status"} className={s.page === "status" ? "on" : ""}
+          onClick={() => s.page !== "status" && showStatus()}>Status</button>
       </div>
 
       {s.page === "map" && <>
@@ -125,8 +127,11 @@ export function TopBar() {
           zoom to it (flat). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
           <b>Keys:</b> Esc goes back a level or closes the pop-up; / starts a search.<br />
           <b>Topics:</b> the topic tree with a plain list of each topic's papers; edit the tree from there.<br />
-          <b>Assistant:</b> ask an LLM about the library; it searches with the MCP server's tools. Needs an API key
-          from a provider of your choice, kept in this browser only.
+          <b>Status:</b> what the pipeline has not done yet, Zotero items without a PDF, and papers that are probably in
+          the library twice.<br />
+          <b>Select:</b> Cmd+click (Ctrl+click) papers to ask the assistant about them.<br />
+          <b>Assistant:</b> ask an LLM of the library server (the local one or OpenRouter) about the library; it
+          searches with the MCP server's tools and sees your selection, the search results and the highlighted project.
         </Help>
       </div>
     </header>

@@ -4,6 +4,7 @@
 //   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
 //   /tree                     the editor of the topic tree
+//   /status                   the library's status: the pipeline's progress, missing PDFs, likely duplicates
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
 // ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
@@ -37,7 +38,7 @@ function topicsUrl(s: State) {
   if (s.topicGroup) q.set("group", s.topicGroup);
   return "/" + ["topics", ...s.topicSel].map(slug).join("/") + query(q);
 }
-const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "tree" ? "/tree" : mapUrl(s);
+const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "tree" || s.page === "status" ? "/" + s.page : mapUrl(s);
 function urlOf(s: State) {
   return s.dialog && s.selected ? paperPath(s.selected) : viewUrl(s);
 }
@@ -59,8 +60,8 @@ function apply() {
       if (id) useStore.setState({ selected: id, partner: null, dialog: true });
       return;
     }
-    if (segs[0] === "tree") {
-      useStore.setState({ dialog: false, page: "tree" });
+    if (segs[0] === "tree" || segs[0] === "status") {
+      useStore.setState({ dialog: false, page: segs[0] });
       return;
     }
     if (segs[0] === "topics") {

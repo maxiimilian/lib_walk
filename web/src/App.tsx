@@ -9,6 +9,7 @@ import { PaperDialog } from "./components/PaperDialog";
 import { LegendPanel, PickedPanel, ResultsPanel } from "./components/SidePanels";
 import { TopBar } from "./components/TopBar";
 import { TopicsView } from "./components/TopicsView";
+import { StatusView } from "./components/StatusView";
 import { TreeEditor } from "./components/TreeEditor";
 import { lookUpClusterNames, NAME_DELAY, nameUnnamedClusters, unnamed } from "./lib/clusterNames";
 import { startRouter } from "./router";
@@ -62,7 +63,7 @@ export function App() {
     <div className="app">
       <TopBar />
       <div className="body">
-        {s.page === "tree" ? <TreeEditor /> : s.page === "topics" ? <TopicsView /> : (
+        {s.page === "tree" ? <TreeEditor /> : s.page === "topics" ? <TopicsView /> : s.page === "status" ? <StatusView /> : (
           <main className={`stage${s.clusters ? " has-left" : ""}${s.clusters && s.leftFolded ? " left-folded" : ""}`}>
             <MapView />
             <ClusterNamer />

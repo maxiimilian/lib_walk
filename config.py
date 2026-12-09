@@ -121,6 +121,12 @@ def pdf_files() -> list[Path]:
     return sorted(Path(pattern.anchor).glob(str(pattern.relative_to(pattern.anchor))))
 
 
+def paper_key(path: Path) -> str:
+    """The paper id of a file paths.pdfs matches: the zip's name (WebDAV storage), else the PDF's folder (a local
+    Zotero's storage/<key>/)."""
+    return path.stem if path.suffix.lower() == ".zip" else path.parent.name
+
+
 def _flat(d: dict, prefix: str = "") -> dict[str, object]:
     out = {}
     for k, v in d.items():

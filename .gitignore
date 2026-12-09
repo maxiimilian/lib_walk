@@ -13,6 +13,7 @@ wheels/
 data/*
 !data/topic_tree.yaml
 !data/components.yaml
+!data/not_duplicates.yaml
 
 # Machine settings of this checkout (see config.py)
 config/local.toml

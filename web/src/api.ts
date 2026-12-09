@@ -130,3 +130,24 @@ export async function addToProject(key: string, paper: string): Promise<{ added:
   if (!r.ok) throw new ApiError(r.status, res.error ?? `Adding failed (${r.status})`);
   return res;
 }
+
+/** The status page (library_status.py): the pipeline's progress per Zotero PDF, items without one, likely duplicates. */
+export type StatusItem = {
+  zotero_key: string; title: string; item_type: string; venue: string | null; doi: string | null; year: number | null; byline: string;
+};
+export type StatusPaper = StatusItem & { id: string; file: string | null; why?: string };
+export type LibraryStatus = {
+  available: boolean; reason?: string; synced: number;
+  counts: { items: number; with_pdf: number; pdfs: number; files: number; on_map: number };
+  stages: { key: string; label: string; hint: string; papers: StatusPaper[] }[];
+  no_pdf: (StatusItem & { other: string[] })[];
+  no_pdf_expected: string[];
+  orphans: { id: string; file: string; why: string }[];
+  duplicates: { ids: string[]; why: string[] }[];
+};
+export const libraryStatus = (fresh = false) => getJson<LibraryStatus>(`/api/status${fresh ? "?fresh=1" : ""}`);
+export async function markNotDuplicates(ids: string[]): Promise<LibraryStatus> {
+  const r = await fetch("/api/status/not-duplicates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+  if (!r.ok) throw new ApiError(r.status, `Saving failed (${r.status})`);
+  return r.json();
+}

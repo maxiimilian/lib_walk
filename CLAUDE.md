@@ -281,6 +281,20 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   with keys in localStorage; the app deletes such stored settings.
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload and the app reloads its data.
+- Status page (Map | Topics | Status, `/status`, `web/src/components/StatusView.tsx`, `library_status.py`,
+  `/api/status`, ~1 s, cached 30 s): counts (Zotero items, with a PDF, PDFs, files found, on the map); possible
+  duplicates; every PDF attachment of a Zotero item (step 0's copy) under the first step it still lacks (file under
+  `paths.pdfs` unless already converted, step 1, enough text, step 2 terms, 3, 3b, 3c for the current tree, 3d for the
+  current list, step 4), with what to do; items without a PDF (web pages, software, datasets apart); files whose
+  attachment is deleted or trashed in Zotero. Duplicates, among the papers on the map, from four signals checked on
+  this library: the same DOI or the same title (letters and digits, LaTeX stripped) on two items; similar titles
+  (difflib >= 0.9) with similar goal summaries (cosine >= 0.85), e.g. GraphCast's preprint title; two PDFs of one item
+  with goal summaries >= 0.9 alike (book chapters and supplements stay below 0.87). Summaries alone are no signal: the
+  same paper summarized twice reaches only 0.92-0.96, and look-alike titles of different papers fail one of the two
+  (*Deep Learning with Python* / *PyTorch*: 0.90 and 0.70). 24 groups at first, nearly all real; the exceptions
+  (editions of a book, yearly IFS documentation) go to `data/not_duplicates.yaml` with the page's "Not duplicates"
+  (versioned like the other hand-kept lists). Each group lists the version worth keeping first (published, newer,
+  with a DOI). First run: 120 PDFs in Zotero had no file in the WebDAV copy, 5 were reference lists only.
 - Tree editor (`web/src/components/TreeEditor.tsx`, the app's `/tree`): names, definitions, order, moving and
   deleting (second tap), a subtopic from a goal group of another's papers, "only partial or poor fits", paper titles
   open the pop-up. Saves through `/api/tree/save` only if `topic_tree.yaml` is unchanged since loading; unsaved edits
@@ -305,7 +319,7 @@ item is missing from the database, or there is no database, step 4 guesses the t
 
 Code shared by the steps and servers: `config.py` (settings and every data path), `paper_text.py` (a paper's text for
 the LLM), `vocabulary.py` (step 2's vocabulary lookup), `library.py` (facets, facet texts, current topics, the
-library as the servers see it), `llm.py`, `topic_tree.py`, `components.py`, `yaml_io.py`, `zotero_db.py`, `acronyms.py`. Steps no
+library as the servers see it), `llm.py`, `topic_tree.py`, `components.py`, `yaml_io.py`, `library_status.py`, `zotero_db.py`, `acronyms.py`. Steps no
 longer import each other. `tests/` checks the pure logic: `uv run --with pytest pytest` (not a project dependency,
 since `uv add` once broke the venv).
 

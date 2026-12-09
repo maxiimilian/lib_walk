@@ -3,7 +3,8 @@
 Browse a Zotero library by research facet. An LLM summarizes every paper per facet (goal, method, datasets, data and
 regime, findings) and labels what it contributes, its topic (from a hand-kept topic tree) and the model components it
 works on. The summaries are embedded and clustered per facet. A web app shows the clusters on a map, the papers by
-topic with filters, an editor for the topic tree and an assistant that answers with the library's tools (and about the
+topic with filters, an editor for the topic tree, a status page (what the pipeline has not done yet, items without a
+PDF, likely duplicates) and an assistant that answers with the library's tools (and about the
 papers you select with Cmd/Ctrl+click); an MCP server offers the same tools to other LLMs.
 
 Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).

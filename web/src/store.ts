@@ -18,8 +18,8 @@ export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean
 export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the legend shows while coloring)
 /** Panels that fold to their header (components/Panel.tsx) */
 export type FoldId = "clusters" | "results" | "legend" | "picked";
-/** The map, the topic tree with a plain list of papers, or the editor of the topic tree */
-export type Page = "map" | "topics" | "tree";
+/** The map, the topic tree with a plain list of papers, the editor of the topic tree, or the library's status */
+export type Page = "map" | "topics" | "tree" | "status";
 
 type State = {
   D: Data | null;
@@ -106,6 +106,7 @@ export const useModel = () => useStore(useShallow(s => ({ m: getModel(s) }))).m;
 
 export const showTopics = (topicSel: string[] = get().topicSel) => set({ page: "topics", topicSel });
 export const showTreeEditor = () => set({ page: "tree", dialog: false });
+export const showStatus = () => set({ page: "status", dialog: false });
 /** Pick or drop one value of a filter; `only` replaces the kind's values (the overview table's cells). */
 export function toggleTopicFilter(key: FilterKey, value: string) {
   const f = get().topicFilters, now = f[key] ?? [];
