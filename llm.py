@@ -2,7 +2,7 @@
 
 Two, set in [llm.local] and [llm.openrouter] of the config, each optional: a local OpenAI-style server (vLLM with
 Qwen, start_vllm_qwen.sh) and OpenRouter (api_key_env names the variable that holds the key). Each use picks one:
-llm.steps, llm.cluster_names and llm.chat are "local", "openrouter" or "" (off). The same scripts thus run on the
+llm.steps and llm.chat are "local", "openrouter" or "" (off); the group names use the LLM the app's assistant has chosen. The same scripts thus run on the
 GPU workstation and on a small server. `concurrency` caps the requests in flight. OpenRouter's `reasoning` sets the
 reasoning effort of the steps and names ("none"; "default" sends nothing, for models whose reasoning cannot be
 turned off). Reasoning counts against max_tokens, so with reasoning on every call gets REASONING_HEADROOM more.
@@ -119,7 +119,8 @@ _lock = threading.Lock()
 
 
 def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_tokens: int, temperature: float = 0.1,
-                        name: str = STEPS) -> T:
+                        name: str = STEPS, model: str = "") -> T:
+    """The answer as a `response_format`, from LLM `name` with `model` (default: the one configured for it)."""
     b = backend(name)
     if b.name == "local":
         # Qwen3 thinks by default; with thinking on, the answer comes back empty.
@@ -131,7 +132,7 @@ def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_toke
         if b.reasoning != "none":
             max_tokens += REASONING_HEADROOM
     resp = client(name).chat.completions.parse(
-        model=b.model,
+        model=model or b.model,
         temperature=temperature,
         max_tokens=max_tokens,
         messages=messages,

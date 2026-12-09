@@ -46,7 +46,7 @@ type State = {
   saveNote: string;
   // LLM names of flat clusters by membership (lib/clusterNames.ts), and whether the server's LLM answers
   llmNames: Record<string, string>; llmUnnamed: Record<string, true>;  // the second: not in the server's cache either
-  llm: { status: "unknown" | "off" | "on" | "busy"; model: string };
+  naming: { busy: boolean; note: string };  // the LLM naming groups (the assistant's choice), and how the last try went
   // Paper projects (Zotero collections under zotero.projects_root): the list, and the one whose papers are highlighted
   projects: { available: boolean; reason: string; root: string; list: Project[] };
   project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
@@ -85,7 +85,7 @@ const initial: State = {
   folded: storedFolds(),
   view: { seq: 0, ids: null },
   saveNote: "",
-  llmNames: {}, llmUnnamed: {}, llm: { status: "unknown", model: "" },
+  llmNames: {}, llmUnnamed: {}, naming: { busy: false, note: "" },
   projects: { available: false, reason: "", root: "", list: [] }, project: null,
 };
 

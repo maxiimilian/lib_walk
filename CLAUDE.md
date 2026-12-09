@@ -87,8 +87,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config sets up
   two, each optional: `[llm.local]` (any OpenAI-style server at `base_url`, e.g. `start_vllm_qwen.sh`) and
   `[llm.openrouter]` (one key, in the variable `api_key_env` names; `model` for the steps and names, `chat_model` for
-  the assistant). `[llm]` picks one per use: `steps`, `cluster_names`, `chat` ("local", "openrouter" or "" for off;
-  the `vps` profile uses OpenRouter for all three). `concurrency` caps requests in flight.
+  the assistant). `[llm]` picks one for the steps (`steps`) and the assistant's default (`chat`): "local", "openrouter"
+  or "" for off (the `vps` profile: OpenRouter for both). Group names use the LLM the assistant has chosen in the app. `concurrency` caps requests in flight.
   Answers are pydantic models decoded with a JSON schema; on OpenRouter `provider.require_parameters` keeps requests
   on providers with structured outputs, and reasoning is off (`reasoning` sets the effort; reasoning counts against
   max_tokens, so it adds headroom). Each run prints the tokens
@@ -213,9 +213,10 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - Group names (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`) for every group without a
   name of its own: the clusters of a flat cut and, in drill-down, the groups split by a clustering tree (another facet's
   clusters or the facet's own levels 2, 2.3, ...), not those split by a label. A group is named from the facet whose
-  tree made it, and an opened group's name shows in the path above the map. The local Qwen
-  names a group in 2-5 words through `llm.py` (`llm.cluster_names` picks the LLM: the local one here, OpenRouter on the
-  `vps` profile; "" turns names off). It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
+  tree made it, and an opened group's name shows in the path above the map. The LLM the assistant has chosen (⚙ in its
+  panel: the local Qwen, or any OpenRouter model with structured outputs, e.g. DeepSeek V4.1 Flash, ~0.9 s for a group;
+  sent with each request) names a group in 2-5 words through `llm.py`. Without a choice the app takes the configured
+  default if it answers, else the first LLM that does, so names still work while Qwen is off. It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
   each with the share of the group it stands for) and the vocabulary terms at least 1.5 times as common in the group as
   in the facet, with the share of papers using them; the name must fit about half the papers, else the broader family
   that does. The first version showed the 10 papers nearest the group's centre and terms ranked by tf-idf, and named
@@ -224,8 +225,10 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   groups now get broader names; one with diffusion models, neural PDE solvers and PINNs is still named after a part.
   Names are cached by facet and members in `data/6_clusters/llm_labels.json` (reset when the prompt changes); a group within
   Jaccard 0.8 of a named one keeps its name. A second after the groups stop changing the browser asks the cache only;
-  the LLM runs only from the "Name N groups" button at the bottom right of the map (spinner meanwhile), about 0.8 s
-  per new group on one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
+  the LLM runs only from the "Group names" section of the cluster list's Adjust panel: "Name N groups" names those the
+  cache has none for, "Redo all" (second click to confirm) empties the whole cache (`DELETE /api/cluster-labels`, every
+  facet and view) and names all groups on screen anew, e.g. with a better model. With Qwen about 0.8 s per new group on
+  one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
   label took 5 times as long without better names, so the answer is the label alone.
 - Paper projects (`web/src/components/ProjectMenu.tsx`, `/api/projects*`): the collections directly under
   `zotero.projects_root` (here `Projects/2022_PhD/_Papers_Projects`; matched ignoring case, spaces and underscores) are

@@ -3,13 +3,15 @@
 // unlike those split by a label such as the topic. Names are kept per group membership and the facet whose tree made
 // the group: the same papers get the same name whatever the threshold or path. Shortly after the groups stop changing,
 // names come from the server's cache alone (which also lends a name to a group that changed by a few papers); the LLM
-// names the rest only on request (the "Name groups" button), since that takes a few seconds.
-import { clusterNamerStatus, nameClusters } from "../api";
+// the assistant has chosen (local or OpenRouter) names the rest only on request ("Name N groups" in the Adjust panel),
+// since that takes a few seconds. "Redo all" forgets every cached name and names the groups on screen anew.
+import { clearClusterNames, nameClusters } from "../api";
+import { useChat } from "../assistant/chat";
+import { choice } from "../assistant/settings";
 import { getModel, useStore } from "../store";
 import type { Cluster, Model } from "./model";
 
 export const NAME_DELAY = 1000;  // ms the groups must stay the same before the cache is asked
-const RECHECK = 30_000;          // ms before asking again whether the LLM is up, after it was not
 
 /** A facet and a set of papers as a short key (FNV-1a of the sorted paper ids). */
 export function namesKey(facet: string, ids: string[]): string {
@@ -26,7 +28,7 @@ export function clusterKey(m: Model, c: Cluster): string {
 }
 
 /** Groups split by a label (topic, intent, ...) carry its name; the others can get one. */
-const nameable = (c: Cluster) => !c.title;
+export const nameable = (c: Cluster) => !c.title;
 
 /** The LLM name of a group on screen, if it has one. */
 export function llmName(m: Model, c: Cluster, s = useStore.getState()): string | undefined {
@@ -39,50 +41,52 @@ export function unnamed(m: Model | null, s = useStore.getState()): Cluster[] {
   return m.clusters.filter(c => { if (!nameable(c)) return false; const k = clusterKey(m, c); return s.llmUnnamed[k] && !(k in s.llmNames); });
 }
 
-let checked = 0;
-async function checkStatus() {
-  const s = useStore.getState();
-  if (s.llm.status !== "unknown" && !(s.llm.status === "off" && Date.now() - checked > RECHECK)) return;
-  checked = Date.now();
-  try {
-    const r = await clusterNamerStatus();
-    useStore.setState({ llm: { status: r.available ? "on" : "off", model: r.model } });
-  } catch {
-    useStore.setState(st => ({ llm: { ...st.llm, status: "off" } }));
-  }
+/** The LLM that names groups: the one the assistant has chosen (⚙ in its panel); null if none is set up or answering. */
+export function namerOf(st = useChat.getState()) {
+  const c = choice(st.options, st.settings);
+  return c && c.backend.available && c.model ? { backend: c.backend.id, model: c.model, name: c.backend.id === "local" ? c.model : `${c.model} (OpenRouter)` } : null;
 }
 
 /** Names for these groups, one request per facet that made them. */
-async function ask(m: Model, clusters: Cluster[], cachedOnly: boolean) {
+async function ask(m: Model, clusters: Cluster[], cachedOnly: boolean, llm?: { backend: string; model: string }) {
   const byFacet = new Map<string, Cluster[]>();
   clusters.forEach(c => byFacet.set(c.facet, [...(byFacet.get(c.facet) ?? []), c]));
+  let failed = 0;
   for (const [facet, cs] of byFacet) {
-    const names = await nameClusters(facet, cs.map(c => c.members.map(i => m.F.ids[i])), cachedOnly);
+    const names = await nameClusters(facet, cs.map(c => c.members.map(i => m.F.ids[i])), cachedOnly, llm);
+    failed += names.filter(x => !x).length;
     const named: Record<string, string> = {}, none: Record<string, true> = {};
     cs.forEach((c, j) => { if (names[j]) named[clusterKey(m, c)] = names[j]!; else none[clusterKey(m, c)] = true; });
     useStore.setState(st => ({ llmNames: { ...st.llmNames, ...named }, llmUnnamed: { ...st.llmUnnamed, ...none } }));
   }
+  return failed;
 }
 
 /** Names from the server's cache for the groups on screen that have none yet; called NAME_DELAY after the last change. */
 export async function lookUpClusterNames() {
   const s = useStore.getState(), m = getModel();
   if (!m || !m.clusters.some(nameable)) return;
-  checkStatus();
   const todo = m.clusters.filter(c => { if (!nameable(c)) return false; const k = clusterKey(m, c); return !(k in s.llmNames) && !s.llmUnnamed[k]; });
   if (todo.length) try { await ask(m, todo, true); } catch { /* the server is down; nothing to show */ }
 }
 
-/** The "Name groups" button: the LLM names the groups on screen the cache could not. */
-export async function nameUnnamedClusters() {
-  const s = useStore.getState(), m = getModel(), todo = unnamed(m, s);
-  if (!m || !todo.length || s.llm.status === "busy") return;
-  useStore.setState(st => ({ llm: { ...st.llm, status: "busy" } }));
+/** Have the assistant's LLM name groups on screen: those without a name ("Name N groups"), or, after forgetting every
+ * cached name, all of them ("Redo all"). */
+export async function nameClustersWithLlm(redo = false) {
+  const s = useStore.getState(), m = getModel(), llm = namerOf();
+  if (!m || s.naming.busy) return;
+  if (!llm) { useStore.setState({ naming: { busy: false, note: "The assistant's LLM does not answer; pick another one (⚙ in the assistant)." } }); return; }
+  const todo = redo ? m.clusters.filter(nameable) : unnamed(m, s);
+  if (!todo.length) return;
+  useStore.setState({ naming: { busy: true, note: "" } });
   try {
-    await ask(m, todo, false);
-    useStore.setState(st => ({ llm: { ...st.llm, status: "on" } }));
-  } catch {
-    checked = Date.now();
-    useStore.setState(st => ({ llm: { ...st.llm, status: "off" } }));  // e.g. the LLM server was stopped
+    if (redo) {
+      await clearClusterNames();
+      useStore.setState({ llmNames: {}, llmUnnamed: Object.fromEntries(todo.map(c => [clusterKey(m, c), true])) });
+    }
+    const failed = await ask(m, todo, false, llm);
+    useStore.setState({ naming: { busy: false, note: failed ? `${llm.name} could not name ${failed} of ${todo.length} groups; it may not support structured answers.` : "" } });
+  } catch (e) {
+    useStore.setState({ naming: { busy: false, note: `Naming failed: ${(e as Error).message === "503" ? `${llm.name} does not answer` : (e as Error).message}.` } });
   }
 }

@@ -44,9 +44,9 @@ git config core.hooksPath .githooks
    `uv run python config.py` shows the merged settings. Secrets are environment variables named in the config
    (`OPENROUTER_API_KEY`, `CLUSTER_UI_PASSWORD`, `ZOTERO_API_KEY`).
 5. **LLM**: a local server (`[llm.local]`, e.g. `./start_vllm_qwen.sh`, settings in `[vllm]`, needs a GPU with ~40 GB),
-   OpenRouter (`[llm.openrouter]`, one key in `OPENROUTER_API_KEY`), or both. `[llm]` picks one for each use: `steps`
-   (the pipeline), `cluster_names` (the map's group names) and `chat` (the assistant, which can switch between the two
-   in the app). Every LLM call goes through the server; the browser never sees a key.
+   OpenRouter (`[llm.openrouter]`, one key in `OPENROUTER_API_KEY`), or both. `[llm]` picks one for the pipeline
+   (`steps`) and the assistant's default (`chat`); in the app the assistant can switch between them (⚙), and the map's
+   group names use the assistant's choice. Every LLM call goes through the server; the browser never sees a key.
 
 ## Running
 

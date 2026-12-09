@@ -104,15 +104,20 @@ export async function saveClusters(body: object): Promise<string> {
   return (await r.json()).message;
 }
 
-/** Whether the server's LLM (the local Qwen) can name clusters now. */
-export const clusterNamerStatus = () => getJson<{ available: boolean; model: string }>("/api/cluster-labels");
-
-/** A short name per cluster (lists of paper ids): from the server's cache alone, or else from its LLM; null where none. */
-export async function nameClusters(facet: string, clusters: string[][], cachedOnly: boolean): Promise<(string | null)[]> {
+/** A short name per cluster (lists of paper ids): from the server's cache alone, or else from the LLM `llm` (the
+ * assistant's choice); null where none. */
+export async function nameClusters(facet: string, clusters: string[][], cachedOnly: boolean,
+  llm?: { backend: string; model: string }): Promise<(string | null)[]> {
   const r = await fetch("/api/cluster-labels", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ facet, clusters, cached_only: cachedOnly }) });
+    body: JSON.stringify({ facet, clusters, cached_only: cachedOnly, ...llm }) });
   if (!r.ok) throw new ApiError(r.status, `${r.status}`);
   return (await r.json()).labels;
+}
+
+/** Forget every cached group name. */
+export async function clearClusterNames(): Promise<void> {
+  const r = await fetch("/api/cluster-labels", { method: "DELETE" });
+  if (!r.ok) throw new ApiError(r.status, `${r.status}`);
 }
 
 /** Paper projects: the Zotero collections under zotero.projects_root, read live through the server. */

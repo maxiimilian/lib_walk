@@ -11,29 +11,21 @@ import { TopBar } from "./components/TopBar";
 import { TopicsView } from "./components/TopicsView";
 import { StatusView } from "./components/StatusView";
 import { TreeEditor } from "./components/TreeEditor";
-import { lookUpClusterNames, NAME_DELAY, nameUnnamedClusters, unnamed } from "./lib/clusterNames";
+import { lookUpClusterNames, NAME_DELAY } from "./lib/clusterNames";
 import { startRouter } from "./router";
 import { back, init, togglePanel, useModel, useStore } from "./store";
 
-/** Names of the groups without a name of their own (flat clusters, drill-down splits by a clustering tree): from the
- * server's cache once they have stayed the same for NAME_DELAY (e.g. the threshold stopped moving), and a button at the
- * bottom right to have the local LLM name the rest. */
-function ClusterNamer() {
+/** Names of the groups without a name of their own (flat clusters, drill-down splits by a clustering tree) from the
+ * server's cache, once the groups have stayed the same for NAME_DELAY (e.g. the threshold stopped moving). The LLM names
+ * the rest from the Adjust panel. */
+function ClusterNameLookup() {
   const m = useModel();
-  const s = useStore(useShallow(s => ({ mode: s.mode, names: s.llmNames, none: s.llmUnnamed, llm: s.llm })));
   useEffect(() => {
     if (!m) return;
     const t = setTimeout(lookUpClusterNames, NAME_DELAY);
     return () => clearTimeout(t);
   }, [m]);
-  const n = unnamed(m).length, busy = s.llm.status === "busy";
-  if ((!n && !busy) || s.llm.status === "off" || s.llm.status === "unknown") return null;
-  return (
-    <button className="map-btn name-btn" onClick={nameUnnamedClusters} disabled={busy}
-      title={`Ask ${s.llm.model} for a short name of each group, from the facet summaries of its most typical papers`}>
-      {busy ? <><span className="spinner" aria-hidden="true" />Naming the groups…</> : `Name ${n} ${n === 1 ? "group" : "groups"}`}
-    </button>
-  );
+  return null;
 }
 
 /** Brings the hidden cluster list back. */
@@ -66,7 +58,7 @@ export function App() {
         {s.page === "tree" ? <TreeEditor /> : s.page === "topics" ? <TopicsView /> : s.page === "status" ? <StatusView /> : (
           <main className={`stage${s.clusters ? " has-left" : ""}${s.clusters && s.leftFolded ? " left-folded" : ""}`}>
             <MapView />
-            <ClusterNamer />
+            <ClusterNameLookup />
             <Crumbs />
             <PanelButtons />
             {s.clusters && <ClusterPanel />}

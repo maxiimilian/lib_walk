@@ -165,18 +165,11 @@ def search():
     return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
 
 
-@app.get("/api/cluster-labels")
-def cluster_labels_status():
-    """Whether group names can be asked for: the LLM llm.cluster_names picks answers."""
-    return cluster_labels.status()
-
-
 @app.post("/api/cluster-labels")
 def cluster_labels_names():
-    """Names for the clusters of a flat cut, {facet, clusters: [[paper id, ...], ...], cached_only} -> {labels: [name or null]}.
-
-    cached_only answers from the cache alone (also while the LLM is down); otherwise the LLM names the rest.
-    """
+    """Names for groups of papers, {facet, clusters: [[paper id, ...], ...], cached_only, backend, model} -> {labels: [name
+    or null]}. cached_only answers from the cache alone; otherwise the LLM `backend` (the assistant's choice: "local" or
+    "openrouter", with `model`) names the rest."""
     body = request.get_json(silent=True) or {}
     facet, clusters = body.get("facet"), body.get("clusters")
     if facet not in embeddings or not isinstance(clusters, list) or len(clusters) > 200:
@@ -184,12 +177,20 @@ def cluster_labels_names():
     clusters = [[i for i in c if i in library] for c in clusters]
     if body.get("cached_only"):
         return {"labels": cluster_labels.cached_names(facet, clusters)}
-    if not cluster_labels.status()["available"]:
+    backend = body.get("backend") or cfg.llm.chat
+    if backend not in llm.BACKENDS or not llm.available(backend):
         abort(503)
     texts = {i: facet_text(library[i], facet) for c in clusters for i in c}
     terms = {i: facet_terms(library[i], facet) for i in row_of[facet]}
+    model = str(body.get("model") or "") if backend == "openrouter" else ""
     return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts, embeddings[facet],
-                                                   row_of[facet], terms)}
+                                                   row_of[facet], terms, backend, model)}
+
+
+@app.delete("/api/cluster-labels")
+def cluster_labels_clear():
+    """Forget every cached group name ("Redo all")."""
+    return {"cleared": cluster_labels.clear()}
 
 
 # ---------- paper projects: collections under zotero.projects_root, live through the Zotero web API ----------

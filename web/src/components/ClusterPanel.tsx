@@ -1,7 +1,8 @@
 // The cluster list (also the legend of the cluster colors), how the papers are clustered, and saving.
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { llmName } from "../lib/clusterNames";
+import { loadOptions, useChat } from "../assistant/chat";
+import { llmName, nameable, nameClustersWithLlm, namerOf, unnamed } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
 import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, useModel, useStore } from "../store";
 import { Help } from "./Help";
@@ -52,11 +53,51 @@ function Levels() {
   );
 }
 
+/** In the Adjust panel: the assistant's LLM names the groups that have none, or, after forgetting every cached name,
+ * all groups on screen. */
+function GroupNames() {
+  const m = useModel();
+  const s = useStore(useShallow(s => ({ D: s.D, naming: s.naming, names: s.llmNames, none: s.llmUnnamed })));
+  const llm = useChat(st => namerOf(st)?.name ?? "");  // a string: a new object per call would re-render forever
+  const [armed, setArmed] = useState(false);  // Redo all waits for a second click
+  useEffect(() => { loadOptions(); }, []);
+  if (!m) return null;
+  const n = unnamed(m).length, all = m.clusters.filter(nameable).length;
+  const facet = s.D!.facet_names[m.clusters.find(nameable)!.facet].toLowerCase();
+  return (
+    <div className="group-names">
+      <div className="gn-head">
+        <span>Group names</span>
+        <Help>
+          Groups without a name of their own (a flat cut, or drill-down levels split by a clustering tree) are named by
+          the LLM the assistant uses (⚙ in the assistant: the local one or an OpenRouter model), from the {facet}
+          summaries of papers spread over each group. Names are kept per group of papers and come back by themselves a
+          second after the groups stop changing; a group that changed by only a few papers keeps its name. “Name” asks
+          only for groups without one. “Redo all” forgets every saved name, in every facet and view, and names the groups
+          on screen anew, e.g. with a better model; other views get theirs when you name them there.
+        </Help>
+      </div>
+      <p className="gn-llm">{llm ? <>by <b>{llm}</b></> : "The assistant's LLM does not answer: pick one with ⚙ in the assistant."}</p>
+      <div className="gn-buttons">
+        <button className="primary" disabled={!llm || !n || s.naming.busy} onClick={() => nameClustersWithLlm()}>
+          {s.naming.busy ? <><span className="spinner" aria-hidden="true" />Naming…</> : n ? `Name ${n} ${n === 1 ? "group" : "groups"}` : "All groups named"}
+        </button>
+        <button className={armed ? "danger armed" : ""} disabled={!llm || s.naming.busy} onBlur={() => setArmed(false)}
+          title="Forget every saved name and name all groups on screen anew"
+          onClick={() => { if (armed) { setArmed(false); nameClustersWithLlm(true); } else setArmed(true); }}>
+          {armed ? `Forget all names and redo ${all}?` : "Redo all"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ClusterPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({
     D: s.D, facet: s.facet, mode: s.mode, path: s.path, perLevel: s.perLevel, minSize: s.minSize, focus: s.focus,
-    hoverCluster: s.hoverCluster, saveNote: s.saveNote, colorBy: s.colorBy, gravity: s.gravity, llmNames: s.llmNames, llm: s.llm,
+    hoverCluster: s.hoverCluster, saveNote: s.saveNote, colorBy: s.colorBy, gravity: s.gravity, llmNames: s.llmNames,
+    llmUnnamed: s.llmUnnamed, naming: s.naming,
   })));
   const [adjust, setAdjust] = useState(false);
   const terms = useMemo(() => m && s.D ? m.clusters.map(c => clusterTerms(m.F, s.D!.facets[c.facet] ?? m.F, c.members, 6)) : [], [m, s.D]);
@@ -107,22 +148,16 @@ export function ClusterPanel() {
             <Slider label="Pull groups together" value={Math.round(s.gravity * 100)} min={0} max={95} shown={s.gravity.toFixed(2)}
               onChange={v => setSetting({ gravity: v / 100 })}
               help="Moves each group's papers part of the way toward its center, so the groups separate on the map. 0 shows the original layout, where distances mean similarity." />
+            {m.clusters.some(nameable) && <GroupNames />}
           </div>
         )}
         <p className="summary">
           {clustered} of {shown} papers in {m.clusters.length} groups{shown - clustered ? `, ${shown - clustered} unclustered` : ""}.
         </p>
-        {m.clusters.some(c => !c.title) && (
+        {(s.naming.busy || s.naming.note || unnamed(m).length > 0) && m.clusters.some(nameable) && (
           <p className="summary names">
-            {s.llm.status === "busy" ? `Naming the groups with ${s.llm.model}…`
-              : s.llm.status === "on" ? `Names by ${s.llm.model} from the ${D.facet_names[m.clusters.find(c => !c.title)!.facet].toLowerCase()} summaries; “Name groups” at the bottom right asks for new ones.`
-              : s.llm.status === "off" ? "The LLM for group names (llm.cluster_names in the server's config) does not answer, e.g. the local Qwen (start_vllm_qwen.sh) is not running." : ""}
-            <Help>
-              Groups without a name of their own (a flat cut, or drill-down levels split by a clustering tree) can be
-              named by the local LLM from the summaries of the facet that split them: press “Name groups” at the bottom
-              right of the map (a few seconds). Names are kept per group of papers and come back by themselves a second
-              after the groups stop changing; a group that changed by only a few papers keeps its name.
-            </Help>
+            {s.naming.busy ? <><span className="spinner" aria-hidden="true" />Naming the groups…</>
+              : s.naming.note || <>{unnamed(m).length} of the groups have no name yet: <button className="link" onClick={() => setAdjust(true)}>Adjust</button> names them.</>}
           </p>
         )}
       </div>

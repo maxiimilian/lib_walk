@@ -6,7 +6,6 @@ cuda_visible_devices = ""
 
 [llm]
 steps = "openrouter"
-cluster_names = "openrouter"          # only when asked for with the map's button
 chat = "openrouter"
 
 [llm.openrouter]

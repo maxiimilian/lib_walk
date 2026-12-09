@@ -1,7 +1,7 @@
 """Short LLM names for the clusters of a flat cut: what a cluster's papers have in common in one facet.
 
-Asked of the LLM llm.cluster_names picks in the config (the local Qwen on the workstation, OpenRouter on the VPS; ""
-turns names off), only on request (the UI's "Name groups" button) and while it answers. Each cluster is named from the facet summaries of
+Asked of the LLM the app's assistant has chosen (the local server or an OpenRouter model, sent with the request), only on
+request (the "Name groups" button in the app's Adjust panel). "Redo all" clears the cache and names the groups anew. Each cluster is named from the facet summaries of
 its papers closest to its centre. Names are cached on disk by facet and members; a cluster that differs from a named
 one by a few papers (Jaccard >= REUSE_JACCARD) keeps that name, so moving the threshold renames only the clusters
 that really changed.
@@ -18,11 +18,10 @@ import numpy as np
 from pydantic import BaseModel, Field, StringConstraints
 from sklearn.cluster import KMeans
 
-from config import CLUSTER_DIR, cfg
+from config import CLUSTER_DIR
 import llm
 
 CACHE_PATH = CLUSTER_DIR / "llm_labels.json"
-LLM = cfg.llm.cluster_names
 # Reading the prompts dominates (~0.8 s per cluster of 19 on one A6000 at these sizes); more summaries gave no better names.
 SAMPLE = 10            # summaries shown per cluster: the ones closest to its centre
 MAX_CHARS = 350        # per summary
@@ -81,11 +80,14 @@ def _save() -> None:
     tmp.replace(CACHE_PATH)
 
 
-def status() -> dict:
-    """Whether the LLM answers now and which model it is."""
-    if not LLM:
-        return {"available": False, "model": ""}
-    return {"available": llm.available(LLM), "model": llm.backend(LLM).label}
+def clear() -> int:
+    """Forget every cached name ("Redo all"); returns how many there were."""
+    global _cache
+    with _lock:
+        n = len(_load())
+        _cache = {}
+        _save()
+    return n
 
 
 def _cached(facet: str, ids: list[str]) -> str | None:
@@ -131,7 +133,7 @@ def representatives(ids: list[str], emb: np.ndarray, row: dict[str, int]) -> lis
 
 
 def _ask(facet_name: str, ids: list[str], texts: dict[str, str], emb: np.ndarray, row: dict[str, int],
-         typical: list[tuple[str, int]]) -> str:
+         typical: list[tuple[str, int]], name: str, model: str) -> str:
     reps = representatives(ids, emb, row)
     pct = lambda n: f"{100 * n / len(ids):.0f}%"
     body = "\n\n".join(f"- (stands for {pct(n)} of the group) {texts[i][:MAX_CHARS]}" for i, n in reps if texts.get(i))
@@ -139,7 +141,7 @@ def _ask(facet_name: str, ids: list[str], texts: dict[str, str], emb: np.ndarray
     user = (f"Facet: {facet_name}\nGroup of {len(ids)} papers.\nTerms more common in the group than in the library: "
             f"{terms}\nSummaries of {len(reps)} papers spread over the group:\n\n{body}")
     r = llm.parse([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], ClusterName, MAX_TOKENS,
-                  name=LLM)
+                  name=name, model=model)
     return r.label.strip().rstrip(".")
 
 
@@ -150,17 +152,19 @@ def cached_names(facet: str, clusters: list[list[str]]) -> list[str | None]:
 
 
 def name_clusters(facet: str, facet_name: str, clusters: list[list[str]], texts: dict[str, str],
-                  emb: np.ndarray, row: dict[str, int], terms: dict[str, list[str]]) -> list[str | None]:
+                  emb: np.ndarray, row: dict[str, int], terms: dict[str, list[str]], name: str,
+                  model: str = "") -> list[str | None]:
     """A name per cluster, from the cache where possible; None where the LLM failed. `terms`: each paper's
-    vocabulary terms of the facet, over the facet's papers (for the typical terms)."""
+    vocabulary terms of the facet, over the facet's papers (for the typical terms). `name`: the LLM ("local" or
+    "openrouter"), `model`: its model if not the configured one."""
     with _lock:
         out = [_cached(facet, ids) for ids in clusters]
     todo = [j for j, name in enumerate(out) if name is None]
     if todo:
         df = Counter(t for ts in terms.values() for t in set(ts))
-        with ThreadPoolExecutor(llm.workers(WORKERS, LLM)) as pool:
+        with ThreadPoolExecutor(llm.workers(WORKERS, name)) as pool:
             futures = {j: pool.submit(_ask, facet_name, clusters[j], texts, emb, row,
-                                      typical_terms(clusters[j], terms, df, len(terms))) for j in todo}
+                                      typical_terms(clusters[j], terms, df, len(terms)), name, model) for j in todo}
         for j, fut in futures.items():
             try:
                 out[j] = fut.result()

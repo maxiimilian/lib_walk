@@ -24,10 +24,13 @@ export function storeSettings(s: Settings) {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* no storage: kept until the page reloads */ }
 }
 
-/** The LLM and model the next message goes to: the chosen one if the server offers it, else the server's default. */
+/** The LLM and model the next message (and the group names) go to: the one picked in the settings if the server
+ * offers it, else the server's default if it answers, else the first that answers. */
 export function choice(o: Options | null, s: Settings): { backend: Backend; model: string } | null {
   if (!o?.backends.length) return null;
-  const b = o.backends.find(x => x.id === s.backend) ?? o.backends.find(x => x.id === o.default) ?? o.backends[0];
+  const answering = (x: Backend | undefined) => x?.available ? x : undefined;
+  const b = o.backends.find(x => x.id === s.backend) ?? answering(o.backends.find(x => x.id === o.default))
+    ?? o.backends.find(x => x.available) ?? o.backends[0];
   return { backend: b, model: b.id === "openrouter" ? s.model || b.model : b.model };
 }
 
