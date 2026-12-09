@@ -79,3 +79,4 @@ cluster_names = true                  # offer LLM names for flat clusters when t
 # mcp_server.py --http
 host = "127.0.0.1"
 port = 8060
+allowed_hosts = []                    # other names clients reach it by (Host header), e.g. ["myserver.example"]

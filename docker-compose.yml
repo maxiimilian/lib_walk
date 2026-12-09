@@ -1,0 +1,59 @@
+# Optional containers (see README.md). The data directory, the hand-kept topic tree and component list, and the
+# Hugging Face model cache come from the host; settings from config/docker.toml (ZC_CONFIG picks another profile).
+#
+#   docker compose up -d ui                          # the UI on :8050 (UI_PORT)
+#   docker compose --profile mcp up -d mcp           # the MCP server on :8060/mcp
+#   docker compose --profile pipeline run --rm pipeline [--from 3]   # steps 1-4 on new papers
+#   docker compose --profile gpu up -d vllm          # Qwen for the LLM steps (CUDA 13 image: driver >= 580)
+
+x-app: &app
+  build: { context: ., dockerfile: docker/Dockerfile }
+  image: zotero-cluster
+  user: "${UID:-1000}:${GID:-1000}"
+  environment:
+    ZC_CONFIG: ${ZC_CONFIG:-docker}
+    CLUSTER_UI_PASSWORD: ${CLUSTER_UI_PASSWORD:-}
+    OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  volumes:
+    - ${DATA_DIR:-./data}:/data
+    - ./topic_tree.md:/app/topic_tree.md
+    - ./components.md:/app/components.md
+    - ${HF_CACHE:-${HOME}/.cache/huggingface}:/hf
+  extra_hosts:
+    - host.docker.internal:host-gateway   # a vLLM running on the host (llm.base_url = http://host.docker.internal:8001/v1)
+
+services:
+  ui:
+    <<: *app
+    command: ["python", "step_5_cluster_ui.py"]
+    ports: ["${UI_PORT:-8050}:8050"]
+    restart: unless-stopped
+
+  mcp:
+    <<: *app
+    profiles: [mcp]
+    command: ["python", "mcp_server.py", "--http"]
+    ports: ["${MCP_PORT:-8060}:8060"]
+    restart: unless-stopped
+
+  pipeline:
+    <<: *app
+    profiles: [pipeline]
+    entrypoint: ["python", "pipeline.py"]
+
+  vllm:
+    image: vllm/vllm-openai:v0.32.0
+    profiles: [gpu]
+    command: ["Qwen/Qwen3.8-27B-FP8", "--served-model-name", "qwen3.8-27b", "--port", "8001",
+              "--language-model-only", "--max-model-len", "32768", "--max-num-seqs", "128",
+              "--default-chat-template-kwargs", "{\"enable_thinking\": false}", "--gpu-memory-utilization", "0.85"]
+    environment:
+      VLLM_USE_FLASHINFER_SAMPLER: "0"
+    volumes:
+      - ${HF_CACHE:-${HOME}/.cache/huggingface}:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, device_ids: ["${VLLM_GPU:-0}"], capabilities: [gpu] }]
+    restart: unless-stopped

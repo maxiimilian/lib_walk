@@ -338,8 +338,10 @@ def main() -> None:
     load()
     Thread(target=load_encoder, daemon=True).start()
     if args.http:
-        # Host headers this server answers to; others are refused (DNS rebinding protection).
-        security = TransportSecuritySettings(allowed_hosts=[args.host, f"{args.host}:{args.port}"])
+        # Host headers this server answers to; others are refused (DNS rebinding protection). Behind Docker or a
+        # proxy, clients use another name and port than the bound ones: list the name in mcp.allowed_hosts.
+        names = [args.host, "localhost", "127.0.0.1", *cfg.mcp.allowed_hosts]
+        security = TransportSecuritySettings(allowed_hosts=[h for n in names for h in (n, f"{n}:*")])
         mcp.run("streamable-http", host=args.host, port=args.port, transport_security=security)
     else:
         mcp.run()
