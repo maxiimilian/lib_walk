@@ -1,70 +1,46 @@
-// LLM providers for the assistant and their settings. API keys stay in this browser (localStorage) and go
-// only to the provider's API, which the browser calls directly; the library server never sees them.
+// The assistant's settings: which of the server's LLMs to chat with (the local one or OpenRouter, set up in the
+// server's config, which holds the API keys), the OpenRouter model and its reasoning effort. Remembered in this browser.
 
-export type ProviderId = "anthropic" | "openai" | "gemini" | "openrouter" | "custom";
-export type Effort = "" | "low" | "medium" | "high" | "xhigh";
-export type Provider = {
-  id: ProviderId; name: string;
-  kind: "anthropic" | "openai";  // the Anthropic Messages API, or OpenAI-style chat completions
-  baseURL?: string;              // fixed for the known OpenAI-style providers
-  defaultModel?: string;
-  keyHint: string;
-};
-export type ProviderSettings = { key: string; model: string; baseURL?: string; effort?: Effort };
-export type Settings = { provider: ProviderId; providers: Record<ProviderId, ProviderSettings> };
-
-export const PROVIDERS: Provider[] = [
-  { id: "anthropic", name: "Anthropic (Claude)", kind: "anthropic", defaultModel: "claude-opus-5-5", keyHint: "sk-ant-…" },
-  { id: "openai", name: "OpenAI", kind: "openai", baseURL: "https://api.openai.com/v1", keyHint: "sk-…" },
-  { id: "gemini", name: "Google Gemini", kind: "openai", baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", keyHint: "AIza…" },
-  { id: "openrouter", name: "OpenRouter", kind: "openai", baseURL: "https://openrouter.ai/api/v1", keyHint: "sk-or-…" },
-  { id: "custom", name: "OpenAI-compatible server", kind: "openai", keyHint: "optional" },
-];
-export const providerOf = (id: ProviderId) => PROVIDERS.find(p => p.id === id)!;
+export type BackendId = "local" | "openrouter";
+export type Effort = "" | "none" | "low" | "medium" | "high";
+export type Backend = { id: BackendId; name: string; model: string; available: boolean };
+export type Options = { backends: Backend[]; default: string };
+export type ModelInfo = { id: string; name: string; prompt: number; completion: number; context: number | null };  // $ per million tokens
+export type Settings = { backend: BackendId | ""; model: string; effort: Effort };
 
 const KEY = "assistant-settings";
 
 export function loadSettings(): Settings {
-  const fresh: Settings = {
-    provider: "anthropic",
-    providers: Object.fromEntries(PROVIDERS.map(p => [p.id, { key: "", model: p.defaultModel ?? "", effort: "" }])) as Settings["providers"],
-  };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (v?.providers) return { provider: v.provider in fresh.providers ? v.provider : "anthropic",
-      providers: Object.fromEntries(PROVIDERS.map(p => [p.id, { ...fresh.providers[p.id], ...v.providers[p.id] }])) as Settings["providers"] };
+    // Settings of the old assistant, which called the providers from the browser, held API keys: drop them.
+    if (v?.providers) localStorage.removeItem(KEY);
+    else if (v) return { backend: v.backend ?? "", model: v.model ?? "", effort: v.effort ?? "" };
   } catch { /* no storage */ }
-  return fresh;
+  return { backend: "", model: "", effort: "" };
 }
 
 export function storeSettings(s: Settings) {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* no storage: the keys last until the page reloads */ }
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* no storage: kept until the page reloads */ }
 }
 
-export function forgetSettings() {
-  try { localStorage.removeItem(KEY); } catch { /* no storage */ }
+/** The LLM and model the next message goes to: the chosen one if the server offers it, else the server's default. */
+export function choice(o: Options | null, s: Settings): { backend: Backend; model: string } | null {
+  if (!o?.backends.length) return null;
+  const b = o.backends.find(x => x.id === s.backend) ?? o.backends.find(x => x.id === o.default) ?? o.backends[0];
+  return { backend: b, model: b.id === "openrouter" ? s.model || b.model : b.model };
 }
 
-export function baseURLOf(p: Provider, s: ProviderSettings) {
-  return (p.baseURL ?? s.baseURL ?? "").replace(/\/+$/, "");
+export async function fetchOptions(): Promise<Options> {
+  const r = await fetch("/api/chat");
+  if (!r.ok) throw new Error(`The server answered ${r.status}`);
+  return r.json();
 }
 
-/** Whether the provider is set up well enough to send a message. */
-export function ready(p: Provider, s: ProviderSettings) {
-  return !!s.model && (p.id === "custom" ? !!s.baseURL : !!s.key);
-}
-
-/** The models the key can use, from the provider's model list. */
-export async function listModels(p: Provider, s: ProviderSettings): Promise<string[]> {
-  if (p.kind === "anthropic") {
-    const { default: Anthropic } = await import("@anthropic-ai/sdk");
-    const client = new Anthropic({ apiKey: s.key, baseURL: s.baseURL || undefined, dangerouslyAllowBrowser: true });
-    const ids: string[] = [];
-    for await (const m of client.models.list({ limit: 100 })) ids.push(m.id);
-    return ids;
-  }
-  const r = await fetch(baseURLOf(p, s) + "/models", { headers: s.key ? { Authorization: `Bearer ${s.key}` } : {} });
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-  const body = await r.json();
-  return (body.data ?? body.models ?? []).map((m: { id?: string; name?: string }) => (m.id ?? m.name ?? "").replace(/^models\//, "")).filter(Boolean).sort();
+export async function fetchModels(): Promise<ModelInfo[]> {
+  const r = await fetch("/api/chat/models");
+  if (!r.ok) throw new Error(`The server answered ${r.status}`);
+  const body: { models: ModelInfo[]; error?: string } = await r.json();
+  if (body.error) throw new Error(body.error);
+  return body.models;
 }

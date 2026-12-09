@@ -1,15 +1,16 @@
-# A small server without a GPU (e.g. 2 vCPUs, 8 GB RAM): the LLM steps call OpenRouter, docling runs in step 1's
-# process on the CPU, and the UI asks for a password. Set the model to an OpenRouter id with structured outputs,
-# and export OPENROUTER_API_KEY and CLUSTER_UI_PASSWORD.
+# A small server without a GPU (e.g. 2 vCPUs, 8 GB RAM): the LLM steps, group names and the assistant use OpenRouter,
+# docling runs in step 1's process on the CPU, and the UI asks for a password. Set llm.openrouter.model to an id with
+# structured outputs (and chat_model to one with tool calling), and export OPENROUTER_API_KEY and CLUSTER_UI_PASSWORD.
 [devices]
 cuda_visible_devices = ""
 
 [llm]
-provider = "openrouter"
-base_url = "https://openrouter.ai/api/v1"
+steps = "openrouter"
+cluster_names = "openrouter"          # only when asked for with the map's button
+chat = "openrouter"
+
+[llm.openrouter]
 model = ""                            # required, e.g. from https://openrouter.ai/models?supported_parameters=structured_outputs
-api_key_env = "OPENROUTER_API_KEY"
-concurrency = 8
 
 [embed]
 device = "cpu"
@@ -21,8 +22,4 @@ threads = 2
 device = "cpu"
 
 [server]
-host = "0.0.0.0"
-cluster_names = false                 # flat clusters keep their term names; no LLM calls from the UI
-
-[mcp]
 host = "0.0.0.0"

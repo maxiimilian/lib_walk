@@ -6,7 +6,7 @@ import { ClusterPanel } from "./components/ClusterPanel";
 import { Crumbs } from "./components/Crumbs";
 import { MapView } from "./components/MapView";
 import { PaperDialog } from "./components/PaperDialog";
-import { LegendPanel, ResultsPanel } from "./components/SidePanels";
+import { LegendPanel, PickedPanel, ResultsPanel } from "./components/SidePanels";
 import { TopBar } from "./components/TopBar";
 import { TopicsView } from "./components/TopicsView";
 import { TreeEditor } from "./components/TreeEditor";
@@ -70,6 +70,7 @@ export function App() {
             <PanelButtons />
             {s.clusters && <ClusterPanel />}
             <div className="right-col">
+              <PickedPanel />
               <ResultsPanel />
               <LegendPanel />
             </div>

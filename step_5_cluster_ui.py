@@ -13,11 +13,11 @@ Semantic search compares a query's bge-m3 embedding with each paper's embedding 
 on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU. Acronyms in the query can be
 written out the way the summaries write them ('LES' -> 'large-eddy simulation (LES)').
 
-The app's assistant panel uses the MCP server's tools (mcp_server.py), served here as /api/tools. The
-browser calls the LLM provider itself with the user's API key, which never reaches this server.
+The app's assistant (chat.py, /api/chat) talks to the LLMs of the config (the local server, OpenRouter) from here and
+runs the MCP server's tools (mcp_server.py) in this process, so API keys stay on the server and the MCP server need
+not be reachable from the browser.
 """
 
-import asyncio
 import base64
 from collections import Counter
 import gzip
@@ -37,8 +37,10 @@ from scipy.cluster.hierarchy import cophenet, linkage, to_tree
 from scipy.spatial.distance import squareform
 
 from acronyms import expand
+import chat
 import cluster_labels
 from components import load_components
+import llm
 from library import FACET_NAMES, FACETS, byline, current_topics, facet_terms, facet_text, load_renames, read_assignments
 import mcp_server
 from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree_hash, tree_problems
@@ -164,7 +166,7 @@ def search():
 
 @app.get("/api/cluster-labels")
 def cluster_labels_status():
-    """Whether cluster names can be asked for: the LLM of llm.py (the local Qwen) answers."""
+    """Whether group names can be asked for: the LLM llm.cluster_names picks answers."""
     return cluster_labels.status()
 
 
@@ -342,25 +344,56 @@ def refresh_topics() -> None:
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
 
 
-@app.get("/api/tools")
-def tools():
-    """The MCP server's tools and instructions, for the assistant in the app."""
-    return {
-        "instructions": mcp_server.INSTRUCTIONS,
-        "tools": [{"name": t.name, "description": t.description, "input_schema": t.input_schema}
-                  for t in asyncio.run(mcp_server.mcp.list_tools())],
-    }
+@app.get("/api/chat")
+def chat_options():
+    """The LLMs the assistant may use: {backends: [{id, name, model, available}], default}."""
+    return chat.options()
 
 
-@app.post("/api/tools/<name>")
-def call_tool(name: str):
-    """Runs one tool; errors go back to the model as text, so it can correct its call."""
+@app.get("/api/chat/models")
+def chat_models():
+    """OpenRouter's models with tool calling, for the assistant's model menu."""
     try:
-        r = asyncio.run(mcp_server.mcp.call_tool(name, request.get_json(silent=True) or {}))
+        return {"models": chat.openrouter_models()}
     except Exception as e:
-        return {"error": str(e)}
-    text = "\n".join(c.text for c in r.content if c.type == "text")
-    return {"error": text} if r.is_error else {"result": text}
+        return {"models": [], "error": str(e)}
+
+
+@app.post("/api/chat")
+def chat_send():
+    """One exchange with the assistant, {messages, text, view, selection, backend, model, effort}, answered with
+    newline-delimited JSON events as they happen (see chat.run)."""
+    body = request.get_json(silent=True) or {}
+    history, text = body.get("messages") or [], str(body.get("text") or "").strip()
+    backend = body.get("backend") or cfg.llm.chat
+    if not text or not isinstance(history, list) or backend not in llm.BACKENDS:
+        abort(400)
+    selection = [str(i) for i in body.get("selection") or []][:500]
+    args = (history, text, str(body.get("view") or ""), selection, backend, str(body.get("model") or ""),
+            str(body.get("effort") or ""))
+
+    def events():
+        try:
+            for ev in chat.run(*args):
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+        except GeneratorExit:  # the browser stopped reading (Stop, or the page closed)
+            raise
+        except BaseException as e:  # SystemExit: the LLM's settings are incomplete
+            yield json.dumps({"type": "error", "text": chat_error(e)}) + "\n"
+
+    return Response(events(), mimetype="application/x-ndjson", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def chat_error(e: BaseException) -> str:
+    status = getattr(e, "status_code", None)
+    detail = getattr(e, "message", None) or str(e)
+    if status == 401:
+        return f"The LLM's API key was refused: {detail}"
+    if status == 402 or status == 429:
+        return f"Rate limited or out of credit: {detail}"
+    if type(e).__name__ == "APIConnectionError":
+        return f"The LLM does not answer ({detail}). Is the server running?"
+    return f"Error: {detail}"
 
 
 @app.get("/api/tree")

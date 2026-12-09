@@ -1,5 +1,5 @@
 # The shared GPU workstation (3x RTX A6000): only GPU 2 is ours, so Qwen runs as one replica there and torch
-# sees only that GPU. The UI and MCP server listen on the Tailscale address.
+# sees only that GPU. The UI listens on the Tailscale address.
 [devices]
 cuda_visible_devices = "2"
 
@@ -12,7 +12,4 @@ vlm_gpus = "2"
 vlm_data_parallel = 1
 
 [server]
-host = "100.94.37.44"
-
-[mcp]
 host = "100.94.37.44"

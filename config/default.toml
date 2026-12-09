@@ -17,16 +17,29 @@ components = "components.md"          # hand-kept model components (step 3d)
 # cuda_visible_devices = "0"
 
 [llm]
-# The LLM of steps 2, 3, 3b, 3c, 3d and the cluster names: "vllm" (an OpenAI-style server, e.g. start_vllm_qwen.sh)
-# or "openrouter".
-provider = "vllm"
-base_url = "http://localhost:8001/v1"
-model = "qwen3.8-27b"
-api_key_env = ""                      # e.g. "OPENROUTER_API_KEY"; empty for a local server
-concurrency = 32                      # requests in flight at most; vLLM batches them, hosted APIs rate-limit
-reasoning = "none"                    # OpenRouter: reasoning effort ("none", "low", ...; "default" sends nothing)
+# Two LLMs, each optional: a local OpenAI-style server ([llm.local], e.g. Qwen from start_vllm_qwen.sh) and OpenRouter
+# ([llm.openrouter], one API key). Each use takes one of them: "local", "openrouter", or "" (off).
+steps = "local"                       # steps 2, 3, 3b, 3c, 3d
+cluster_names = "local"               # the map's "Name groups" button
+chat = "local"                        # the app's assistant (the app offers every LLM that is set up; this one first)
 timeout = 1200                        # seconds per request
 tokenizer = "Qwen/Qwen3.8-27B-FP8"    # counts tokens when cutting papers to fit (steps 3, 3b); any close one will do
+
+[llm.local]
+base_url = "http://localhost:8001/v1"
+model = "qwen3.8-27b"
+api_key_env = ""                      # most local servers need no key
+concurrency = 32                      # requests in flight at most; vLLM batches them
+
+[llm.openrouter]
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+model = ""                            # steps and group names: an id with structured outputs, see
+                                      # https://openrouter.ai/models?supported_parameters=structured_outputs
+chat_model = ""                       # the assistant's first choice, an id with tool calling (the app lists the
+                                      # others), e.g. "anthropic/claude-sonnet-5.5"; empty: `model`
+reasoning = "none"                    # steps and group names: reasoning effort ("none", "low", ...; "default" sends nothing)
+concurrency = 8                       # hosted APIs rate-limit
 
 [embed]
 model = "BAAI/bge-m3"
@@ -76,10 +89,9 @@ port = 8050
 # Ask for a password (HTTP basic auth) when the environment variable this names is set, e.g. on a public server.
 user = "zotero"
 password_env = "CLUSTER_UI_PASSWORD"
-cluster_names = true                  # offer LLM names for flat clusters when the LLM answers
 
 [mcp]
-# mcp_server.py --http
+# mcp_server.py --http, for LLM clients outside the app (the app's assistant runs the tools in its own server)
 host = "127.0.0.1"
 port = 8060
 allowed_hosts = []                    # other names clients reach it by (Host header), e.g. ["myserver.example"]

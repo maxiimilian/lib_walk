@@ -78,9 +78,11 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 | 6 | `step_6_zotero_collections.py [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
-- LLM steps (2, 3, 3b, 3c, 3d) and the cluster names call the model through `llm.py`, set in `[llm]` of the config:
-  provider `vllm` (any OpenAI-style server at `base_url`, e.g. `start_vllm_qwen.sh`) or `openrouter` (with
-  `api_key_env` naming the variable that holds the key; the `vps` profile). `concurrency` caps requests in flight.
+- LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config sets up
+  two, each optional: `[llm.local]` (any OpenAI-style server at `base_url`, e.g. `start_vllm_qwen.sh`) and
+  `[llm.openrouter]` (one key, in the variable `api_key_env` names; `model` for the steps and names, `chat_model` for
+  the assistant). `[llm]` picks one per use: `steps`, `cluster_names`, `chat` ("local", "openrouter" or "" for off;
+  the `vps` profile uses OpenRouter for all three). `concurrency` caps requests in flight.
   Answers are pydantic models decoded with a JSON schema; on OpenRouter `provider.require_parameters` keeps requests
   on providers with structured outputs, and reasoning is off (`reasoning` sets the effort; reasoning counts against
   max_tokens, so it adds headroom). Each run prints the tokens
@@ -156,7 +158,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   dropped: distances in that many dimensions barely separate clusters, so ward splits a
   near-continuum. Cluster only after strong reduction.
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
-  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/tools*`, `/api/cluster-labels`) and serves the app in `web/`
+  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
   browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes: a flat
   cut of the tree at one distance threshold, or drill-down, which splits the papers level by level and
@@ -175,8 +177,11 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   (right) are floating panels (`web/src/components/Panel.tsx`: title, count, help, – folds a panel to its title and +
   or a tap on the title unfolds it, x closes it; fold states remembered per browser, and new search results unfold
   their panel). The cluster list's x hides it (a button on the map brings it back), the results' x clears the search,
-  the legend's x ends the coloring. On a phone they are sheets, one open at a time; a folded one is just a bar, so the
-  results can stay as a bar over the map. Clicking a paper opens its details in a pop-up (contribution with quoted
+  the legend's x ends the coloring, the selection's x clears it. On a phone they are sheets, one open at a time; a folded one is just a bar, so the
+  results can stay as a bar over the map. Cmd+click (Ctrl+click) on a paper, on the map or in a list, selects it for
+  the assistant, and on a group's name selects all its papers (again: drops them); on a phone, Select in the paper's
+  details. Selected papers get an orange outer ring and keep their titles when zoomed in; the "Selected" panel lists
+  them (Show zooms to them, Ask opens the assistant); kept per browser. Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
   shading, "pull groups together" (gravity), a paper-type menu in the top bar ("No books ▾") that leaves Zotero item
@@ -203,8 +208,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   name of its own: the clusters of a flat cut and, in drill-down, the groups split by a clustering tree (another facet's
   clusters or the facet's own levels 2, 2.3, ...), not those split by a label. A group is named from the facet whose
   tree made it, and an opened group's name shows in the path above the map. The local Qwen
-  names a group in 2-5 words through `llm.py` (so an OpenRouter profile would switch it; the `vps` profile turns names
-  off). It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
+  names a group in 2-5 words through `llm.py` (`llm.cluster_names` picks the LLM: the local one here, OpenRouter on the
+  `vps` profile; "" turns names off). It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
   each with the share of the group it stands for) and the vocabulary terms at least 1.5 times as common in the group as
   in the facet, with the share of papers using them; the name must fit about half the papers, else the broader family
   that does. The first version showed the 10 papers nearest the group's centre and terms ranked by tf-idf, and named
@@ -236,17 +241,23 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   again level by level, so a link reopens the same groups as long as the settings (and the item types
   shown in that browser) match. Closing a paper goes back to the view it was opened from. The server
   answers every other path with the app.
-- Assistant (right sidebar, `web/src/assistant/`): a chat with an LLM that uses the MCP server's tools. The Flask
-  server imports `mcp_server.py` and serves its tools in-process (`/api/tools`, `/api/tools/<name>`; same bge-m3
-  encoder, topics with the editor's renames). The browser calls the provider itself: Anthropic through
-  `@anthropic-ai/sdk` (with `dangerouslyAllowBrowser`; server-side refusal fallback on Opus/Fable 5+ and Sonnet 5.5),
-  OpenAI, Gemini, OpenRouter or any OpenAI-style server (e.g. vLLM; needs CORS and tool calling) through
-  `/chat/completions`. API keys live only in the browser's localStorage. The conversation is kept in the provider's
-  own message format and only appended to; switching provider starts over. Each message carries a `<view>` note of
-  what the map shows; an app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until
-  the next search); answers
-  link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links become URLs of this
-  server; the Clipboard API needs https, so over plain http it falls back to `execCommand`).
+- Assistant (right sidebar, `web/src/assistant/`, `chat.py`): a chat with an LLM that uses the MCP server's tools. The
+  library server does everything: the browser posts the conversation so far, the new message, a `<view>` note of what
+  the app shows and the selected papers' ids to `/api/chat`; `chat.py` calls the LLM `llm.chat` names, or the one
+  picked in the panel (the local server, or any OpenRouter model with tool calls, with a reasoning effort), runs its
+  tool calls in-process (mcp_server's functions; not `get_embeddings`) and streams events back as JSON lines (text,
+  tool calls and results, `show_papers`, done with the messages the exchange added). The server keeps no
+  conversation: the browser keeps the added messages (OpenAI chat format, OpenRouter's reasoning details included,
+  which models like Claude need back with tool results) and sends them again; an exchange that breaks off (Stop, an
+  error) adds nothing, and another model starts over. API keys stay in the server's environment, and the MCP server
+  need not be reachable from the browser. The selected papers go with the user's message: the first 12 as full
+  records (~700 tokens each; Qwen has 32k of context), up to 100 more by title, year and goal, the rest by id. An
+  app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until the next
+  search); answers link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links
+  become URLs of this server; the Clipboard API needs https, so over plain http it falls back to `execCommand`) and
+  shows its tokens (and OpenRouter's cost). The local Qwen needs vLLM's tool-call parser (`--enable-auto-tool-choice
+  --tool-call-parser qwen3_coder` in `start_vllm_qwen.sh`). Before this, the browser called the providers itself
+  with keys in localStorage; the app deletes such stored settings.
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload and the app reloads its data.
 - Tree editor (`web/src/components/TreeEditor.tsx`, the app's `/tree`): names, definitions, order, moving and
@@ -254,7 +265,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   open the pop-up. Saves through `/api/tree/save` only if `topic_tree.md` is unchanged since loading; unsaved edits
   stay in the browser (restore banner).
 
-`mcp_server.py` serves the same data read-only to other LLMs over MCP (stdio by default; `.mcp.json`
+`mcp_server.py` serves the same data read-only to LLM clients outside the app over MCP (the app's assistant runs the
+tools in the UI server; stdio by default; `.mcp.json`
 registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
 headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
 `library.py` (papers.json with current topic names and components), so they show the same topics.
@@ -280,11 +292,11 @@ since `uv add` once broke the venv).
 
 `config.py` reads `config/default.toml`, then the profile `ZC_CONFIG` names (`ZC_CONFIG=vps` or a path), or else
 `config/local.toml` (gitignored; here one line, `extends = "workstation"`). Later files override key by key; a file can
-`extends` a profile. Profiles: `workstation` (GPU 2 only, Tailscale address), `vps` (no GPU, OpenRouter, local docling,
-password), `docker` (paths in the containers). Sections: `paths`, `devices` (CUDA_VISIBLE_DEVICES for torch; an
-explicit environment variable wins), `llm`, `embed`, `docling`, `docling_serve` and `vllm` (read by the start
-scripts through `config.py shell <section>`), `server` (host, port, optional basic auth when the variable in
-`password_env` is set, `cluster_names`), `mcp`, `zotero` (web API: metadata source, library, key variable,
+`extends` a profile. Profiles: `workstation` (GPU 2 only, the UI on the Tailscale address), `vps` (no GPU, OpenRouter,
+local docling, password), `docker` (paths in the containers). Sections: `paths`, `devices` (CUDA_VISIBLE_DEVICES for
+torch; an explicit environment variable wins), `llm` (which LLM each use takes, `llm.local`, `llm.openrouter`), `embed`,
+`docling`, `docling_serve` and `vllm` (read by the start scripts through `config.py shell <section>`), `server` (host,
+port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
 collection names, include_secondary, projects_root). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run python config.py` prints the merged settings.
 
@@ -337,6 +349,8 @@ each GPU's memory, so they cannot run at the same time.
 - Qwen3.8 has hybrid linear-attention layers whose state caps `--max-num-seqs`. 128 works; the
   default 256 fails at startup.
 - Qwen thinking must be off (`enable_thinking: false`), or the answer comes back empty.
+- Qwen3.8 writes tool calls in an XML format (`<tool_call><function=...><parameter=...>`): vLLM needs
+  `--enable-auto-tool-choice --tool-call-parser qwen3_coder`, else a request with tools fails with 400.
 - vLLM enforces the JSON schema but does not show it to the model. Field instructions must be in
   the prompt (step 3 builds them from the pydantic field descriptions).
 - docling-serve: scale with `DOCLING_SERVE_ENG_LOC_NUM_WORKERS`, never `UVICORN_WORKERS`. Several

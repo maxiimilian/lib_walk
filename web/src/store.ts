@@ -17,7 +17,7 @@ export type Result = { id: string; score: number | null };
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
 export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the legend shows while coloring)
 /** Panels that fold to their header (components/Panel.tsx) */
-export type FoldId = "clusters" | "results" | "legend";
+export type FoldId = "clusters" | "results" | "legend" | "picked";
 /** The map, the topic tree with a plain list of papers, or the editor of the topic tree */
 export type Page = "map" | "topics" | "tree";
 
@@ -35,7 +35,8 @@ type State = {
   colorBy: string; legendCat: number | null; focus: number; hoverCluster: number;
   hiddenTypes: string[];
   // papers
-  selected: string | null; partner: string | null; dialog: boolean;
+  selected: string | null; partner: string | null; dialog: boolean;  // the open paper
+  picked: string[];  // papers the user selected (Cmd/Ctrl+click), for the assistant; remembered in this browser
   // search
   query: Query; results: Result[] | null; searchNote: string; expand: boolean; topK: number;
   bridges: Pair[] | null; bridgesNote: string;
@@ -57,6 +58,12 @@ function storedFolds(): Partial<Record<FoldId, boolean>> {
   return {};
 }
 
+const PICKS_KEY = "picked-papers";
+function storedPicks(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(PICKS_KEY) ?? "null"); if (Array.isArray(v)) return v.map(String); } catch { /* no storage */ }
+  return [];
+}
+
 const TYPES_KEY = "hidden-item-types";
 function storedHiddenTypes(): string[] {
   try { const v = JSON.parse(localStorage.getItem(TYPES_KEY) ?? "null"); if (Array.isArray(v)) return v; } catch { /* no storage */ }
@@ -70,7 +77,7 @@ const initial: State = {
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
   colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
-  selected: null, partner: null, dialog: false,
+  selected: null, partner: null, dialog: false, picked: storedPicks(),
   query: { kind: "words", q: "" }, results: null, searchNote: "", expand: true, topK: 20,
   bridges: null, bridgesNote: "",
   // On a phone the cluster list would cover half the map, so it starts closed there.
@@ -118,9 +125,32 @@ const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: 
 // ---------- actions ----------
 export function init(D: Data) {
   const facet = D.facet_order.find(f => D.facets[f])!;
-  set({ D, L: buildLabels(D), facet });
+  set(s => ({ D, L: buildLabels(D), facet, picked: s.picked.filter(id => D.papers[id]) }));
   showOpenGroup();
   loadProjects();
+}
+
+// ---------- the selection: papers picked with Cmd/Ctrl+click, which go with the next messages to the assistant ----------
+function setPicked(picked: string[]) {
+  try { localStorage.setItem(PICKS_KEY, JSON.stringify(picked)); } catch { /* no storage */ }
+  set({ picked });
+}
+/** Select a paper, or drop it from the selection. */
+export const togglePicked = (id: string) => {
+  const now = get().picked;
+  setPicked(now.includes(id) ? now.filter(x => x !== id) : [...now, id]);
+  if (!now.includes(id) && get().folded.picked) toggleFold("picked", false);
+};
+/** Select all of these papers, or, if all are selected already, drop them. */
+export function togglePickedMany(ids: string[]) {
+  const now = get().picked, all = ids.every(id => now.includes(id));
+  setPicked(all ? now.filter(x => !ids.includes(x)) : [...now, ...ids.filter(id => !now.includes(id))]);
+}
+export const clearPicked = () => setPicked([]);
+export const showPicked = () => showPapers(get().picked);
+/** A click on a paper in a list or on the map: with Cmd or Ctrl it selects the paper, otherwise opens it. */
+export function clickPaper(e: { metaKey: boolean; ctrlKey: boolean }, id: string, open: () => void) {
+  if (e.metaKey || e.ctrlKey) togglePicked(id); else open();
 }
 
 // ---------- paper projects ----------

@@ -1,8 +1,7 @@
 """Short LLM names for the clusters of a flat cut: what a cluster's papers have in common in one facet.
 
-Asked of llm.py's model ([llm] in the config: the local Qwen on the workstation; OpenRouter would work the same
-way), only on request (the UI's "Name groups" button), while that server answers, and if server.cluster_names
-is on. Each cluster is named from the facet summaries of
+Asked of the LLM llm.cluster_names picks in the config (the local Qwen on the workstation, OpenRouter on the VPS; ""
+turns names off), only on request (the UI's "Name groups" button) and while it answers. Each cluster is named from the facet summaries of
 its papers closest to its centre. Names are cached on disk by facet and members; a cluster that differs from a named
 one by a few papers (Jaccard >= REUSE_JACCARD) keeps that name, so moving the threshold renames only the clusters
 that really changed.
@@ -13,7 +12,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import threading
-import time
 from typing import Annotated
 
 import numpy as np
@@ -24,13 +22,13 @@ from config import CLUSTER_DIR, cfg
 import llm
 
 CACHE_PATH = CLUSTER_DIR / "llm_labels.json"
+LLM = cfg.llm.cluster_names
 # Reading the prompts dominates (~0.8 s per cluster of 19 on one A6000 at these sizes); more summaries gave no better names.
 SAMPLE = 10            # summaries shown per cluster: the ones closest to its centre
 MAX_CHARS = 350        # per summary
 REUSE_JACCARD = 0.8    # a cached cluster this similar in members lends its name
-PROBE_TTL = 20         # seconds an answer to "is the LLM up?" is kept
 MAX_TOKENS = 60
-WORKERS = 32           # requests in flight (capped by llm.concurrency); vLLM batches them
+WORKERS = 32           # requests in flight (capped by the LLM's concurrency); vLLM batches them
 TERMS = 10             # vocabulary terms shown per cluster, with how many of its papers use them
 MIN_LIFT = 1.5         # a term must be this much more common in the cluster than in the facet, else it says nothing
 
@@ -62,7 +60,6 @@ VERSION = hashlib.sha256(f"{SYSTEM}|{SAMPLE}|{MAX_CHARS}|{TERMS}|{MIN_LIFT}|spre
 
 _lock = threading.Lock()
 _cache: dict[str, dict] | None = None   # key -> {facet, ids, label}
-_probe = {"at": 0.0, "up": False}
 
 
 def _key(facet: str, ids: list[str]) -> str:
@@ -85,17 +82,10 @@ def _save() -> None:
 
 
 def status() -> dict:
-    """Whether the LLM answers now (asked at most every PROBE_TTL seconds) and which model it is."""
-    if not cfg.server.cluster_names:
+    """Whether the LLM answers now and which model it is."""
+    if not LLM:
         return {"available": False, "model": ""}
-    if time.time() - _probe["at"] > PROBE_TTL:
-        try:
-            llm.client().with_options(timeout=2, max_retries=0).models.list()
-            up = True
-        except (Exception, SystemExit):  # SystemExit: llm.py's settings are incomplete
-            up = False
-        _probe.update(at=time.time(), up=up)
-    return {"available": _probe["up"], "model": llm.MODEL}
+    return {"available": llm.available(LLM), "model": llm.backend(LLM).label}
 
 
 def _cached(facet: str, ids: list[str]) -> str | None:
@@ -148,7 +138,8 @@ def _ask(facet_name: str, ids: list[str], texts: dict[str, str], emb: np.ndarray
     terms = "; ".join(f"{t} ({pct(c)})" for t, c in typical) or "none"
     user = (f"Facet: {facet_name}\nGroup of {len(ids)} papers.\nTerms more common in the group than in the library: "
             f"{terms}\nSummaries of {len(reps)} papers spread over the group:\n\n{body}")
-    r = llm.parse([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], ClusterName, MAX_TOKENS)
+    r = llm.parse([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], ClusterName, MAX_TOKENS,
+                  name=LLM)
     return r.label.strip().rstrip(".")
 
 
@@ -167,7 +158,7 @@ def name_clusters(facet: str, facet_name: str, clusters: list[list[str]], texts:
     todo = [j for j, name in enumerate(out) if name is None]
     if todo:
         df = Counter(t for ts in terms.values() for t in set(ts))
-        with ThreadPoolExecutor(llm.workers(WORKERS)) as pool:
+        with ThreadPoolExecutor(llm.workers(WORKERS, LLM)) as pool:
             futures = {j: pool.submit(_ask, facet_name, clusters[j], texts, emb, row,
                                       typical_terms(clusters[j], terms, df, len(terms))) for j in todo}
         for j, fut in futures.items():

@@ -9,7 +9,7 @@ import {
   countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, UNASSIGNED, valuesOf,
   type FilterKey, type Group,
 } from "../lib/topics";
-import { isShown, setTopicFilters, setTopicGroup, showTopics, showTreeEditor, toggleTopicFilter, useStore } from "../store";
+import { isShown, setTopicFilters, setTopicGroup, showTopics, showTreeEditor, toggleTopicFilter, togglePicked, useStore } from "../store";
 import { Help } from "./Help";
 
 type Sort = "new" | "old" | "title";
@@ -88,16 +88,17 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 
 /** `inTopic`: the list is one topic's, so the paper's subtopic is named without it. */
 function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; showTopic: boolean; inTopic?: string; on: boolean }) {
-  const L = useStore(s => s.L), project = useStore(s => s.project);
+  const L = useStore(s => s.L), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const compColor = (name: string) => L["@component"]?.cats.find(x => x.name === name)?.color;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
-    <li className={on ? "on" : ""}>
+    <li className={`${on ? "on" : ""}${picked ? " picked" : ""}`}>
       <a href={paperPath(id)}
         onClick={e => {
-          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;  // a new tab opens the paper's own URL
+          if (e.button !== 0 || e.shiftKey) return;  // Shift+click opens the paper's own URL in a new window
           e.preventDefault();
+          if (e.metaKey || e.ctrlKey) { togglePicked(id); return; }  // Cmd/Ctrl+click selects it
           useStore.setState({ selected: id, partner: null, dialog: true });
         }}>
         <span className="pl-title">{p.title}</span>

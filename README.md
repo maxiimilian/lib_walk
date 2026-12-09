@@ -3,8 +3,8 @@
 Browse a Zotero library by research facet. An LLM summarizes every paper per facet (goal, method, datasets, data and
 regime, findings) and labels what it contributes, its topic (from a hand-kept topic tree) and the model components it
 works on. The summaries are embedded and clustered per facet. A web app shows the clusters on a map, the papers by
-topic with filters, an editor for the topic tree and an assistant that answers with the library's tools; an MCP server
-offers the same tools to other LLMs.
+topic with filters, an editor for the topic tree and an assistant that answers with the library's tools (and about the
+papers you select with Cmd/Ctrl+click); an MCP server offers the same tools to other LLMs.
 
 Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 
@@ -24,21 +24,24 @@ Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
    ```toml
    extends = "vps"            # or "workstation", "docker"; see config/*.toml
 
-   [llm]
+   [llm.openrouter]
    model = "qwen/..."         # an OpenRouter model with structured outputs
+   chat_model = "..."         # the assistant's model, one with tool calls
    ```
 
    `uv run python config.py` shows the merged settings. Secrets are environment variables named in the config
    (`OPENROUTER_API_KEY`, `CLUSTER_UI_PASSWORD`, `ZOTERO_API_KEY`).
-5. **LLM**: either a vLLM server (`./start_vllm_qwen.sh`, settings in `[vllm]`, needs a GPU with ~40 GB) or
-   OpenRouter (`[llm] provider = "openrouter"`).
+5. **LLM**: a local server (`[llm.local]`, e.g. `./start_vllm_qwen.sh`, settings in `[vllm]`, needs a GPU with ~40 GB),
+   OpenRouter (`[llm.openrouter]`, one key in `OPENROUTER_API_KEY`), or both. `[llm]` picks one for each use: `steps`
+   (the pipeline), `cluster_names` (the map's group names) and `chat` (the assistant, which can switch between the two
+   in the app). Every LLM call goes through the server; the browser never sees a key.
 
 ## Running
 
 ```bash
 uv run python pipeline.py              # steps 0-4 and 6 on new papers; each skips what it has done
 uv run python step_5_cluster_ui.py     # the web app on [server] host:port (default http://127.0.0.1:8050)
-uv run python mcp_server.py --http     # MCP for other LLMs on [mcp] host:port/mcp (stdio without --http)
+uv run python mcp_server.py --http     # MCP for LLM clients outside the app on [mcp] host:port/mcp (stdio without --http)
 ```
 
 | Step | What it does |
@@ -72,7 +75,8 @@ docker compose --profile gpu up -d vllm                                  # Qwen 
 ```
 
 The LLM steps need an LLM the containers can reach: the `vllm` service, a vLLM on the host
-(`llm.base_url = "http://host.docker.internal:8001/v1"` and `vllm.host = "0.0.0.0"`), or OpenRouter.
+(`llm.local.base_url = "http://host.docker.internal:8001/v1"` and `vllm.host = "0.0.0.0"`), or OpenRouter. The app's
+assistant runs in the `ui` container and needs no MCP server; the `mcp` profile is for LLM clients outside the app.
 
 ## Tests
 

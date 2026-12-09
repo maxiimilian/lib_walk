@@ -1,15 +1,16 @@
-// The assistant panel on the right: a chat with an LLM that searches the library with the MCP server's tools.
+// The assistant panel on the right: a chat with an LLM of the server that searches the library with the MCP server's tools.
 import { useEffect, useRef, useState } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useShallow } from "zustand/react/shallow";
-import { forgetKeys, newChat, send, setAssistantOpen, setChatView, stop, updateSettings, useChat, type Item } from "../assistant/chat";
-import { listModels, PROVIDERS, providerOf, ready, type Effort, type ProviderId } from "../assistant/settings";
+import { loadOptions, newChat, send, setAssistantOpen, setChatView, stop, updateSettings, useChat, type Item, type Usage } from "../assistant/chat";
+import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
 import { paperPath } from "../lib/slug";
-import { openPaper, useStore } from "../store";
+import { clearPicked, openPaper, useStore } from "../store";
 import { Help } from "./Help";
 
 const EXAMPLES = [
+  "Compare the methods of the selected papers.",
   "Which papers estimate Cn2 with machine learning, and what inputs do they use?",
   "Find papers that use the method of the open paper in other fields.",
   "What do the papers in the open group disagree on?",
@@ -89,11 +90,19 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+function usageText(u: Usage) {
+  const k = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+  return `${k(u.prompt)} tokens in, ${k(u.completion)} out` + (u.cost ? ` · $${u.cost < 0.01 ? u.cost.toFixed(4) : u.cost.toFixed(2)}` : "");
+}
+
 function Chat() {
-  const s = useChat(useShallow(s => ({ items: s.items, busy: s.busy, settings: s.settings })));
+  const s = useChat(useShallow(s => ({ items: s.items, busy: s.busy, settings: s.settings, options: s.options, focus: s.focus })));
+  const picked = useStore(s => s.picked.length);
   const [text, setText] = useState("");
   const list = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
-  const p = providerOf(s.settings.provider), ps = s.settings.providers[p.id];
+  const c = choice(s.options, s.settings), ready = !!c && c.backend.available && !!c.model;
+
+  useEffect(() => { if (s.focus) box.current?.focus(); }, [s.focus]);
 
   useEffect(() => {
     const el = list.current;
@@ -119,23 +128,38 @@ function Chat() {
       <div className="chat" ref={list}>
         {!s.items.length && (
           <div className="chat-empty">
-            <p>Ask about the library. The assistant searches it with the same tools the MCP server offers and can put papers on the map.</p>
-            {!ready(p, ps) && <p><button className="link" onClick={() => setChatView("settings")}>Set up a provider and API key</button> first.</p>}
+            <p>
+              Ask about the library. The assistant searches it with the same tools the MCP server offers and can put papers
+              on the map. Select papers with Cmd+click (Ctrl+click) to ask about them.
+            </p>
+            {s.options && !ready && <p>{c ? `${c.backend.name} does not answer right now. ` : "The server has no LLM set up for the assistant. "}
+              <button className="link" onClick={() => setChatView("settings")}>Settings</button></p>}
             <ul>{EXAMPLES.map(e => <li key={e}><button className="example" onClick={() => submit(e)}>{e}</button></li>)}</ul>
           </div>
         )}
         {s.items.map((it, i) =>
-          it.kind === "user" ? <div key={i} className="msg user">{it.text}</div>
+          it.kind === "user" ? (
+            <div key={i} className="msg user">{it.text}{it.picked > 0 && <span className="msg-picked">with {it.picked} selected {it.picked === 1 ? "paper" : "papers"}</span>}</div>
+          )
           : it.kind === "assistant" ? (
             <div key={i} className="reply">
               <div className="msg bot"><Markdown remarkPlugins={[remarkGfm]} components={MD} urlTransform={urlTransform}>{it.text}</Markdown></div>
-              {!(s.busy && i === s.items.length - 1) && <CopyButton text={it.text} />}
+              {!(s.busy && i === s.items.length - 1) && <div className="reply-foot">
+                <CopyButton text={it.text} />
+                {it.usage && <span className="usage">{usageText(it.usage)}</span>}
+              </div>}
             </div>
           )
           : it.kind === "tool" ? <ToolRow key={i} it={it} />
           : <div key={i} className="msg note">{it.text}</div>)}
         {s.busy && s.items.at(-1)?.kind !== "assistant" && <div className="typing" aria-label="Working"><i /><i /><i /></div>}
       </div>
+      {picked > 0 && (
+        <div className="composer-picked">
+          <span className="dot pick" />With {picked} selected {picked === 1 ? "paper" : "papers"}
+          <button className="link" onClick={clearPicked}>Clear</button>
+        </div>
+      )}
       <form className="composer" onSubmit={e => { e.preventDefault(); submit(); }}>
         <textarea ref={box} rows={1} value={text} placeholder="Ask about the library…" aria-label="Message"
           onChange={e => setText(e.target.value)}
@@ -149,79 +173,68 @@ function Chat() {
 }
 
 function SettingsView() {
-  const settings = useChat(s => s.settings);
-  const [models, setModels] = useState<Record<string, string[]>>({});
+  const st = useChat(useShallow(s => ({ settings: s.settings, options: s.options, note: s.optionsNote })));
+  const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [note, setNote] = useState("");
-  const [show, setShow] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-  const p = providerOf(settings.provider), ps = settings.providers[p.id];
+  const c = choice(st.options, st.settings), settings = st.settings;
+  const patch = (q: Partial<typeof settings>) => updateSettings({ ...settings, ...q });
+  const openrouter = c?.backend.id === "openrouter";
 
-  const patch = (q: Partial<typeof ps>) => updateSettings({ ...settings, providers: { ...settings.providers, [p.id]: { ...ps, ...q } } });
-  const load = async () => {
-    setNote("Loading models…");
-    try {
-      const ids = await listModels(p, ps);
-      setModels(m => ({ ...m, [p.id]: ids }));
-      setNote(`${ids.length} models available.`);
-    } catch (e) {
-      setNote(`Could not list the models: ${(e as Error).message}`);
-    }
-  };
+  useEffect(() => {
+    if (!openrouter || models) return;
+    setNote("Loading OpenRouter's models…");
+    fetchModels().then(ms => { setModels(ms); setNote(""); }, e => setNote(`Could not list the models: ${(e as Error).message}`));
+  }, [openrouter, models]);
+  const price = (m: ModelInfo) => `$${m.prompt.toFixed(2)} / $${m.completion.toFixed(2)} per M tokens`;
+  const info = models?.find(m => m.id === c?.model);
 
   return (
     <div className="settings">
-      <label className="field">
-        <span>Provider</span>
-        <select value={p.id} onChange={e => { updateSettings({ ...settings, provider: e.target.value as ProviderId }); setNote(""); }}>
-          {PROVIDERS.map(q => <option key={q.id} value={q.id}>{q.name}{ready(q, settings.providers[q.id]) ? " ✓" : ""}</option>)}
-        </select>
-      </label>
-      {p.id === "custom" && (
+      {st.note && <p className="sub">{st.note}</p>}
+      {st.options && !st.options.backends.length && (
+        <p className="sub">The server has no LLM for the assistant: set up <code>[llm.local]</code> or an OpenRouter key
+          (<code>[llm.openrouter]</code>) in its config.</p>
+      )}
+      {c && (
         <label className="field">
-          <span>Server address</span>
-          <input type="url" value={ps.baseURL ?? ""} placeholder="http://localhost:8001/v1" spellCheck={false}
-            onChange={e => patch({ baseURL: e.target.value.trim() })} />
-          <small>Any server with OpenAI-style <code>/chat/completions</code> and tool calls, e.g. vLLM or Ollama. It must allow requests from this page (CORS).</small>
+          <span>LLM</span>
+          <select value={c.backend.id} onChange={e => patch({ backend: e.target.value as BackendId })}>
+            {st.options!.backends.map(b => <option key={b.id} value={b.id}>{b.name}{b.id === "local" ? ` (${b.model})` : ""}{b.available ? "" : " – not answering"}</option>)}
+          </select>
+          <small>
+            {c.backend.id === "local" ? <>The LLM server of the pipeline on this machine (<code>[llm.local]</code>), e.g. Qwen from start_vllm_qwen.sh.
+              It must be started with tool calls on.</>
+              : <>Any OpenRouter model with tool calls, with the server's key. Costs are charged to that key.</>}
+            {!c.backend.available && <> It does not answer right now. <button type="button" className="link" onClick={() => loadOptions(true)}>Check again</button></>}
+          </small>
         </label>
       )}
-      <label className="field">
-        <span>API key</span>
-        <div className="row">
-          <input type={show ? "text" : "password"} value={ps.key} placeholder={p.keyHint} autoComplete="off" spellCheck={false}
-            onChange={e => patch({ key: e.target.value.trim() })} />
-          <button type="button" onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
-        </div>
-      </label>
-      <label className="field">
-        <span>Model</span>
-        <div className="row">
-          <input list={`models-${p.id}`} value={ps.model} placeholder={p.defaultModel ?? "Load the list or type a model id"} spellCheck={false}
-            onChange={e => patch({ model: e.target.value.trim() })} />
-          <button type="button" onClick={load} disabled={p.id !== "custom" && !ps.key}>Load list</button>
-        </div>
-        <datalist id={`models-${p.id}`}>{(models[p.id] ?? []).map(m => <option key={m} value={m} />)}</datalist>
-      </label>
-      {p.kind === "anthropic" && (
-        <label className="field">
-          <span>Effort</span>
-          <select value={ps.effort ?? ""} onChange={e => patch({ effort: e.target.value as Effort })}>
-            <option value="">model default</option>
-            {(["low", "medium", "high", "xhigh"] as const).map(x => <option key={x}>{x}</option>)}
-          </select>
-          <small>How long the model thinks before it answers and between tool calls. Higher is slower and costs more.</small>
-        </label>
+      {openrouter && (
+        <>
+          <label className="field">
+            <span>Model</span>
+            <input list="openrouter-models" value={settings.model} placeholder={c!.backend.model || "e.g. anthropic/claude-sonnet-5.5"} spellCheck={false}
+              onChange={e => patch({ model: e.target.value.trim() })} />
+            <datalist id="openrouter-models">{(models ?? []).map(m => <option key={m.id} value={m.id}>{m.name} · {price(m)}</option>)}</datalist>
+            <small>{info ? `${info.name}: ${price(info)}${info.context ? `, ${Math.round(info.context / 1000)}k context` : ""}.`
+              : settings.model ? "Not in OpenRouter's list of models with tool calls." : `Empty: the server's choice${c!.backend.model ? `, ${c!.backend.model}` : " (none set)"}.`}</small>
+          </label>
+          <label className="field">
+            <span>Reasoning</span>
+            <select value={settings.effort} onChange={e => patch({ effort: e.target.value as Effort })}>
+              <option value="">model default</option>
+              {(["none", "low", "medium", "high"] as const).map(x => <option key={x}>{x}</option>)}
+            </select>
+            <small>How long the model thinks before it answers and between tool calls. Higher is slower and costs more.</small>
+          </label>
+        </>
       )}
       {note && <p className="sub">{note}</p>}
       <p className="privacy">
-        Keys are saved in this browser only (local storage on this device) and sent only to the provider’s API, which
-        this page calls directly. The library server never sees them.
+        The library server talks to the LLM and runs the assistant's tools; API keys stay in its configuration. Your
+        messages, what the app shows and the selected papers' records go to the LLM you pick here.
       </p>
       <div className="row end">
-        {confirm
-          ? <><span className="sub">Delete every saved key and model?</span>
-              <button type="button" onClick={() => setConfirm(false)}>Cancel</button>
-              <button type="button" className="danger" onClick={() => { forgetKeys(); setConfirm(false); }}>Delete</button></>
-          : <button type="button" onClick={() => setConfirm(true)}>Forget all keys</button>}
         <button type="button" className="primary" onClick={() => setChatView("chat")}>Done</button>
       </div>
     </div>
@@ -229,24 +242,25 @@ function SettingsView() {
 }
 
 export function AssistantPanel() {
-  const s = useChat(useShallow(s => ({ open: s.open, view: s.view, settings: s.settings, n: s.items.length })));
+  const s = useChat(useShallow(s => ({ open: s.open, view: s.view, settings: s.settings, options: s.options, n: s.items.length })));
   if (!s.open) return null;
-  const p = providerOf(s.settings.provider), model = s.settings.providers[p.id].model;
+  const model = choice(s.options, s.settings)?.model;
   return (
     <aside className="assistant" aria-label="Assistant">
       <header className="panel-head">
         <h2>Assistant</h2>
         <Help>
-          Ask questions about the library in your own words. The assistant is an LLM from the provider you choose; it
-          searches the library with the MCP server’s tools (search by meaning per facet, find by words and labels, read a
-          paper, compare papers) and can list papers on the map. Click a paper’s title in an answer to open it, and a
-          step like “Searched” to see what it sent and got back. It sees what the map shows (facet, open group, open
-          paper). Answers rest on the LLM-written summaries, so check the details in the paper.
+          Ask questions about the library in your own words. The assistant is an LLM of the library server (the local
+          one or an OpenRouter model, ⚙); it searches the library with the MCP server’s tools (search by meaning per
+          facet, find by words and labels, read a paper, compare papers) and can list papers on the map. Click a paper’s
+          title in an answer to open it, and a step like “Searched” to see what it sent and got back. It sees what the
+          map shows (facet, open group, open paper) and gets the records of the papers you selected (Cmd/Ctrl+click), so
+          you can ask about them directly. Answers rest on the LLM-written summaries, so check the details in the paper.
         </Help>
         <span className="grow" />
         {s.view === "chat" && (
           <button className="model-chip" title="Provider and model" onClick={() => setChatView("settings")}>
-            {model || "No model"}
+            {model || "No LLM"}
           </button>
         )}
         {s.view === "chat" && s.n > 0 && <button className="icon small" title="New conversation" aria-label="New conversation" onClick={newChat}>⟲</button>}

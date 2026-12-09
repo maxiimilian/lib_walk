@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { llmName } from "../lib/clusterNames";
 import { intentOf } from "../lib/labels";
 import { closePaper } from "../router";
-import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, useModel, useStore } from "../store";
+import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
 import { Help } from "./Help";
 
 const ROLE_NAMES = { proposed: "new here", modified: "modified here", evaluated: "evaluated", used: "used" } as const;
@@ -13,7 +13,7 @@ const FIT = { good: "", partial: "fits partly", poor: "fits poorly" } as const;
 export function PaperDialog() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, id: s.selected, partner: s.partner, open: s.dialog, facet: s.facet,
-    hiddenTypes: s.hiddenTypes, project: s.project })));
+    hiddenTypes: s.hiddenTypes, project: s.project, picked: s.picked })));
   const [adding, setAdding] = useState<{ id: string; note: string; err?: boolean } | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -73,6 +73,9 @@ export function PaperDialog() {
                     addPaperToProject(id).then(note => setAdding({ id, note }), e => setAdding({ id, note: (e as Error).message, err: true }));
                   }}>Add to {s.project.name}</button>)}
               {adding?.id === s.id && adding.note !== "…" && <span className={adding.err ? "te-err" : "faint"}>{adding.note}</span>}
+              <button className={s.picked.includes(s.id!) ? "on" : ""} aria-pressed={s.picked.includes(s.id!)} onClick={() => togglePicked(s.id!)}
+                title="Selected papers go with your messages to the assistant (Cmd/Ctrl+click on the map or in a list)">
+                {s.picked.includes(s.id!) ? "✓ Selected" : "Select"}</button>
               {isShown(s.id!) ? <button onClick={() => { closePaper(true); showOnMap(s.id!); }}>Show on map</button>
                 : <span className="faint">Not on the map: {s.D.types.find(x => x.key === p.type_group)?.name.toLowerCase()} are hidden</span>}
             </div>

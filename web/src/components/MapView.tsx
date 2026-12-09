@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { llmName } from "../lib/clusterNames";
 import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
-import { openCluster, openPaper, showAll, useModel, useStore } from "../store";
+import { openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
 
 const TITLE_LIMIT = 120;   // paper titles appear once at most this many papers are in view
 const SHADE_ALPHA = 0.2;
@@ -16,6 +16,7 @@ export function MapView() {
   const st = useStore(useShallow(s => ({
     D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
     hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project,
+    picked: s.picked,
   })));
   const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
 
@@ -191,6 +192,12 @@ export function MapView() {
         const accent = css("--accent");
         proj.forEach(id => { const i = m.F.row.get(id); if (i !== undefined && m.labels[i] >= -1) ring(i, r + 2, accent, 2.5); });
       }
+      // Papers selected for the assistant: an outer ring of their own color.
+      const picked = new Set(st.picked.flatMap(id => { const i = m.F.row.get(id); return i !== undefined && m.labels[i] >= -1 ? [i] : []; }));
+      if (picked.size) {
+        const pick = css("--pick");
+        picked.forEach(i => ring(i, r + 5.5, pick, 2));
+      }
       if (selected >= 0 && partner >= 0) {
         const [ax, ay] = toScreen(pos[2 * selected], pos[2 * selected + 1]), [bx, by] = toScreen(pos[2 * partner], pos[2 * partner + 1]);
         ctx.setLineDash([6, 4]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
@@ -232,10 +239,10 @@ export function MapView() {
       ctx.globalAlpha = 1;
       if (inView.length <= TITLE_LIMIT) {
         // While search results, the assistant's papers or a legend category are picked out, only they get titles
-        // (and the open paper and its partner).
+        // (and the open paper, its partner and the selected papers).
         const legend = st.legendCat !== null && m.cmp !== null;
         const titled = matches === null && !legend ? inView : inView.filter(i =>
-          i === selected || i === partner || ((matches === null || matches.has(i)) && (!legend || m.cmp![i] === st.legendCat)));
+          i === selected || i === partner || picked.has(i) || ((matches === null || matches.has(i)) && (!legend || m.cmp![i] === st.legendCat)));
         ctx.font = "11.5px Inter, system-ui, sans-serif";
         for (const i of titled) {
           const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
@@ -326,12 +333,14 @@ export function MapView() {
       if (pointers.size === 1) { pinch = 0; return; }
       if (pointers.size) return;
       if (drag && !drag.moved) {
-        const [mx, my] = local(e), { m } = live.current;
+        const [mx, my] = local(e), { m } = live.current, add = e.metaKey || e.ctrlKey;  // Cmd/Ctrl+click selects
         const label = labelAt(mx, my);
-        if (label >= 0) openCluster(label);
-        else {
+        if (label >= 0 && m) {
+          if (add) togglePickedMany(m.clusters.find(c => c.k === label)!.members.map(i => m.F.ids[i]));
+          else openCluster(label);
+        } else {
           const i = nearest(mx, my, e.pointerType === "mouse" ? 10 : 18);
-          if (i >= 0 && m) openPaper(m.F.ids[i]);
+          if (i >= 0 && m) { if (add) togglePicked(m.F.ids[i]); else openPaper(m.F.ids[i]); }
         }
       }
       drag = null; pinch = 0;
@@ -350,6 +359,8 @@ export function MapView() {
       const [mx, my] = local(e), [wx, wy] = toWorld(mx, my);
       animateTo({ x: wx, y: wy, scale: S.view.scale * 2.5 });
     }
+    // On a Mac, Ctrl+click is a right click; it selects here instead of opening the context menu.
+    const menu = (e: MouseEvent) => { if (e.ctrlKey) e.preventDefault(); };
     function resize() {
       const b = wrap.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, first = !S.W;
       S.W = b.width; S.H = b.height;
@@ -370,6 +381,7 @@ export function MapView() {
     canvas.addEventListener("pointerleave", leave);
     canvas.addEventListener("wheel", wheel, { passive: false });
     canvas.addEventListener("dblclick", dblclick);
+    canvas.addEventListener("contextmenu", menu);
     return () => {
       ro.disconnect();
       scheme.removeEventListener("change", draw);
@@ -380,6 +392,7 @@ export function MapView() {
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("wheel", wheel);
       canvas.removeEventListener("dblclick", dblclick);
+      canvas.removeEventListener("contextmenu", menu);
     };
   }, []);
 

@@ -6,7 +6,8 @@
 # no FP8 tensor cores; vLLM runs it as FP8 weights with 16-bit compute. Its linear-attention layers need a fixed
 # state block per sequence, which caps max_num_seqs (the default 256 does not fit next to the KV cache).
 # FlashInfer's sampler is JIT-compiled with the system nvcc, which is too old for its flags; vLLM's built-in
-# sampler needs no compilation. Extra arguments go to `vllm serve`. An explicit CUDA_VISIBLE_DEVICES wins
+# sampler needs no compilation. Tool calls (the app's assistant) come in Qwen3.8's XML format, which the qwen3_coder
+# parser reads. Extra arguments go to `vllm serve`. An explicit CUDA_VISIBLE_DEVICES wins
 # over vllm.gpus.
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 eval "$(cd "$ROOT" && uv run --quiet python config.py shell vllm)" || exit 1
@@ -21,5 +22,6 @@ VLLM_USE_FLASHINFER_SAMPLER=0 \
         --max-model-len "$VLLM_MAX_MODEL_LEN" \
         --max-num-seqs "$VLLM_MAX_NUM_SEQS" \
         --default-chat-template-kwargs '{"enable_thinking": false}' \
+        --enable-auto-tool-choice --tool-call-parser qwen3_coder \
         --gpu-memory-utilization "$VLLM_GPU_MEMORY_UTILIZATION" \
         "$@"

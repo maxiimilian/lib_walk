@@ -116,7 +116,7 @@ export function ClusterPanel() {
           <p className="summary names">
             {s.llm.status === "busy" ? `Naming the groups with ${s.llm.model}…`
               : s.llm.status === "on" ? `Names by ${s.llm.model} from the ${D.facet_names[m.clusters.find(c => !c.title)!.facet].toLowerCase()} summaries; “Name groups” at the bottom right asks for new ones.`
-              : s.llm.status === "off" ? "Start the local Qwen server (start_vllm_qwen.sh) to name new groups." : ""}
+              : s.llm.status === "off" ? "The LLM for group names (llm.cluster_names in the server's config) does not answer, e.g. the local Qwen (start_vllm_qwen.sh) is not running." : ""}
             <Help>
               Groups without a name of their own (a flat cut, or drill-down levels split by a clustering tree) can be
               named by the local LLM from the summaries of the facet that split them: press “Name groups” at the bottom

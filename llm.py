@@ -1,90 +1,147 @@
-"""The LLM behind steps 2, 3, 3b, 3c, 3d and the cluster names: a vLLM server (default) or OpenRouter.
+"""The LLMs behind steps 2, 3, 3b, 3c, 3d, the group names and the app's assistant.
 
-Chosen in the config ([llm] in config/*.toml), so the same scripts run on the GPU workstation and on a small
-server: provider "vllm" (any OpenAI-style server at base_url, e.g. start_vllm_qwen.sh) or "openrouter" with
-api_key_env naming the variable that holds the key. `concurrency` caps the requests in flight. `reasoning` sets
-OpenRouter's reasoning effort ("none"; "default" sends nothing, for models whose reasoning cannot be turned off).
-Reasoning counts against max_tokens, so with reasoning on every call gets REASONING_HEADROOM more.
+Two, set in [llm.local] and [llm.openrouter] of the config, each optional: a local OpenAI-style server (vLLM with
+Qwen, start_vllm_qwen.sh) and OpenRouter (api_key_env names the variable that holds the key). Each use picks one:
+llm.steps, llm.cluster_names and llm.chat are "local", "openrouter" or "" (off). The same scripts thus run on the
+GPU workstation and on a small server. `concurrency` caps the requests in flight. OpenRouter's `reasoning` sets the
+reasoning effort of the steps and names ("none"; "default" sends nothing, for models whose reasoning cannot be
+turned off). Reasoning counts against max_tokens, so with reasoning on every call gets REASONING_HEADROOM more.
 
-Every answer is a pydantic model decoded with a JSON schema. vLLM enforces the schema while decoding.
-OpenRouter routes only to providers that support structured outputs (`require_parameters`); whether a provider
-enforces every keyword (string and list lengths) is up to the provider, so an answer that breaks one fails
-validation and that paper is retried on the next run.
+Every answer of the steps and names is a pydantic model decoded with a JSON schema (`parse`). vLLM enforces the schema
+while decoding. OpenRouter routes only to providers that support structured outputs (`require_parameters`); whether
+a provider enforces every keyword (string and list lengths) is up to the provider, so an answer that breaks one fails
+validation and that paper is retried on the next run. The assistant (chat.py) streams with tool calls instead.
 """
 
 import atexit
+from dataclasses import dataclass
 import functools
 import threading
+import time
 
 from openai import OpenAI
 from pydantic import BaseModel
 
 from config import cfg, secret
 
-PROVIDERS = ("vllm", "openrouter")
+BACKENDS = ("local", "openrouter")
 REASONING_HEADROOM = 8192
+PROBE_TTL = 30  # seconds an answer to "is the server up?" is kept
 
-PROVIDER = cfg.llm.provider
-MODEL = cfg.llm.model
-REASONING = cfg.llm.reasoning
+
+@dataclass(frozen=True)
+class Backend:
+    name: str            # "local" or "openrouter"
+    base_url: str
+    model: str
+    key_env: str
+    concurrency: int
+    reasoning: str       # OpenRouter only
+
+    @property
+    def label(self) -> str:
+        return self.model if self.name == "local" else f"{self.model} (OpenRouter)"
+
+    def key(self) -> str:
+        return secret(self.key_env) if self.key_env else "not-needed"
+
+
+def backend(name: str) -> Backend:
+    if name not in BACKENDS:
+        raise SystemExit(f"An LLM in [llm] of the config is one of {', '.join(BACKENDS)}, not {name!r}")
+    c = getattr(cfg.llm, name)
+    return Backend(name, c.base_url, c.model, c.api_key_env, int(c.concurrency), getattr(c, "reasoning", "none"))
+
+
+STEPS = cfg.llm.steps  # the LLM of the pipeline's steps
 
 
 @functools.cache
-def client() -> OpenAI:
+def client(name: str = STEPS) -> OpenAI:
     """Checked on first use, so that modules importing a step (the UI server) need no working LLM settings."""
-    if PROVIDER not in PROVIDERS:
-        raise SystemExit(f"llm.provider must be one of {', '.join(PROVIDERS)}, not {PROVIDER!r}")
-    if not MODEL:
-        raise SystemExit("Set llm.model in the config to a model id with structured outputs, e.g. from "
+    if not name:
+        raise SystemExit("No LLM for this use: set it in [llm] of the config")
+    b = backend(name)
+    if not b.model:
+        raise SystemExit(f"Set llm.{name}.model in the config, e.g. an id from "
                          "https://openrouter.ai/models?supported_parameters=structured_outputs")
-    key = secret(cfg.llm.api_key_env) if cfg.llm.api_key_env else "not-needed"
-    if not key:
-        raise SystemExit(f"Set {cfg.llm.api_key_env} to the API key for llm.provider = {PROVIDER!r}")
-    return OpenAI(base_url=cfg.llm.base_url, api_key=key, max_retries=5, timeout=cfg.llm.timeout)
+    if not b.key():
+        raise SystemExit(f"Set {b.key_env} to the API key of llm.{name}")
+    return OpenAI(base_url=b.base_url, api_key=b.key(), max_retries=5, timeout=cfg.llm.timeout)
 
 
-def workers(default: int) -> int:
-    """Requests in flight: the step's own default, capped by llm.concurrency."""
-    return max(1, min(default, int(cfg.llm.concurrency)))
+_probes: dict[str, tuple[float, bool]] = {}
+
+
+def available(name: str) -> bool:
+    """Whether the LLM is set up and, for a local server, answers now (asked at most every PROBE_TTL seconds)."""
+    if name not in BACKENDS:
+        return False
+    if name == "openrouter":
+        b = backend(name)
+        return bool(b.key_env and secret(b.key_env))
+    at, up = _probes.get(name, (0.0, False))
+    if time.time() - at > PROBE_TTL:
+        try:
+            client(name).with_options(timeout=2, max_retries=0).models.list()
+            up = True
+        except (Exception, SystemExit):  # SystemExit: the settings are incomplete
+            up = False
+        _probes[name] = (time.time(), up)
+    return up
+
+
+def workers(default: int, name: str = STEPS) -> int:
+    """Requests in flight: the caller's own default, capped by the LLM's concurrency."""
+    return max(1, min(default, backend(name).concurrency))
 
 
 _usage = {"calls": 0, "prompt": 0, "completion": 0, "cost": 0.0}
 _lock = threading.Lock()
 
 
-def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_tokens: int, temperature: float = 0.1) -> T:
-    if PROVIDER == "vllm":
+def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_tokens: int, temperature: float = 0.1,
+                        name: str = STEPS) -> T:
+    b = backend(name)
+    if b.name == "local":
         # Qwen3 thinks by default; with thinking on, the answer comes back empty.
         extra = {"chat_template_kwargs": {"enable_thinking": False}}
     else:
         extra = {"provider": {"require_parameters": True}}
-        if REASONING != "default":
-            extra["reasoning"] = {"effort": REASONING, "exclude": True}
-        if REASONING != "none":
+        if b.reasoning != "default":
+            extra["reasoning"] = {"effort": b.reasoning, "exclude": True}
+        if b.reasoning != "none":
             max_tokens += REASONING_HEADROOM
-    resp = client().chat.completions.parse(
-        model=MODEL,
+    resp = client(name).chat.completions.parse(
+        model=b.model,
         temperature=temperature,
         max_tokens=max_tokens,
         messages=messages,
         response_format=response_format,
         extra_body=extra,
     )
-    if resp.usage:
-        with _lock:
-            _usage["calls"] += 1
-            _usage["prompt"] += resp.usage.prompt_tokens
-            _usage["completion"] += resp.usage.completion_tokens
-            _usage["cost"] += (resp.usage.model_extra or {}).get("cost") or 0.0  # OpenRouter only
+    record_usage(resp.usage)
     choice = resp.choices[0]
     if choice.message.parsed is None:
         raise ValueError(f"no parsable response (finish: {choice.finish_reason}, refusal: {choice.message.refusal})")
     return choice.message.parsed
 
 
+def record_usage(usage) -> dict:
+    """Adds a response's token counts (and OpenRouter's cost) to the run's total; returns them."""
+    if not usage:
+        return {}
+    out = {"prompt": usage.prompt_tokens, "completion": usage.completion_tokens,
+           "cost": (usage.model_extra or {}).get("cost") or 0.0}  # cost: OpenRouter only
+    with _lock:
+        _usage["calls"] += 1
+        for k, v in out.items():
+            _usage[k] += v
+    return out
+
+
 @atexit.register
 def _report() -> None:
     if _usage["calls"]:
         cost = f", ${_usage['cost']:.2f}" if _usage["cost"] else ""
-        print(f"LLM {PROVIDER}/{MODEL}: {_usage['calls']} calls, {_usage['prompt']:,} prompt and "
-              f"{_usage['completion']:,} completion tokens{cost}")
+        print(f"LLM calls: {_usage['calls']}, {_usage['prompt']:,} prompt and {_usage['completion']:,} completion tokens{cost}")

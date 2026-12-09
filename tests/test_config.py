@@ -16,7 +16,7 @@ def reload(monkeypatch, value):
 
 def test_profiles_override_defaults(monkeypatch):
     c = reload(monkeypatch, "vps")
-    assert c.cfg.llm.provider == "openrouter"
+    assert c.cfg.llm.steps == "openrouter" and c.cfg.llm.openrouter.concurrency == 8
     assert c.cfg.embed.model == "BAAI/bge-m3"  # kept from default.toml
     assert c.cfg.docling.mode == "local"
 

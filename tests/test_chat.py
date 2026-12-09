@@ -1,0 +1,74 @@
+"""The assistant's exchange loop (chat.run) against a fake LLM stream: tool calls, show_papers, the messages it adds."""
+
+from openai.types.chat import ChatCompletionChunk
+
+import chat
+import llm
+import mcp_server
+
+
+def chunk(delta: dict, finish: str | None = None, usage: dict | None = None) -> ChatCompletionChunk:
+    return ChatCompletionChunk.model_validate({
+        "id": "x", "object": "chat.completion.chunk", "created": 0, "model": "m", "usage": usage,
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+    })
+
+
+class FakeStream(list):
+    def close(self):
+        pass
+
+
+class FakeClient:
+    """Answers the first call with two tool calls (split over chunks, as servers stream them), the second with text."""
+
+    def __init__(self):
+        self.requests = []
+        self.chat = self
+        self.completions = self
+
+    def with_options(self, **_):
+        return self
+
+    def create(self, **kw):
+        self.requests.append({**kw, "messages": list(kw["messages"])})  # the loop extends its list later
+        if len(self.requests) == 1:
+            return FakeStream([
+                chunk({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "get_paper", "arguments": '{"paper_'}}]}),
+                chunk({"tool_calls": [{"index": 0, "function": {"arguments": 'id": "P1"}'}}]}),
+                chunk({"tool_calls": [{"index": 1, "id": "c2", "function": {"name": "show_papers",
+                                                                             "arguments": '{"paper_ids": ["P1", "NOPE"], "title": "T"}'}}]}),
+                chunk({}, "tool_calls", {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
+            ])
+        return FakeStream([chunk({"content": "It is "}), chunk({"content": "[A](paper:P1)."}, "stop")])
+
+
+def test_run_with_tools(monkeypatch):
+    mcp_server.papers.clear()
+    mcp_server.papers["P1"] = {"title": "A", "zotero_key": "Z1", "goal": "Goal text", "authors": ["X"]}
+    fake = FakeClient()
+    monkeypatch.setattr(llm, "client", lambda name: fake)
+    events = list(chat.run([{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "ok"}],
+                           "What is it?", "\n\n<view>v</view>", ["P1", "unknown"], "local"))
+    kinds = [e["type"] for e in events]
+    assert kinds == ["tool", "tool_done", "tool", "show_papers", "tool_done", "text", "text", "done"]
+    assert events[0]["input"] == {"paper_id": "P1"} and not events[1]["error"] and '"title": "A"' in events[1]["result"]
+    assert events[3]["ids"] == ["P1"] and "NOPE" in events[4]["result"]
+    done = events[-1]
+    assert [m["role"] for m in done["messages"]] == ["user", "assistant", "tool", "tool", "assistant"]
+    assert done["messages"][-1]["content"] == "It is [A](paper:P1)."
+    assert done["usage"]["prompt"] == 10
+    # The user's message carries the view and the selected paper's record; the second call sees the tool results.
+    first = fake.requests[0]["messages"]
+    assert first[0]["role"] == "system" and first[1]["content"] == "earlier"
+    assert "<view>v</view>" in first[-1]["content"] and "<selected_papers count=\"1\">" in first[-1]["content"]
+    assert "Goal text" in first[-1]["content"]
+    assert [m["role"] for m in fake.requests[1]["messages"][-3:]] == ["assistant", "tool", "tool"]
+    assert not any(t["function"]["name"] == "get_embeddings" for t in fake.requests[0]["tools"])
+
+
+def test_reasoning_details_merge():
+    out = []
+    chat._merge_details(out, [{"type": "reasoning.text", "text": "a", "index": 0}])
+    chat._merge_details(out, [{"type": "reasoning.text", "text": "b", "index": 0, "signature": "s"}])
+    assert out == [{"type": "reasoning.text", "text": "ab", "index": 0, "signature": "s"}]

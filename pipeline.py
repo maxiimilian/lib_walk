@@ -37,7 +37,8 @@ def llm_answers() -> bool:
         llm.client().with_options(timeout=10, max_retries=0).models.list()
         return True
     except (Exception, SystemExit) as exc:
-        print(f"The LLM at {cfg.llm.base_url} ({cfg.llm.provider}) does not answer: {exc}", file=sys.stderr)
+        where = getattr(getattr(cfg.llm, cfg.llm.steps, None), "base_url", "")
+        print(f"The LLM of the steps (llm.steps = {cfg.llm.steps!r}, {where}) does not answer: {exc}", file=sys.stderr)
         return False
 
 

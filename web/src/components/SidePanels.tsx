@@ -1,9 +1,12 @@
-// Panels on the right of the map: search results, the legend of the point colors, unexpected neighbours.
+// Panels on the right of the map: the selected papers, search results, the legend of the point colors, unexpected
+// neighbours.
 import { useShallow } from "zustand/react/shallow";
+import { setAssistantOpen } from "../assistant/chat";
 import { HIDDEN } from "../lib/model";
 import { NOISE } from "../lib/labels";
 import {
-  clearSearch, isShown, loadNeighbours, openPaper, setColorBy, setLegendCat, setSetting, runSearch, togglePanel, useModel, useStore,
+  clearPicked, clearSearch, clickPaper, isShown, loadNeighbours, openPaper, setColorBy, setLegendCat, setSetting, runSearch, showPicked,
+  togglePanel, togglePicked, useModel, useStore,
 } from "../store";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
@@ -11,7 +14,7 @@ import { Panel } from "./Panel";
 export function ResultsPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, results: s.results, note: s.searchNote, query: s.query, open: s.panels.results,
-    selected: s.selected, topK: s.topK, expand: s.expand })));
+    selected: s.selected, topK: s.topK, expand: s.expand, picked: s.picked })));
   if (!m || !s.D || !s.open || (!s.results && !s.note)) return null;
   const similar = s.query.kind === "similar" ? s.D.papers[s.query.paper] : null;
   const ranked = s.query.kind === "meaning" || s.query.kind === "similar";
@@ -38,7 +41,8 @@ export function ResultsPanel() {
         {s.results?.map(r => {
           const i = m.F.row.get(r.id)!, k = m.labels[i], p = s.D!.papers[r.id];
           return (
-            <li key={r.id} className={s.selected === r.id ? "on" : ""} onClick={() => openPaper(r.id, { zoom: true })}>
+            <li key={r.id} className={`${s.selected === r.id ? "on" : ""}${s.picked.includes(r.id) ? " picked" : ""}`}
+              onClick={e => clickPaper(e, r.id, () => openPaper(r.id, { zoom: true }))}>
               <span className="dot" style={{ background: k >= 0 ? m.clusters[k].color : NOISE, opacity: k === HIDDEN ? 0.35 : 1 }}
                 title={k >= 0 ? `Group ${m.clusters[k].short}` : k === HIDDEN ? "Outside the open group" : "Unclustered"} />
               <div className="res-body">
@@ -46,6 +50,43 @@ export function ResultsPanel() {
                 <div className="res-by">{p.byline}</div>
               </div>
               {r.score !== null && <span className="score" title="Cosine similarity">{r.score.toFixed(2)}</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </Panel>
+  );
+}
+
+/** The papers selected with Cmd/Ctrl+click: they go with every message to the assistant. */
+export function PickedPanel() {
+  const s = useStore(useShallow(s => ({ D: s.D, picked: s.picked, selected: s.selected })));
+  if (!s.D || !s.picked.length) return null;
+  return (
+    <Panel id="picked" label="Selected papers" className="picked-panel" title="Selected" count={s.picked.length}
+      onClose={clearPicked} closeLabel="Clear the selection"
+      help={<>
+        Cmd+click (Ctrl+click on Windows and Linux) a paper on the map or in a list to select it, or a group's name to
+        select all its papers; again to drop it. On a phone, use Select in a paper's details. The assistant gets the
+        selected papers' records with each message, so you can ask about them directly. Kept in this browser until you
+        clear it (×).
+      </>}
+      actions={<>
+        <button className="link" onClick={showPicked} title="Zoom the map to the selected papers">Show</button>
+        <button className="link" onClick={() => setAssistantOpen(true, true)}>Ask</button>
+      </>}>
+      <ol className="results">
+        {s.picked.map(id => {
+          const p = s.D!.papers[id];
+          return (
+            <li key={id} className={s.selected === id ? "on" : ""} onClick={e => clickPaper(e, id, () => openPaper(id, { zoom: true }))}>
+              <span className="dot pick" />
+              <div className="res-body">
+                <div className="res-title">{p.title}</div>
+                <div className="res-by">{p.byline}{p.year ? ` · ${p.year}` : ""}</div>
+              </div>
+              <button className="icon small" aria-label={`Drop ${p.title} from the selection`} title="Drop from the selection"
+                onClick={e => { e.stopPropagation(); togglePicked(id); }}>×</button>
             </li>
           );
         })}
