@@ -76,3 +76,11 @@ def test_reasoning_details_merge():
     chat._merge_details(out, [{"type": "reasoning.text", "text": "a", "index": 0}])
     chat._merge_details(out, [{"type": "reasoning.text", "text": "b", "index": 0, "signature": "s"}])
     assert out == [{"type": "reasoning.text", "text": "ab", "index": 0, "signature": "s"}]
+
+
+def test_old_tool_results_are_shortened():
+    long = {"role": "tool", "tool_call_id": "c", "content": "x" * 5000}
+    assert len(chat.shorten(long)["content"]) < 700 and chat.shorten(long)["tool_call_id"] == "c"
+    short = {"role": "tool", "tool_call_id": "c", "content": "ok"}
+    answer = {"role": "assistant", "content": "y" * 5000}
+    assert chat.shorten(short) is short and chat.shorten(answer) is answer

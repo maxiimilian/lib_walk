@@ -22,7 +22,8 @@ import llm
 import mcp_server
 
 MAX_ROUNDS = 16            # model calls per message; each tool round is one
-MAX_TOKENS = 8192          # per model call
+MAX_TOKENS = 4096          # per model call; vLLM counts it against the context with the prompt (Qwen: 32k)
+OLD_TOOL_CHARS = 600       # tool results of earlier exchanges are cut to this; the answers keep what came of them
 # Papers the app picks out go with the user's message (see context_note). Qwen has 32k tokens of context.
 SELECTION_FULL = 12        # hand-selected papers with their full records (~700 tokens each)
 SELECTION_BRIEF = 100      # and up to this many by title, year and goal (~80 tokens); more by id
@@ -222,6 +223,15 @@ def openrouter_models() -> list[dict]:
     return _models["list"]
 
 
+def shorten(m: dict) -> dict:
+    """A message of an earlier exchange as it goes to the LLM again: long tool results cut down. A question with a few
+    searches and get_paper calls returns ~70k characters, which would fill Qwen's context within two more questions."""
+    c = m.get("content")
+    if m.get("role") != "tool" or not isinstance(c, str) or len(c) <= OLD_TOOL_CHARS:
+        return m
+    return {**m, "content": c[:OLD_TOOL_CHARS] + f"... [{len(c) - OLD_TOOL_CHARS} more characters left out; call the tool again if needed]"}
+
+
 def run(history: list[dict], text: str, view: str, context: dict, name: str, model: str = "",
         effort: str = "") -> Iterator[dict]:
     """One exchange: events for the app as they happen. The last, {"type": "done"}, carries the messages it added to
@@ -231,7 +241,7 @@ def run(history: list[dict], text: str, view: str, context: dict, name: str, mod
         model = default_model(name)
     client = llm.client(name).with_options(max_retries=2)
     added = [{"role": "user", "content": text + view + context_note(context)}]
-    convo = [{"role": "system", "content": SYSTEM}, *history, *added]
+    convo = [{"role": "system", "content": SYSTEM}, *map(shorten, history), *added]
     extra = {}
     if b.name == "local":
         extra["chat_template_kwargs"] = {"enable_thinking": False}

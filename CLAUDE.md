@@ -256,7 +256,11 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   (`<search_results>`: a word or meaning search, similar papers or the assistant's own list, with what produced it)
   and the highlighted paper project (`<project_papers>`, with its name); the last two by title, year and goal for the
   first 40, the rest by id. A set that went with an earlier message of the conversation unchanged goes as a one-line
-  `unchanged` note. Chips above the message box show the sets and leave one out with a click. An
+  `unchanged` note. Chips above the message box show the sets and leave one out with a click.
+  Context with the local Qwen (32k, prompt plus `max_tokens` = 4096): a question with a few searches and get_paper calls
+  gathers ~70k characters of tool results (43-53k prompt tokens over 5 rounds, ~50 s on GPU 2), so when the
+  conversation goes back to the LLM, tool results of earlier exchanges are cut to 600 characters (`shorten`); later
+  messages then start at ~8-15k tokens, and the model calls a tool again when it needs a detail. An
   app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until the next
   search); answers link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links
   become URLs of this server; the Clipboard API needs https, so over plain http it falls back to `execCommand`) and
