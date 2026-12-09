@@ -149,7 +149,7 @@ function viewNote() {
   }
   const parts = [`facet: ${s.D.facet_names[s.facet]}`, `mode: ${s.mode === "drill" ? "drill-down" : "flat clustering"}`];
   parts.push(`open group: ${s.path.length ? s.path.map(p => p.name).join(" › ") + ` (${s.path.at(-1)!.members.length} papers)` : `all ${m.kept} papers`}`);
-  if (s.mode === "drill") parts.push(`its groups: ${m.clusters.slice(0, 12).map(c => `${c.name} (${c.members.length})`).join("; ")}`);
+  if (s.mode === "drill") parts.push(`its groups: ${m.clusters.slice(0, 12).map(c => `${c.name}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   else parts.push(`flat clusters: ${m.clusters.slice(0, 20).map(c => `${c.short}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   if (s.colorBy) parts.push(`colored by: ${s.L[s.colorBy]?.name ?? s.D.facet_names[s.colorBy] + " clusters"}`);
   if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);

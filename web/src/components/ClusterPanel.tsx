@@ -1,7 +1,7 @@
 // The cluster list (also the legend of the cluster colors), how the papers are clustered, and saving.
 import { useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { clusterKey } from "../lib/clusterNames";
+import { llmName } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
 import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, useModel, useStore } from "../store";
 import { Help } from "./Help";
@@ -114,16 +114,16 @@ export function ClusterPanel() {
         <p className="summary">
           {clustered} of {shown} papers in {m.clusters.length} groups{shown - clustered ? `, ${shown - clustered} unclustered` : ""}.
         </p>
-        {!drill && (
+        {m.clusters.some(c => !c.title) && (
           <p className="summary names">
             {s.llm.status === "busy" ? `Naming the groups with ${s.llm.model}…`
-              : s.llm.status === "on" ? `Names by ${s.llm.model} from the ${D.facet_names[s.facet].toLowerCase()} summaries; “Name groups” at the bottom right asks for new ones.`
+              : s.llm.status === "on" ? `Names by ${s.llm.model} from the ${D.facet_names[m.clusters.find(c => !c.title)!.facet].toLowerCase()} summaries; “Name groups” at the bottom right asks for new ones.`
               : s.llm.status === "off" ? "Start the local Qwen server (start_vllm_qwen.sh) to name new groups." : ""}
             <Help>
-              In a flat cut, the local LLM can name each group from the summaries of this facet of its most typical papers:
-              press “Name groups” at the bottom right of the map (a few seconds). Names are kept per group of papers and
-              come back by themselves a second after the groups stop changing; a group that changed by only a few papers
-              keeps its name.
+              Groups without a name of their own (a flat cut, or drill-down levels split by a clustering tree) can be
+              named by the local LLM from the summaries of the facet that split them: press “Name groups” at the bottom
+              right of the map (a few seconds). Names are kept per group of papers and come back by themselves a second
+              after the groups stop changing; a group that changed by only a few papers keeps its name.
             </Help>
           </p>
         )}
@@ -132,7 +132,7 @@ export function ClusterPanel() {
       <ul className="clusters" onMouseLeave={() => setHoverCluster(-1)}>
         {m.clusters.map((c, j) => {
           const t = terms[j] ?? [], labelled = !!c.title, sp = m.cmp ? spread(m.cmp, c.members) : null;
-          const llm = !drill ? s.llmNames[clusterKey(m, s.facet, c)] : undefined;
+          const llm = llmName(m, c);
           const other = c.facet !== s.facet ? `${D.facet_names[c.facet]} terms: ` : "";
           return (
             <li key={c.k} className={`${s.focus === c.k ? "on" : ""}${s.hoverCluster === c.k ? " hot" : ""}`}

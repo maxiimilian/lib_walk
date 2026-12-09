@@ -14,18 +14,19 @@ import { lookUpClusterNames, NAME_DELAY, nameUnnamedClusters, unnamed } from "./
 import { startRouter } from "./router";
 import { back, init, togglePanel, useModel, useStore } from "./store";
 
-/** Names of the flat clusters: from the server's cache once they have stayed the same for NAME_DELAY (e.g. the
- * threshold stopped moving), and a button at the bottom right to have the local LLM name the rest. */
+/** Names of the groups without a name of their own (flat clusters, drill-down splits by a clustering tree): from the
+ * server's cache once they have stayed the same for NAME_DELAY (e.g. the threshold stopped moving), and a button at the
+ * bottom right to have the local LLM name the rest. */
 function ClusterNamer() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ mode: s.mode, names: s.llmNames, none: s.llmUnnamed, llm: s.llm })));
   useEffect(() => {
-    if (s.mode !== "flat" || !m) return;
+    if (!m) return;
     const t = setTimeout(lookUpClusterNames, NAME_DELAY);
     return () => clearTimeout(t);
-  }, [m, s.mode]);
+  }, [m]);
   const n = unnamed(m).length, busy = s.llm.status === "busy";
-  if (s.mode !== "flat" || (!n && !busy) || s.llm.status === "off" || s.llm.status === "unknown") return null;
+  if ((!n && !busy) || s.llm.status === "off" || s.llm.status === "unknown") return null;
   return (
     <button className="map-btn name-btn" onClick={nameUnnamedClusters} disabled={busy}
       title={`Ask ${s.llm.model} for a short name of each group, from the facet summaries of its most typical papers`}>

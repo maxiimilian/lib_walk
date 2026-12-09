@@ -197,7 +197,10 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart. Clicking a paper opens the same
   pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
-- Group names in flat cuts (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`): the local Qwen
+- Group names (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`) for every group without a
+  name of its own: the clusters of a flat cut and, in drill-down, the groups split by a clustering tree (another facet's
+  clusters or the facet's own levels 2, 2.3, ...), not those split by a label. A group is named from the facet whose
+  tree made it, and an opened group's name shows in the path above the map. The local Qwen
   names a group in 2-5 words through `llm.py` (so an OpenRouter profile would switch it; the `vps` profile turns names
   off). It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
   each with the share of the group it stands for) and the vocabulary terms at least 1.5 times as common in the group as

@@ -1,13 +1,22 @@
 // Where the map is in the drill-down: All › opened groups, and what splits the open group next.
 import { useShallow } from "zustand/react/shallow";
-import { levelName } from "../lib/model";
+import { namesKey } from "../lib/clusterNames";
+import { levelName, levelsOf } from "../lib/model";
 import { goUp, useModel, useStore } from "../store";
 
 export function Crumbs() {
   const m = useModel();
-  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, path: s.path, mode: s.mode })));
+  const s = useStore(useShallow(s => ({ D: s.D, L: s.L, path: s.path, mode: s.mode, levels: s.levels, facet: s.facet, names: s.llmNames })));
   if (!m || !s.D || (s.mode !== "drill" && !s.path.length)) return null;
-  const parts = [`All ${m.kept}`, ...s.path.map(p => `${p.short} ${p.members.length}`)];
+  // An opened group split by a clustering tree shows its LLM name, if it has one (the level's facet made it).
+  const levels = levelsOf(s.D, s.L, s);
+  const named = (p: (typeof s.path)[number], d: number) => {
+    const facet = levels[d] ?? s.facet;
+    if (s.L[facet]) return "";
+    const name = s.names[namesKey(facet, p.members.map(i => m.F.ids[i]))];
+    return name ? ` ${name.length > 32 ? name.slice(0, 30) + "…" : name}` : "";
+  };
+  const parts = [`All ${m.kept}`, ...s.path.map((p, d) => `${p.short}${named(p, d)} ${p.members.length}`)];
   return (
     <nav className="crumbs" aria-label="Open group">
       {parts.map((p, i) => (
