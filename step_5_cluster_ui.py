@@ -391,6 +391,9 @@ def chat_error(e: BaseException) -> str:
         return f"The LLM's API key was refused: {detail}"
     if status == 402 or status == 429:
         return f"Rate limited or out of credit: {detail}"
+    if "tool choice requires" in detail:  # vLLM without its tool-call parser
+        return ("The local LLM server was started without tool calls. Restart it with start_vllm_qwen.sh, which passes "
+                "--enable-auto-tool-choice --tool-call-parser qwen3_coder.")
     if type(e).__name__ == "APIConnectionError":
         return f"The LLM does not answer ({detail}). Is the server running?"
     return f"Error: {detail}"
