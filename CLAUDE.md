@@ -198,9 +198,15 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart. Clicking a paper opens the same
   pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
 - Group names in flat cuts (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`): the local Qwen
-  names a group in 2-5 words from the facet summaries of its 10 papers nearest the centre plus its typical vocabulary
-  terms (tf-idf against the facet), through `llm.py` (so an OpenRouter profile would switch it; the `vps` profile turns names off). Names
-  are cached by facet and members in `data/6_clusters/llm_labels.json` (reset when the prompt changes); a group within
+  names a group in 2-5 words through `llm.py` (so an OpenRouter profile would switch it; the `vps` profile turns names
+  off). It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
+  each with the share of the group it stands for) and the vocabulary terms at least 1.5 times as common in the group as
+  in the facet, with the share of papers using them; the name must fit about half the papers, else the broader family
+  that does. The first version showed the 10 papers nearest the group's centre and terms ranked by tf-idf, and named
+  groups after a dense subgroup: a deep-learning forecasting cluster (25 papers with CNNs, 31 transformers, 17 GNNs)
+  became 'GNN weather forecasting architectures', as 7 of its 10 central papers and its top term were GNNs. Mixed
+  groups now get broader names; one with diffusion models, neural PDE solvers and PINNs is still named after a part.
+  Names are cached by facet and members in `data/6_clusters/llm_labels.json` (reset when the prompt changes); a group within
   Jaccard 0.8 of a named one keeps its name. A second after the groups stop changing the browser asks the cache only;
   the LLM runs only from the "Name N groups" button at the bottom right of the map (spinner meanwhile), about 0.8 s
   per new group on one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
