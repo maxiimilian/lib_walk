@@ -172,6 +172,12 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   different granularity per region (largest 60 papers instead of 84-181), is what Split in the distance cut gives by
   hand, e.g. the 181-paper boundary-layer group fell into Cabauw/SBL, mesoscale schemes and surface-layer turbulence
   either way.
+- Other algorithms, tested the same way (ARI between seed sets / after dropping 10%, goal and method): k-means on one
+  UMAP layout matches the cut at 20 groups (0.77-0.84 / 0.70-0.77) but falls to 0.67-0.68 at 40; k-means on the raw
+  embeddings 0.34-0.58; Louvain on the raw embeddings' 15-nearest-neighbour graph 0.53-0.66 (8-17 groups). A consensus
+  tree over k-means instead of ward cuts, and spectral clustering of the consensus, score like the distance cut
+  (0.81-0.93 / 0.64-0.80), better on one facet and size and worse on another. The consensus over layouts brings the
+  stability, not the algorithm, so the tree stays: it is the one that cuts instantly in the browser at any distance.
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
   data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
