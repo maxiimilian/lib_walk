@@ -5,6 +5,7 @@
 //                             level, the whole map's first (empty: that level's default)
 //   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
+//                    [&set=<name>&papers=<id,id,..>]  only these papers (a group of the map, "Paper list")
 //   /tree                     the editor of the topic tree
 //   /status                   the library's status: the pipeline's progress, missing PDFs, likely duplicates
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
@@ -42,6 +43,7 @@ function topicsUrl(s: State) {
   const q = new URLSearchParams();
   for (const k of FILTER_KEYS) if (s.topicFilters[k]?.length) q.set(k, s.topicFilters[k]!.map(slug).join(","));
   if (s.topicGroup) q.set("group", s.topicGroup);
+  if (s.topicSet) { q.set("set", s.topicSet.label); q.set("papers", s.topicSet.ids.join(",")); }
   return "/" + ["topics", ...s.topicSel].map(slug).join("/") + query(q);
 }
 const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "tree" || s.page === "status" ? "/" + s.page : mapUrl(s);
@@ -79,7 +81,10 @@ function apply() {
         topicFilters[k] = parts.flatMap(x => bySlug(all, x, v => v) ?? []);
       }
       const g = q.get("group") ?? "", topicGroup = (g in GROUPS ? g : "") as Group;
-      useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)), topicFilters, topicGroup });
+      const ids = q.get("papers")?.split(",").filter(id => D.papers[id]) ?? [];
+      const old = s.topicSet, same = old && old.label === q.get("set") && sameList(old.ids, ids);
+      const topicSet = ids.length ? (same ? old : { label: q.get("set") || "a group of the map", ids }) : null;
+      useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)), topicFilters, topicGroup, topicSet });
       return;
     }
     const q = new URLSearchParams(location.search);

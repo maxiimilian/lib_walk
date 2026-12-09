@@ -9,7 +9,9 @@ import {
   countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, UNASSIGNED, valuesOf,
   type FilterKey, type Group,
 } from "../lib/topics";
-import { isShown, setTopicFilters, setTopicGroup, showTopics, showTreeEditor, toggleTopicFilter, togglePicked, useStore } from "../store";
+import {
+  clearPaperSet, isShown, setTopicFilters, setTopicGroup, showMapPage, showTopics, showTreeEditor, toggleTopicFilter, togglePicked, useStore,
+} from "../store";
 import { Help } from "./Help";
 
 type Sort = "new" | "old" | "title";
@@ -294,7 +296,11 @@ function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group
 }
 
 export function TopicsView() {
-  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project })));
+  const s = useStore(useShallow(s => ({
+    D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project,
+    set: s.topicSet,
+  })));
+  const inSet = useMemo(() => (s.set ? new Set(s.set.ids) : null), [s.set]);  // a group of the map: only its papers
   const [onlyProject, setOnlyProject] = useState(false);
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
@@ -302,21 +308,22 @@ export function TopicsView() {
   const list = useRef<HTMLDivElement>(null);
 
   // isShown reads the hidden types from the store, so they are a dependency
-  const counts = useMemo(() => countPapers(s.D, id => isShown(id) && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f]);
+  const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && passes(s.L, s.D.papers[id], s.f)),
+    [s.D, s.L, s.hidden, s.f, inSet]);
   // The node's papers before the chip filters (the chips count within them), then after them.
   const { base, baseAlso, typed } = useMemo(() => {
     const q = text.trim().toLowerCase();
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
-      if (!isShown(id) || (onlyProject && s.project?.ids && !s.project.ids.has(id))) continue;
+      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id))) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
       if (q && ![p.title, ...p.authors, p.venue ?? "", p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, text, onlyProject, s.project]);
+  }, [s.D, s.sel, s.hidden, text, onlyProject, s.project, inSet]);
   const { main, also } = useMemo(() => {
     const cmp = (a: Entry, b: Entry) => COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
@@ -355,6 +362,18 @@ export function TopicsView() {
       {side && <div className="scrim" onClick={() => setSide(false)} aria-hidden="true" />}
       <div className="paper-list" ref={list}>
         <header className="list-head">
+          {s.set && (
+            <div className="list-set">
+              <span>Only the papers of <b>{s.set.label}</b> <span className="faint">· {s.set.ids.length}</span></span>
+              <Help>
+                The list and the topic tree's counts show only this group of the map, so you see how it spreads over the
+                topics. Pick a topic to narrow it further. × shows the whole library again.
+              </Help>
+              <span className="grow" />
+              <button className="link" onClick={showMapPage}>Back to the map</button>
+              <button className="icon small" aria-label="Show all papers" title="Show all papers" onClick={clearPaperSet}>×</button>
+            </div>
+          )}
           <div className="list-crumbs">
             {!side && <button className="tree-btn" onClick={() => setSide(true)} aria-label="Show the topic tree">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>Topics

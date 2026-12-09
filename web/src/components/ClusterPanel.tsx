@@ -2,9 +2,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadOptions, useChat } from "../assistant/chat";
-import { llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, unnamed } from "../lib/clusterNames";
+import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, unnamed } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
-import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, splitCluster, togglePanel, useModel, useStore } from "../store";
+import {
+  openCluster, save, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
+} from "../store";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
 import { ThresholdCurve } from "./ThresholdCurve";
@@ -115,7 +117,7 @@ export function ClusterPanel() {
       onClose={() => togglePanel("clusters", false)} closeLabel="Hide the cluster list"
       help={<>
         The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to
-        {drill ? " open it and split it further" : " zoom in, then Split to cut it into subgroups at a distance of its own"}.
+        {drill ? " open it and split it further" : " zoom in, then Split to cut it into subgroups at a distance of its own or Paper list to list its papers"}.
         You can also click a group's name on the map. – folds the list to its title; × hides it (a button on the map
         brings it back).
       </>}>
@@ -192,12 +194,16 @@ export function ClusterPanel() {
                     {sp.counts.map(([l, n]) => <i key={l} style={{ flexGrow: n, background: m.cmpCats[l].color }} />)}
                   </div>
                 )}
+                {!drill && s.focus === c.k && (
+                  <div className="cl-actions" onClick={e => e.stopPropagation()}>
+                    {c.members.length >= 2 && (
+                      <button className="small" title="Cut this group into subgroups at a distance of its own" onClick={() => splitCluster(c.k)}>Split</button>
+                    )}
+                    <button className="small" title="List this group's papers on the Topics page" onClick={() => showPaperSet(`${D.facet_names[c.facet]} group ${groupLabel(m, c)}`, c.members.map(i => m.F.ids[i]))}>Paper list</button>
+                  </div>
+                )}
               </div>
               <span className="n">{c.members.length}</span>
-              {!drill && s.focus === c.k && c.members.length >= 2 && (
-                <button className="small split" title="Cut this group into subgroups at a distance of its own"
-                  onClick={e => { e.stopPropagation(); splitCluster(c.k); }}>Split</button>
-              )}
             </li>
           );
         })}

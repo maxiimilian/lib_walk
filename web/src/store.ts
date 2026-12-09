@@ -28,6 +28,7 @@ type State = {
   page: Page;
   topicSel: string[];  // the open node of the topic tree, see lib/topics.ts
   topicFilters: Filters; topicGroup: Group;  // the list's filters and sections; kept when the node changes
+  topicSet: { label: string; ids: string[] } | null;  // a group of the map whose papers alone the list shows
   // clustering
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; gravity: number;
@@ -73,7 +74,7 @@ function storedHiddenTypes(): string[] {
 export const DEFAULT_LEVELS: string[] = [];  // drill-down splits by the facet's own clusters until levels are added
 
 const initial: State = {
-  D: null, L: {}, error: "", page: "map", topicSel: [], topicFilters: {}, topicGroup: "",
+  D: null, L: {}, error: "", page: "map", topicSel: [], topicFilters: {}, topicGroup: "", topicSet: null,
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
   colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
@@ -114,6 +115,10 @@ export function toggleTopicFilter(key: FilterKey, value: string) {
 }
 export const setTopicFilters = (topicFilters: Filters) => set({ topicFilters });
 export const setTopicGroup = (topicGroup: Group) => set({ topicGroup });
+/** The Topics page listing only these papers (a group of the map), from the whole tree and without filters. */
+export const showPaperSet = (label: string, ids: string[]) =>
+  set({ page: "topics", topicSel: [], topicFilters: {}, topicSet: { label, ids }, dialog: false });
+export const clearPaperSet = () => set({ topicSet: null });
 
 export function showMapPage() {
   set({ page: "map" });

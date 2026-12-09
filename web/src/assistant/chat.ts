@@ -167,8 +167,9 @@ function viewNote(sets: PaperSets) {
     return `\n\n<view>${[`page: ${what}`, ...setLines(sets)].join("\n")}</view>`;
   }
   if (s.page === "topics") {
-    const n = Object.entries(s.D.papers).filter(([id, p]) => isShown(id) && membership(p, s.topicSel) === "main").length;
+    const n = Object.entries(s.D.papers).filter(([id, p]) => isShown(id) && (!s.topicSet || s.topicSet.ids.includes(id)) && membership(p, s.topicSel) === "main").length;
     const parts = [`page: topic list (no map)`, `open node: ${selectionName(s.topicSel)} (${n} papers before filters)`];
+    if (s.topicSet) parts.splice(1, 0, `list limited to the ${s.topicSet.ids.length} papers of ${s.topicSet.label}`);
     const f = Object.entries(s.topicFilters).filter(([, v]) => v?.length).map(([k, v]) => `${k}: ${v!.join(" or ")}`);
     if (f.length) parts.push(`list filtered by ${f.join("; ")}`);
     if (s.topicGroup) parts.push(`grouped by ${s.topicGroup}`);

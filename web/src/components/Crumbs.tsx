@@ -2,7 +2,7 @@
 import { useShallow } from "zustand/react/shallow";
 import { namesKey } from "../lib/clusterNames";
 import { levelName, levelsOf } from "../lib/model";
-import { goUp, useModel, useStore } from "../store";
+import { goUp, showPaperSet, useModel, useStore } from "../store";
 
 export function Crumbs() {
   const m = useModel();
@@ -10,10 +10,12 @@ export function Crumbs() {
   if (!m || !s.D || (s.mode !== "drill" && !s.path.length)) return null;
   // An opened group split by a clustering tree shows its LLM name, if it has one (the level's facet made it).
   const levels = levelsOf(s.D, s.L, s);
-  const named = (p: (typeof s.path)[number], d: number) => {
+  const fullName = (p: (typeof s.path)[number], d: number) => {
     const facet = s.mode === "flat" ? s.facet : levels[d] ?? s.facet;
-    if (s.L[facet]) return "";
-    const name = s.names[namesKey(facet, p.members.map(i => m.F.ids[i]))];
+    return s.L[facet] ? "" : s.names[namesKey(facet, p.members.map(i => m.F.ids[i]))] ?? "";
+  };
+  const named = (p: (typeof s.path)[number], d: number) => {
+    const name = fullName(p, d);
     return name ? ` ${name.length > 32 ? name.slice(0, 30) + "…" : name}` : "";
   };
   const parts = [`All ${m.kept}`, ...s.path.map((p, d) => `${p.short}${named(p, d)} ${p.members.length}`)];
@@ -25,6 +27,15 @@ export function Crumbs() {
           {i === parts.length - 1 ? <b>{p}</b> : <button className="link" onClick={() => goUp(i)}>{p}</button>}
         </span>
       ))}
+      {s.path.length > 0 && (() => {
+        const open = s.path[s.path.length - 1];
+        return (
+          <button className="link" title="List the open group's papers on the Topics page"
+            onClick={() => showPaperSet(`${s.D!.facet_names[s.facet]} group ${[open.short, fullName(open, s.path.length - 1)].filter(Boolean).join(" · ")}`, open.members.map(i => m.F.ids[i]))}>
+            Paper list
+          </button>
+        );
+      })()}
       <span className="next">{s.mode === "drill" ? `split by ${levelName(s.D, s.L, m.levelKey).toLowerCase()}` : `cut at distance ${m.threshold.toFixed(2)}`}</span>
     </nav>
   );
