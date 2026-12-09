@@ -191,6 +191,7 @@ button.link.fold-title { padding: 0; }
 }
 .clusters li:hover, .clusters li.hot, .results li:hover { background: var(--raise); }
 .clusters li.on, .results li.on { background: var(--accent-soft); }
+.clusters li .split { flex: none; align-self: center; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin-top: 5px; }
 .dot.pick { background: none; border: 2px solid var(--pick); }
 .results li.picked { box-shadow: inset 3px 0 0 var(--pick); }

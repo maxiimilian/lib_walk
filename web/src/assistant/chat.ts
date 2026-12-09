@@ -176,10 +176,10 @@ function viewNote(sets: PaperSets) {
     if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
     return `\n\n<view>${[...parts, ...setLines(sets)].join("\n")}</view>`;
   }
-  const parts = [`facet: ${s.D.facet_names[s.facet]}`, `mode: ${s.mode === "drill" ? "drill-down" : "flat clustering"}`];
+  const parts = [`facet: ${s.D.facet_names[s.facet]}`, `mode: ${s.mode === "drill" ? "top-down split (a set number of groups per level)" : `distance cut at ${m.threshold.toFixed(2)}`}`];
   parts.push(`open group: ${s.path.length ? s.path.map(p => p.name).join(" › ") + ` (${s.path.at(-1)!.members.length} papers)` : `all ${m.kept} papers`}`);
   if (s.mode === "drill") parts.push(`its groups: ${m.clusters.slice(0, 12).map(c => `${c.name}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
-  else parts.push(`flat clusters: ${m.clusters.slice(0, 20).map(c => `${c.short}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
+  else parts.push(`groups of the cut: ${m.clusters.slice(0, 20).map(c => `${c.short}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   if (s.colorBy) parts.push(`colored by: ${s.L[s.colorBy]?.name ?? s.D.facet_names[s.colorBy] + " clusters"}`);
   if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
   if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);

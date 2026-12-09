@@ -1,6 +1,7 @@
-// The clustering on screen, computed from the settings: a flat cut of the facet's consensus tree, or
-// drill-down, which splits the open group by the next level (a label, another facet's clusters, or this
-// facet's own tree below the chosen levels).
+// The clustering on screen, computed from the settings. Both modes cut the facet's consensus tree (average linkage):
+// "flat" (shown as Distance cut) cuts the open group's part of it at one distance, and an opened group is cut again
+// at a distance of its own; "drill" (Top-down split) splits the open group by the next level (a label, another
+// facet's clusters, or this facet's own tree below the chosen levels) into a number of groups.
 import type { Data, Facet } from "../api";
 import { color, NOISE, type Category, type Labels } from "./labels";
 import { countsUnder, cutTree, leavesOf, splitNode } from "./tree";
@@ -11,7 +12,8 @@ export const MAX_CLUSTERS = 150;
 const DEFAULT_CLUSTERS = 20;
 
 export type Mode = "flat" | "drill";
-export type Crumb = { name: string; short: string; members: number[] };
+/** An opened group. cut: in a distance cut, the distance of the level it was opened from (null: that level's default). */
+export type Crumb = { name: string; short: string; members: number[]; cut?: number | null };
 export type Settings = {
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; colorBy: string;
@@ -34,6 +36,7 @@ export type Model = {
   threshold: number;
   cmp: Int32Array | null;  // category of each row when coloring by something else, -1 none
   cmpCats: Category[];
+  heights: number[];     // merge distances of the open group's part of the tree, ascending (the distance curve)
 };
 
 export const levelsOf = (D: Data, L: Labels, s: Pick<Settings, "levels" | "facet">) =>
@@ -41,18 +44,26 @@ export const levelsOf = (D: Data, L: Labels, s: Pick<Settings, "levels" | "facet
 
 export const levelName = (D: Data, L: Labels, k: string) => (L[k] ? L[k].name : `${D.facet_names[k]} clusters`);
 
-export function thresholdRange(F: Facet): [number, number] {
-  const h = F.heights;
-  return [h[Math.max(h.length - MAX_CLUSTERS, 0)], h[h.length - 1]];
+/** The distances a cut can take: from MAX_CLUSTERS clusters to one. h: merge distances, ascending. */
+export function thresholdRange(h: number[]): [number, number] {
+  return h.length ? [h[Math.max(h.length - MAX_CLUSTERS, 0)], h[h.length - 1]] : [0, 1];
 }
-export function defaultThreshold(F: Facet) {
-  const h = F.heights, k = Math.max(2, Math.min(DEFAULT_CLUSTERS, Math.floor((h.length + 1) / 10)));
-  return h[Math.max(h.length - k, 0)];
+function defaultThreshold(h: number[]) {
+  const k = Math.max(2, Math.min(DEFAULT_CLUSTERS, Math.floor((h.length + 1) / 10)));
+  return h.length ? h[Math.max(h.length - k, 0)] : 0;
 }
-export const clampThreshold = (F: Facet, t: number | null) => {
-  const [lo, hi] = thresholdRange(F);
-  return t === null ? defaultThreshold(F) : Math.min(Math.max(t, lo), hi);
+export const clampThreshold = (h: number[], t: number | null) => {
+  const [lo, hi] = thresholdRange(h);
+  return t === null ? defaultThreshold(h) : Math.min(Math.max(t, lo), hi);
 };
+
+/** Merge distances of the tree restricted to these rows: the merges with members of the group on both sides. */
+function scopeHeights(F: Facet, scope: number[]): number[] {
+  const n = F.ids.length, mask = new Uint8Array(n);
+  scope.forEach(i => { mask[i] = 1; });
+  const cnt = countsUnder(F.linkage, n, mask);
+  return F.linkage.flatMap(([a, b, h]) => (cnt[a] && cnt[b] ? [h] : [])).sort((x, y) => x - y);
+}
 
 /** The largest branches of facet G's tree restricted to `scope` (rows of F). Papers missing from G stay unclustered. */
 function treeGroups(F: Facet, G: Facet, scope: number[], k: number, minSize: number): number[][] {
@@ -89,7 +100,9 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
   const levels = levelsOf(D, L, s);
   const keyAt = (d: number) => levels[d] ?? s.facet;
   const levelKey = keyAt(s.path.length);
-  const threshold = clampThreshold(F, s.threshold);
+  // An opened group of a distance cut is cut again at a distance of its own, on its part of the tree.
+  const heights = !drill && s.path.length ? scopeHeights(F, scope) : F.heights;
+  const threshold = clampThreshold(heights, s.threshold);
 
   let groups: Group[];
   if (drill && L[levelKey]) {
@@ -115,7 +128,7 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
     g.members.forEach(i => { labels[i] = k; });
     // This facet's own levels are numbered 3, 3.1, 3.1.2; other levels by their name, e.g. "Goal 2".
     let short: string, name: string;
-    if (drill && g.facet === s.facet && d && keyAt(d - 1) === s.facet) {
+    if (d && (!drill || (g.facet === s.facet && keyAt(d - 1) === s.facet))) {
       short = `${parent.short}.${k + 1}`;
       name = `${parent.name}.${k + 1}`;
     } else {
@@ -140,7 +153,7 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
     cmp = Int32Array.from(F.ids, id => label.get(id) ?? -1);
     cmpCats = cats;
   }
-  return { F, labels, clusters, scope, kept: kept.length, levelKey, threshold, cmp, cmpCats };
+  return { F, labels, clusters, scope, kept: kept.length, levelKey, threshold, cmp, cmpCats, heights };
 }
 
 /** Terms of facet G that set these rows of G apart from the library (tf-idf), with their counts. */

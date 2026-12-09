@@ -2,9 +2,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadOptions, useChat } from "../assistant/chat";
-import { llmName, nameable, nameClustersWithLlm, namerOf, unnamed } from "../lib/clusterNames";
+import { llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, unnamed } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
-import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, useModel, useStore } from "../store";
+import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, splitCluster, togglePanel, useModel, useStore } from "../store";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
 import { ThresholdCurve } from "./ThresholdCurve";
@@ -31,7 +31,8 @@ function Levels() {
         <Help>
           Each level splits the open group: by a label (topic and subtopic from your topic tree, intent, new method,
           kind of knowledge) or into another facet's largest clusters among the group's papers. Below the last level,
-          this facet's own clusters split it further. Remove a level with ×, add one below.
+          this facet's own clusters split it further; with no levels, they split it from the start. Remove a level
+          with ×, add one below.
         </Help>
       </div>
       <ol>
@@ -62,14 +63,14 @@ function GroupNames() {
   const [armed, setArmed] = useState(false);  // Redo all waits for a second click
   useEffect(() => { loadOptions(); }, []);
   if (!m) return null;
-  const n = unnamed(m).length, all = m.clusters.filter(nameable).length;
+  const n = unnamed(m).length, all = m.clusters.filter(nameable).length, waiting = notLookedUp(m);
   const facet = s.D!.facet_names[m.clusters.find(nameable)!.facet].toLowerCase();
   return (
     <div className="group-names">
       <div className="gn-head">
         <span>Group names</span>
         <Help>
-          Groups without a name of their own (a flat cut, or drill-down levels split by a clustering tree) are named by
+          Groups without a name of their own (a distance cut, or top-down levels split by a clustering tree) are named by
           the LLM the assistant uses (⚙ in the assistant: the local one or an OpenRouter model), from the {facet}
           summaries of papers spread over each group. Names are kept per group of papers and come back by themselves a
           second after the groups stop changing; a group that changed by only a few papers keeps its name. “Name” asks
@@ -80,7 +81,7 @@ function GroupNames() {
       <p className="gn-llm">{llm ? <>by <b>{llm}</b></> : "The assistant's LLM does not answer: pick one with ⚙ in the assistant."}</p>
       <div className="gn-buttons">
         <button className="primary" disabled={!llm || !n || s.naming.busy} onClick={() => nameClustersWithLlm()}>
-          {s.naming.busy ? <><span className="spinner" aria-hidden="true" />Naming…</> : n ? `Name ${n} ${n === 1 ? "group" : "groups"}` : "All groups named"}
+          {s.naming.busy ? <><span className="spinner" aria-hidden="true" />Naming…</> : n ? `Name ${n} ${n === 1 ? "group" : "groups"}` : waiting ? "Looking up names…" : "All groups named"}
         </button>
         <button className={armed ? "danger armed" : ""} disabled={!llm || s.naming.busy} onBlur={() => setArmed(false)}
           title="Forget every saved name and name all groups on screen anew"
@@ -100,31 +101,39 @@ export function ClusterPanel() {
     llmUnnamed: s.llmUnnamed, naming: s.naming,
   })));
   const [adjust, setAdjust] = useState(false);
+  const depth = s.path.length;
+  // Opening a group of a distance cut starts a cut of its own: show its distance curve.
+  useEffect(() => { if (s.mode === "flat" && depth) setAdjust(true); }, [s.mode, depth]);
   const terms = useMemo(() => m && s.D ? m.clusters.map(c => clusterTerms(m.F, s.D!.facets[c.facet] ?? m.F, c.members, 6)) : [], [m, s.D]);
   if (!m || !s.D) return null;
   const D = s.D, drill = s.mode === "drill";
   const shown = m.scope.length, clustered = m.clusters.reduce((a, c) => a + c.members.length, 0);
-  const [lo, hi] = thresholdRange(m.F);
+  const [lo, hi] = thresholdRange(m.heights);
 
   return (
     <Panel id="clusters" label="Clusters" className="panel-left" title="Clusters" count={m.clusters.length}
       onClose={() => togglePanel("clusters", false)} closeLabel="Hide the cluster list"
       help={<>
         The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to
-        {drill ? " open it and split it further" : " zoom in"}. You can also click a group's name on the map. – folds the
-        list to its title; × hides it (a button on the map brings it back).
+        {drill ? " open it and split it further" : " zoom in, then Split to cut it into subgroups at a distance of its own"}.
+        You can also click a group's name on the map. – folds the list to its title; × hides it (a button on the map
+        brings it back).
       </>}>
 
       <div className="panel-section">
         <div className="seg-row">
           <div className="seg" role="radiogroup" aria-label="Clustering">
-            <button role="radio" aria-checked={!drill} className={!drill ? "on" : ""} onClick={() => setMode("flat")}>Flat</button>
-            <button role="radio" aria-checked={drill} className={drill ? "on" : ""} onClick={() => setMode("drill")}>Drill-down</button>
+            <button role="radio" aria-checked={!drill} className={!drill ? "on" : ""} onClick={() => setMode("flat")}>Distance cut</button>
+            <button role="radio" aria-checked={drill} className={drill ? "on" : ""} onClick={() => setMode("drill")}>Top-down split</button>
           </div>
           <Help>
-            <b>Flat</b> cuts this facet's clustering at one distance: slide it for more or fewer, smaller or larger clusters.<br />
-            <b>Drill-down</b> splits the papers level by level, e.g. topic, then subtopic, then intent, then this facet's own
-            clusters. Click a group to open it; Esc or the path above the map goes back. A flat cut applies to the open group.
+            Both cut the same hierarchical clustering of this facet: an average-linkage tree over how often two papers
+            share a cluster across 8 layout runs.<br />
+            <b>Distance cut</b> cuts the tree at one distance: slide it for more or fewer, smaller or larger groups. Click a
+            group, then Split, to cut it again into subgroups at a distance of its own.<br />
+            <b>Top-down split</b> splits the papers into a set number of groups, level by level: by this facet's tree, or
+            first by levels you add, e.g. topic, then subtopic. Click a group to open it.<br />
+            In both, Esc or the path above the map goes back up. Switching closes the open groups.
           </Help>
           <span className="grow" />
           <button className={`link${adjust ? " on" : ""}`} aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>Adjust</button>
@@ -139,8 +148,9 @@ export function ClusterPanel() {
               <>
                 <Slider label="Distance" value={Math.round((1000 * (m.threshold - lo)) / (hi - lo))} min={0} max={1000}
                   shown={m.threshold.toFixed(2)} onChange={v => setSetting({ threshold: lo + ((hi - lo) * v) / 1000 })}
-                  help="Where the clustering tree is cut: the share of layout runs that keep two papers apart. Lower gives more, smaller clusters." />
-                <ThresholdCurve F={m.F} threshold={m.threshold} onPick={t => setSetting({ threshold: t })} />
+                  help={<>Where the clustering tree is cut: the share of layout runs that keep two papers apart. Lower gives more, smaller
+                    clusters. The curve shows the number of groups per distance{depth ? " within the open group" : ""}; click it to pick one.</>} />
+                {m.heights.length > 1 && <ThresholdCurve heights={m.heights} threshold={m.threshold} onPick={t => setSetting({ threshold: t })} />}
               </>
             )}
             <Slider label="Smallest group" value={s.minSize} min={1} max={30} onChange={v => setSetting({ minSize: v })}
@@ -184,6 +194,10 @@ export function ClusterPanel() {
                 )}
               </div>
               <span className="n">{c.members.length}</span>
+              {!drill && s.focus === c.k && c.members.length >= 2 && (
+                <button className="small split" title="Cut this group into subgroups at a distance of its own"
+                  onClick={e => { e.stopPropagation(); splitCluster(c.k); }}>Split</button>
+              )}
             </li>
           );
         })}

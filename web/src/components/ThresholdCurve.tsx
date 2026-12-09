@@ -1,19 +1,19 @@
-// Number of clusters per distance threshold of the facet's tree; click to set the threshold.
+// Number of clusters per distance threshold of the open group's part of the tree; click to set the threshold.
 import { useEffect, useRef } from "react";
-import type { Facet } from "../api";
 import { thresholdRange } from "../lib/model";
 
-export function ThresholdCurve({ F, threshold, onPick }: { F: Facet; threshold: number; onPick: (t: number) => void }) {
+/** heights: the tree's merge distances, ascending. */
+export function ThresholdCurve({ heights, threshold, onPick }: { heights: number[]; threshold: number; onPick: (t: number) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [lo, hi] = thresholdRange(F);
+  const [lo, hi] = thresholdRange(heights);
   const L = 30, R = 6, T = 6, B = 16;
 
   useEffect(() => {
     const c = ref.current!, ctx = c.getContext("2d")!, dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth, h = c.clientHeight, css = getComputedStyle(c);
     c.width = w * dpr; c.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const hs = F.heights, n = hs.length + 1;
-    const X = (t: number) => L + ((w - L - R) * (t - lo)) / (hi - lo);
+    const hs = heights, n = hs.length + 1;
+    const X = (t: number) => L + ((w - L - R) * (t - lo)) / (hi - lo || 1);
     const Y = (k: number) => T + (h - T - B) * (1 - Math.log(k) / Math.log(n));
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = css.getPropertyValue("--line"); ctx.fillStyle = css.getPropertyValue("--muted");
@@ -30,7 +30,7 @@ export function ThresholdCurve({ F, threshold, onPick }: { F: Facet; threshold: 
     ctx.stroke();
     ctx.strokeStyle = css.getPropertyValue("--ink"); ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(X(threshold), T); ctx.lineTo(X(threshold), h - B); ctx.stroke(); ctx.setLineDash([]);
-  }, [F, threshold, lo, hi]);
+  }, [heights, threshold, lo, hi]);
 
   return (
     <canvas ref={ref} className="curve" aria-label="Clusters per distance threshold"

@@ -166,18 +166,23 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
   data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
-  browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes: a flat
-  cut of the tree at one distance threshold, or drill-down, which splits the papers level by level and
-  opens any group into the next level (Esc or the path above the map goes back up). The levels are
-  chosen in order (default: topic, subtopic, intent): labels (topic and subtopic from step 3c; from step
+  browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes, both on the
+  same hierarchical clustering (the average-linkage consensus tree; neither is density-based), named in the app after
+  how they cut it and in code and URLs `flat` and `drill`. Distance cut (`flat`): the tree cut at one distance, set by a
+  slider or a click on the curve of groups per distance; a selected group's Split opens it, and its part of the tree
+  is cut again at a distance of its own (its own curve; groups 1.1, 1.1.2, ...; each level's distance kept in the URL as
+  `cut=`, and restored on the way back up). Top-down split (`drill`): splits the papers into a set number of groups
+  level by level and opens any group into the next level. Esc or the path above the map goes back up in both;
+  switching modes closes the open groups. The levels are
+  chosen in order (none by default, so the facet's own tree splits from the top; until December 2026 topic, subtopic,
+  intent): labels (topic and subtopic from step 3c; from step
   3b intent, new method main/besides/none, or kind of knowledge) and other facets' largest clusters
   among the open group's papers (e.g. goal, then the method tree inside each goal group); below them
   this facet's own tree splits further (named 2, 2.3, 2.3.1, ...). Intent is one verb per paper derived
   from step 3b: develops (new method is the main contribution), else evaluates / applies / provides
   data / reviews / documents from the kind of knowledge. Contribution is a hard split, not part of the
   embedding: bge-m3 barely separates proposing from using a method, and a weighted mix would either be
-  drowned by topic or split by category anyway, only without names. A flat cut applies to the open
-  group. Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of
+  drowned by topic or split by category anyway, only without names. Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of
   UMAP).
 - UI layout: the map fills the window; the cluster list (left) and the search results and color legend
   (right) are floating panels (`web/src/components/Panel.tsx`: title, count, help, – folds a panel to its title and +
@@ -196,7 +201,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   the points by a label or by another facet's clusters (shading keeps this facet's), shows each
   cluster's spread over them, and for facets lists "unexpected neighbours": pairs among each paper's 10
   nearest in this facet that are least similar in the other (z-scores; chapters of one book skipped).
-  Search matches titles, authors and the names of new methods, or, by meaning, embeds the query with
+  Search is Semantic (the default) or Keyword. Keyword matches titles, authors and the names of new methods; Semantic embeds the query with
   bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity. An optional switch writes
   acronyms in the query out the way the summaries do ('LES' -> 'large-eddy simulation (LES)');
   `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
@@ -242,7 +247,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
   from the old view would sweep every point across the screen.
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
-  API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>`,
+  API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,...>`
+  (a slider move replaces the history entry instead of adding one),
   `/topics[/<topic>[/<subtopic>]]`, and
   `/paper/<attachment key>` for a paper's details. Every part is a lowercase slug (`web/src/lib/slug.ts`: 'Cn2 Profiling &
   Forecasting' -> `cn2-profiling-forecasting`; labels by name, e.g. `color=new-method`; facets by key, `data-and-regime`) and is

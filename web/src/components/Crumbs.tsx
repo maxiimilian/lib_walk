@@ -1,4 +1,4 @@
-// Where the map is in the drill-down: All › opened groups, and what splits the open group next.
+// Where the map is: All › opened groups, and what splits the open group (a top-down split's next level, or the cut's distance).
 import { useShallow } from "zustand/react/shallow";
 import { namesKey } from "../lib/clusterNames";
 import { levelName, levelsOf } from "../lib/model";
@@ -11,7 +11,7 @@ export function Crumbs() {
   // An opened group split by a clustering tree shows its LLM name, if it has one (the level's facet made it).
   const levels = levelsOf(s.D, s.L, s);
   const named = (p: (typeof s.path)[number], d: number) => {
-    const facet = levels[d] ?? s.facet;
+    const facet = s.mode === "flat" ? s.facet : levels[d] ?? s.facet;
     if (s.L[facet]) return "";
     const name = s.names[namesKey(facet, p.members.map(i => m.F.ids[i]))];
     return name ? ` ${name.length > 32 ? name.slice(0, 30) + "…" : name}` : "";
@@ -25,7 +25,7 @@ export function Crumbs() {
           {i === parts.length - 1 ? <b>{p}</b> : <button className="link" onClick={() => goUp(i)}>{p}</button>}
         </span>
       ))}
-      <span className="next">{s.mode === "drill" ? `split by ${levelName(s.D, s.L, m.levelKey).toLowerCase()}` : "flat cut"}</span>
+      <span className="next">{s.mode === "drill" ? `split by ${levelName(s.D, s.L, m.levelKey).toLowerCase()}` : `cut at distance ${m.threshold.toFixed(2)}`}</span>
     </nav>
   );
 }

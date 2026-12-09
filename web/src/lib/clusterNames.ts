@@ -48,6 +48,12 @@ export function unnamed(m: Model | null, s = useStore.getState()): Cluster[] {
   return m.clusters.filter(c => { if (!nameable(c)) return false; const k = clusterKey(m, c); return s.llmUnnamed[k] && !(k in s.llmNames); });
 }
 
+/** The groups on screen the cache has not been asked about yet (it is, NAME_DELAY after the groups stop changing). */
+export function notLookedUp(m: Model | null, s = useStore.getState()): number {
+  if (!m) return 0;
+  return m.clusters.filter(c => { if (!nameable(c)) return false; const k = clusterKey(m, c); return !(k in s.llmNames) && !s.llmUnnamed[k]; }).length;
+}
+
 /** The LLM that names groups: the one the assistant has chosen (⚙ in its panel); null if none is set up or answering. */
 export function namerOf(st = useChat.getState()) {
   const c = choice(st.options, st.settings);

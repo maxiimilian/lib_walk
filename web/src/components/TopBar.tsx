@@ -36,18 +36,19 @@ function SearchBox() {
   return (
     <div className="search">
       <div className="seg small" role="radiogroup" aria-label="Search by">
-        {(["words", "meaning"] as const).map(k => (
+        {(["meaning", "words"] as const).map(k => (
           <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""}
-            onClick={() => submit(text, k, 0)}>{k === "words" ? "Words" : "Meaning"}</button>
+            onClick={() => submit(text, k, 0)}>{k === "words" ? "Keyword" : "Semantic"}</button>
         ))}
       </div>
       <input ref={input} type="search" value={text} placeholder={PLACEHOLDER[kind]} aria-label="Search"
         onChange={e => { setText(e.target.value); submit(e.target.value, kind, kind === "meaning" ? 450 : 120); }}
         onKeyDown={e => { if (e.key === "Enter") submit(text, kind, 0); if (e.key === "Escape") { e.stopPropagation(); input.current?.blur(); } }} />
       <Help>
-        <b>Words</b> finds the text in titles, authors and the names of new methods.<br />
-        <b>Meaning</b> ranks the papers by how close their summary of the map's facet is to your description, so the
-        same query finds different papers in Goal and in Method. Matches are circled on the map. Press / to search.
+        <b>Semantic</b> ranks the papers by how close their summary of the map's facet is in meaning to your
+        description (bge-m3 embeddings), so the same query finds different papers in Goal and in Method.<br />
+        <b>Keyword</b> finds the exact text in titles, authors and the names of new methods.<br />
+        Matches are circled on the map. Press / to search.
       </Help>
     </div>
   );
@@ -123,8 +124,8 @@ export function TopBar() {
         </button>
         <Help label="How to use the map">
           <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
-          click it for the details. Click a group's name on the map or in the cluster list to open it (drill-down) or
-          zoom to it (flat). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
+          click it for the details. Click a group's name on the map or in the cluster list to open it (top-down split) or
+          zoom to it (distance cut, where Split opens it). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
           <b>Keys:</b> Esc goes back a level or closes the pop-up; / starts a search.<br />
           <b>Topics:</b> the topic tree with a plain list of each topic's papers; edit the tree from there.<br />
           <b>Status:</b> what the pipeline has not done yet, Zotero items without a PDF, and papers that are probably in

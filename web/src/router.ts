@@ -1,6 +1,8 @@
 // Keeps the address bar in step with the view, so that every view and every paper has a URL and the
 // browser's back and forward buttons move through them.
-//   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>]
+//   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,..>]
+//                             mode: flat (distance cut) or drill (top-down split); cut: a distance cut's distance per
+//                             level, the whole map's first (empty: that level's default)
 //   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
 //   /tree                     the editor of the topic tree
@@ -28,6 +30,10 @@ function mapUrl(s: State) {
   const q = new URLSearchParams();
   if (s.colorBy) q.set("color", keySlug(s, s.colorBy));
   if (!sameList(s.levels, DEFAULT_LEVELS)) q.set("levels", s.levels.map(k => keySlug(s, k)).join(","));
+  if (s.mode === "flat") {
+    const cuts = [...s.path.map(p => p.cut ?? null), s.threshold];
+    if (cuts.some(t => t !== null)) q.set("cut", cuts.map(t => (t === null ? "" : t.toFixed(4))).join(","));
+  }
   const path = "/" + [s.facet, s.mode, ...s.path.map(p => p.short)].map(slug).join("/");
   return path + query(q);
 }
@@ -80,6 +86,8 @@ function apply() {
     const facet = bySlug(D.facet_order.filter(f => D.facets[f]), segs[0] ?? "", f => f) ?? s.facet;
     const mode: Mode = segs[1] === "flat" || segs[1] === "drill" ? segs[1] : s.mode;
     const levels = q.get("levels")?.split(",").flatMap(x => keyOf(s, x) ?? []) ?? DEFAULT_LEVELS;
+    const cuts = mode === "flat" ? (q.get("cut") ?? "").split(",").map(x => (x && isFinite(+x) ? +x : null)) : [];
+    const cutAt = (d: number) => cuts[d] ?? null;
     const color = q.get("color") ? keyOf(s, q.get("color")!) ?? "" : "";
     const groups = segs.slice(2);
     const before = mapUrl(s);
@@ -87,15 +95,17 @@ function apply() {
     setFacet(facet);
     if (color !== useStore.getState().colorBy) setColorBy(s.L[color] || (D.facets[color] && color !== facet) ? color : "");
     if (!sameList(levels, s.levels) || mode !== s.mode) useStore.setState({ levels, mode, focus: -1 });
-    // Reopen the groups one level at a time, by name.
+    // Reopen the groups one level at a time, by name (a distance cut at that level's distance).
     let path: Crumb[] = [];
     for (const g of groups) {
-      useStore.setState({ path });
+      if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length) });
+      else useStore.setState({ path });
       const c = bySlug(getModel()?.clusters ?? [], g, c => c.short);
       if (!c) break;
-      path = [...path, { name: c.name, short: c.short, members: c.members }];
+      path = [...path, { name: c.name, short: c.short, members: c.members, ...(mode === "flat" ? { cut: cutAt(path.length) } : {}) }];
     }
-    useStore.setState({ path });
+    if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length) });
+    else useStore.setState({ path });
     if (mapUrl(useStore.getState()) !== before) { useStore.setState({ focus: -1 }); showOpenGroup(); }
   } finally {
     applying = false;
@@ -104,11 +114,15 @@ function apply() {
   if (urlOf(useStore.getState()) !== here()) history.replaceState(history.state, "", urlOf(useStore.getState()));
 }
 
+const withoutCut = (url: string) => url.replace(/([?&])cut=[^&]*&?/, "$1").replace(/[?&]$/, "");
+
 function sync() {
   const s = useStore.getState();
   if (!s.D || !s.facet || applying || expectBack) return;
   const url = urlOf(s);
   if (url === here()) return;
+  // Moving the distance slider changes only the cut: one entry, not one per step.
+  if (withoutCut(url) === withoutCut(here())) { history.replaceState(history.state, "", url); return; }
   // Remember whether a paper was opened from a view, so that closing it can go back to that view.
   history.pushState({ fromView: s.dialog && !location.pathname.startsWith("/paper/") }, "", url);
 }
