@@ -3,6 +3,7 @@
 //   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>]
 //   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
+//   /tree                     the editor of the topic tree
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
 // ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
@@ -36,7 +37,7 @@ function topicsUrl(s: State) {
   if (s.topicGroup) q.set("group", s.topicGroup);
   return "/" + ["topics", ...s.topicSel].map(slug).join("/") + query(q);
 }
-const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : mapUrl(s);
+const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "tree" ? "/tree" : mapUrl(s);
 function urlOf(s: State) {
   return s.dialog && s.selected ? paperPath(s.selected) : viewUrl(s);
 }
@@ -56,6 +57,10 @@ function apply() {
       // A paper opens over whatever view is on screen (the default one on a fresh load).
       const id = paperId(D, segs[1] ?? "");
       if (id) useStore.setState({ selected: id, partner: null, dialog: true });
+      return;
+    }
+    if (segs[0] === "tree") {
+      useStore.setState({ dialog: false, page: "tree" });
       return;
     }
     if (segs[0] === "topics") {

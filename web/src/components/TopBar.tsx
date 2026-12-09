@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
 import { setColorBy, setFacet, setQuery, showMapPage, showTopics, useStore } from "../store";
 import { Help } from "./Help";
+import { TypesMenu } from "./TypesMenu";
 
 const PLACEHOLDER = {
   words: "Search titles, authors, new methods…",
@@ -64,7 +65,7 @@ export function TopBar() {
       <div className="seg" role="radiogroup" aria-label="View">
         <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}
           onClick={() => s.page !== "map" && showMapPage()}>Map</button>
-        <button role="radio" aria-checked={s.page === "topics"} className={s.page === "topics" ? "on" : ""}
+        <button role="radio" aria-checked={s.page !== "map"} className={s.page !== "map" ? "on" : ""}
           onClick={() => s.page !== "topics" && showTopics()}>Topics</button>
       </div>
 
@@ -108,6 +109,8 @@ export function TopBar() {
       </>}
 
       <span className="grow" />
+
+      <TypesMenu />
 
       <div className="group toggles">
         <button className={assistant ? "on" : ""} aria-pressed={assistant} onClick={() => setAssistantOpen(!assistant)}>Assistant</button>

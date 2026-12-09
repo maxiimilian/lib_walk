@@ -9,8 +9,7 @@ import {
   countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, UNASSIGNED, valuesOf,
   type FilterKey, type Group,
 } from "../lib/topics";
-import { isShown, setTopicFilters, setTopicGroup, showTopics, toggleTopicFilter, useStore } from "../store";
-import { TypesBox } from "./ClusterPanel";
+import { isShown, setTopicFilters, setTopicGroup, showTopics, showTreeEditor, toggleTopicFilter, useStore } from "../store";
 import { Help } from "./Help";
 
 type Sort = "new" | "old" | "title";
@@ -50,7 +49,8 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
           are under “{UNASSIGNED}”. Edit opens the tree editor; step 3c then reassigns the papers.
         </Help>
         <span className="grow" />
-        <a className="link" href="/tree" title="Edit the topic tree: names, definitions, moving subtopics">Edit</a>
+        <a className="link" href="/tree" title="Edit the topic tree: names, definitions, moving subtopics"
+          onClick={e => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); showTreeEditor(); } }}>Edit</a>
         <button className="link" onClick={() => setOpen(all ? new Set() : new Set(s.tree.map(t => t.name)))}>{all ? "Fold all" : "Unfold all"}</button>
         <button className="icon" aria-label="Hide the topic tree" title="Hide" onClick={onClose}>×</button>
       </div>
@@ -79,7 +79,6 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
         })}
         {(counts.get(UNASSIGNED) ?? 0) > 0 && <li><Node sel={[UNASSIGNED]} label={UNASSIGNED} n={counts.get(UNASSIGNED)!} /></li>}
       </ul>
-      <TypesBox />
       <div className="drawer-foot">
         <button className="primary" onClick={onClose}>Show {listed} {listed === 1 ? "paper" : "papers"}</button>
       </div>

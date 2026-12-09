@@ -5,8 +5,8 @@ This server is the API: it sends the cluster trees and paper data once (/api/dat
 in web/ (React, built with `npm run build`) cuts them, draws and zooms, so every control updates
 instantly. Two modes: a flat cut of the tree at one distance, or drill-down, which splits the papers
 level by level (by topic and contribution labels, another facet's clusters, then this facet's own tree).
-/tree edits the topic tree (topic_tree.md) and lists each subtopic's papers, so it can be fixed from a
-phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (host and port: [server] in the
+The app's /tree page edits the topic tree (topic_tree.md, via /api/tree) and lists each subtopic's papers, so it
+can be fixed from a phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (host and port: [server] in the
 config; from another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address).
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
@@ -30,7 +30,7 @@ from threading import Thread
 
 # config first: it picks the GPUs before torch is imported
 from config import CLUSTER_DIR as OUTPUT_DIR, EMBED_DIR, RENAMES_PATH, cfg, secret
-from flask import Flask, Response, abort, request, send_file, send_from_directory
+from flask import Flask, Response, abort, request, send_from_directory
 import numpy as np
 from scipy.cluster.hierarchy import cophenet, linkage, to_tree
 from scipy.spatial.distance import squareform
@@ -43,7 +43,6 @@ import mcp_server
 from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree_hash, tree_problems
 
 WEB_DIST = Path(__file__).with_name("web") / "dist"  # the UI, built with `npm run build` in web/
-TREE_PAGE = Path(__file__).with_name("tree_editor.html")
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
 TREE_GROUP_MIN = 25      # The tree editor groups a subtopic's papers by goal cluster from this many papers
@@ -279,11 +278,6 @@ def call_tool(name: str):
         return {"error": str(e)}
     text = "\n".join(c.text for c in r.content if c.type == "text")
     return {"error": text} if r.is_error else {"result": text}
-
-
-@app.get("/tree")
-def tree_page():
-    return send_file(TREE_PAGE)
 
 
 @app.get("/api/tree")
