@@ -1,6 +1,7 @@
 // The cluster list (also the legend of the cluster colors), how the papers are clustered, and saving.
 import { useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { clusterKey } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
 import { openCluster, save, setHoverCluster, setLevels, setMode, setSetting, togglePanel, toggleType, useModel, useStore } from "../store";
 import { Help } from "./Help";
@@ -89,7 +90,7 @@ export function ClusterPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({
     D: s.D, facet: s.facet, mode: s.mode, path: s.path, perLevel: s.perLevel, minSize: s.minSize, focus: s.focus,
-    hoverCluster: s.hoverCluster, saveNote: s.saveNote, colorBy: s.colorBy, gravity: s.gravity,
+    hoverCluster: s.hoverCluster, saveNote: s.saveNote, colorBy: s.colorBy, gravity: s.gravity, llmNames: s.llmNames, llm: s.llm,
   })));
   const [adjust, setAdjust] = useState(false);
   const terms = useMemo(() => m && s.D ? m.clusters.map(c => clusterTerms(m.F, s.D!.facets[c.facet] ?? m.F, c.members, 6)) : [], [m, s.D]);
@@ -150,11 +151,25 @@ export function ClusterPanel() {
         <p className="summary">
           {clustered} of {shown} papers in {m.clusters.length} groups{shown - clustered ? `, ${shown - clustered} unclustered` : ""}.
         </p>
+        {!drill && (
+          <p className="summary names">
+            {s.llm.status === "busy" ? `Naming the groups with ${s.llm.model}…`
+              : s.llm.status === "on" ? `Names by ${s.llm.model} from the ${D.facet_names[s.facet].toLowerCase()} summaries; “Name groups” at the bottom right asks for new ones.`
+              : s.llm.status === "off" ? "Start the local Qwen server (start_vllm_qwen.sh) to name new groups." : ""}
+            <Help>
+              In a flat cut, the local LLM can name each group from the summaries of this facet of its most typical papers:
+              press “Name groups” at the bottom right of the map (a few seconds). Names are kept per group of papers and
+              come back by themselves a second after the groups stop changing; a group that changed by only a few papers
+              keeps its name.
+            </Help>
+          </p>
+        )}
       </div>
 
       <ul className="clusters" onMouseLeave={() => setHoverCluster(-1)}>
         {m.clusters.map((c, j) => {
           const t = terms[j] ?? [], labelled = !!c.title, sp = m.cmp ? spread(m.cmp, c.members) : null;
+          const llm = !drill ? s.llmNames[clusterKey(m, s.facet, c)] : undefined;
           const other = c.facet !== s.facet ? `${D.facet_names[c.facet]} terms: ` : "";
           return (
             <li key={c.k} className={`${s.focus === c.k ? "on" : ""}${s.hoverCluster === c.k ? " hot" : ""}`}
@@ -162,9 +177,9 @@ export function ClusterPanel() {
               <span className="dot" style={{ background: c.color }} />
               <div className="cl-body">
                 <div className="cl-name" title={c.definition}>
-                  {labelled ? c.short : <><span className="cl-num">{c.short}</span>{t.slice(0, 3).map(([w]) => w).join(", ")}</>}
+                  {labelled ? c.short : <><span className="cl-num">{c.short}</span>{llm ?? t.slice(0, 3).map(([w]) => w).join(", ")}</>}
                 </div>
-                <div className="cl-terms">{other}{(labelled ? t.slice(0, 4) : t.slice(3)).map(([w]) => w).join(", ")}</div>
+                <div className="cl-terms">{other}{(labelled ? t.slice(0, 4) : llm ? t : t.slice(3)).map(([w]) => w).join(", ")}</div>
                 {sp && sp.total > 0 && (
                   <div className="spread" title={`Spread over ${sp.counts.length} categories (effective ${sp.eff.toFixed(1)}): ` +
                     sp.counts.slice(0, 5).map(([l, n]) => `${m.cmpCats[l].name} ${n}`).join(", ")}>

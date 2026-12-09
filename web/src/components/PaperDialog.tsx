@@ -1,6 +1,7 @@
 // The details of one paper, in a pop-up over the map.
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { llmName } from "../lib/clusterNames";
 import { intentOf } from "../lib/labels";
 import { closePaper } from "../router";
 import { findSimilar, isShown, openPaper, showOnMap, useModel, useStore } from "../store";
@@ -56,7 +57,7 @@ export function PaperDialog() {
               )}
               {k >= 0 && m && (
                 <span className="chip" style={{ ["--c" as string]: m.clusters[k].color }} title="Its group on the map">
-                  <i />{m.clusters[k].name}
+                  <i />{llmName(m, m.clusters[k]) ?? m.clusters[k].name}
                 </span>
               )}
             </div>

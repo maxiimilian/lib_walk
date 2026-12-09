@@ -34,6 +34,7 @@ from scipy.spatial.distance import squareform
 from sentence_transformers import SentenceTransformer
 
 from acronyms import build_acronyms, expand
+import cluster_labels
 from components import current_components, load_components
 import mcp_server
 from step_2_build_vocab import VOCAB_PATH
@@ -186,6 +187,33 @@ def search():
         query = encoder.encode(q, normalize_embeddings=True)
         return {"scores": np.round((emb @ query).astype(float), 4).tolist(), "query": q}
     return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
+
+
+@app.get("/api/cluster-labels")
+def cluster_labels_status():
+    """Whether cluster names can be asked for: the LLM of llm.py (the local Qwen) answers."""
+    return cluster_labels.status()
+
+
+@app.post("/api/cluster-labels")
+def cluster_labels_names():
+    """Names for the clusters of a flat cut, {facet, clusters: [[paper id, ...], ...], cached_only} -> {labels: [name or null]}.
+
+    cached_only answers from the cache alone (also while the LLM is down); otherwise the LLM names the rest.
+    """
+    body = request.get_json(silent=True) or {}
+    facet, clusters = body.get("facet"), body.get("clusters")
+    if facet not in embeddings or not isinstance(clusters, list) or len(clusters) > 200:
+        abort(400)
+    clusters = [[i for i in c if i in library] for c in clusters]
+    if body.get("cached_only"):
+        return {"labels": cluster_labels.cached_names(facet, clusters)}
+    if not cluster_labels.status()["available"]:
+        abort(503)
+    texts = {i: facet_text(library[i], facet) for c in clusters for i in c}
+    terms = {i: [t for vf in FACET_TERMS[facet] for t in library[i]["terms"][vf]] for i in row_of[facet]}
+    return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts, embeddings[facet],
+                                                   row_of[facet], terms)}
 
 
 @app.get("/api/bridges")

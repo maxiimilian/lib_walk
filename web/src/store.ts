@@ -37,6 +37,9 @@ type State = {
   panels: Record<Panel, boolean>;
   view: ViewRequest;
   saveNote: string;
+  // LLM names of flat clusters by membership (lib/clusterNames.ts), and whether the server's LLM answers
+  llmNames: Record<string, string>; llmUnnamed: Record<string, true>;  // the second: not in the server's cache either
+  llm: { status: "unknown" | "off" | "on" | "busy"; model: string };
 };
 
 const TYPES_KEY = "hidden-item-types";
@@ -59,6 +62,7 @@ const initial: State = {
   panels: { clusters: typeof window === "undefined" || window.innerWidth >= 760, legend: true, neighbours: false, results: false },
   view: { seq: 0, ids: null },
   saveNote: "",
+  llmNames: {}, llmUnnamed: {}, llm: { status: "unknown", model: "" },
 };
 
 export const useStore = create<State>(() => initial);

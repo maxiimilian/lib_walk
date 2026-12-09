@@ -1,6 +1,7 @@
 // The paper map: each facet's 2-D UMAP layout, drawn on a canvas with cluster shading, zoom and pan.
 import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { llmName } from "../lib/clusterNames";
 import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
 import { openCluster, openPaper, showAll, useModel, useStore } from "../store";
 
@@ -14,7 +15,7 @@ export function MapView() {
   const m = useModel();
   const st = useStore(useShallow(s => ({
     D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
-    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view,
+    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode,
   })));
   const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
 
@@ -209,7 +210,8 @@ export function MapView() {
         let x = 0, y = 0;
         c.members.forEach(i => { x += pos[2 * i]; y += pos[2 * i + 1]; });
         const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
-        const text = c.short.length > 28 ? c.short.slice(0, 26) + "…" : c.short;
+        const name = llmName(m, c) ?? c.short;  // st.llmNames re-renders the map when names arrive
+        const text = name.length > 34 ? name.slice(0, 32) + "…" : name;
         const w = ctx.measureText(text).width + 22, box = [sx - w / 2, sy - 10, sx + w / 2, sy + 10];
         if (!free(box)) continue;
         taken.push(box);

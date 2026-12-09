@@ -160,6 +160,14 @@ output already exists, so they can be stopped and rerun.
   component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart. Clicking a paper opens the same
   pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
+- Group names in flat cuts (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`): the local Qwen
+  names a group in 2-5 words from the facet summaries of its 10 papers nearest the centre plus its typical vocabulary
+  terms (tf-idf against the facet), through `llm.py` (so `LLM_PROVIDER=openrouter` would switch it; not enabled). Names
+  are cached by facet and members in `data/6_clusters/llm_labels.json` (reset when the prompt changes); a group within
+  Jaccard 0.8 of a named one keeps its name. A second after the groups stop changing the browser asks the cache only;
+  the LLM runs only from the "Name N groups" button at the bottom right of the map (spinner meanwhile), about 0.8 s
+  per new group on one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
+  label took 5 times as long without better names, so the answer is the label alone.
 - Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
   from the old view would sweep every point across the screen.
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
