@@ -86,5 +86,7 @@ allowed_hosts = []                    # other names clients reach it by (Host he
 library_id = ""                       # numeric user or group id; empty: the user id from paths.zotero_db
 library_type = "user"                 # or "group"
 api_key_env = "ZOTERO_API_KEY"        # a key from https://www.zotero.org/settings/keys, with write access for step 6
-collection = "Topic tree (auto)"      # top-level collection step 6 maintains; its contents are overwritten each run
-include_secondary = false             # also file papers under their secondary subtopics
+# Top-level collections step 6 maintains; their contents are overwritten on every run.
+topic_collection = "Topic tree (auto)"
+component_collection = "Model components (auto)"
+include_secondary = true              # also file papers under their secondary subtopics

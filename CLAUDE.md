@@ -70,7 +70,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 | 3c | `step_3c_topics.py [--draft] [--limit N]` | `topic_tree.md` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
 | 3d | `step_3d_components.py [--limit N]` | `components.md` + summaries + contributions → `data/4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
-| 6 | `step_6_zotero_collections.py [--dry-run]` | `topic_tree.md` + step 3c topics → the Zotero collection "Topic tree (auto)" (web API) | `ZOTERO_API_KEY` with write access |
+| 6 | `step_6_zotero_collections.py [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
 - LLM steps (2, 3, 3b, 3c, 3d) and the cluster names call the model through `llm.py`, set in `[llm]` of the config:
@@ -119,16 +119,19 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
   for the library on GPU 2). Like step 3c, any edit to `components.md` makes every label stale. Step 5 and the MCP
   server read `data/4_components` directly (no step 4 rerun), so restart them after step 3d.
-- Step 6 mirrors the topic tree in Zotero through the web API (`zotero_api.py`, pyzotero): a top-level collection
-  (`zotero.collection`) with a subcollection per topic and per subtopic, each paper's parent item under its main
-  subtopic (current names, as in the app; `include_secondary` adds secondary ones). The collection belongs to the
-  pipeline: each run makes it match (creates and deletes subcollections inside it, moves items between them) and
-  touches nothing else; items keep every other collection (checked on the first run: all 1232 items with
-  collections kept them). Writes are batched 50 items per request as partial updates (key, version, collections);
+- Step 6 mirrors two things in Zotero through the web API (`zotero_api.py`, pyzotero), each as a top-level collection:
+  the topic tree (`zotero.topic_collection`: a subcollection per topic and per subtopic, each paper's parent item under
+  its subtopic and, with `include_secondary` (on), its secondary ones; current names, as in the app) and the model
+  components (`zotero.component_collection`: one subcollection per component of `components.md`, papers under their
+  main and secondary components, not split by intent; papers on no component are not filed). The collections belong
+  to the pipeline: each run makes them match (creates and deletes subcollections inside them, moves items between
+  them) and touches nothing else; items keep every other collection (checked after both runs: all 1232 items with
+  collections kept them). Both are planned in one pass (`plan()` over a list of `Mirror`s), since two passes would
+  update the same items twice with stale versions. Writes are batched 50 items per request as partial updates (key, version, collections);
   items changed in Zotero meanwhile are refused by the API and left for the next run. Collections are deleted one at a
   time, since pyzotero's multi-delete sends an object's version where the API wants the library's. The planning
-  (`plan()`) is pure and tested; a rerun without changes writes nothing. First run: 36 collections, 1013 items,
-  1.5 min. The user id comes from the local zotero.sqlite when `zotero.library_id` is empty.
+  (`plan()`) is pure and tested; a rerun without changes writes nothing. Topic tree: 36 collections, 1013 items;
+  components: 16 collections, 445 items. The user id comes from the local zotero.sqlite when `zotero.library_id` is empty.
 - Step 4 caches embeddings by model and text (`data/5_embeddings/embedding_cache.npz`) and recomputes a facet only
   when its papers or summaries changed (a hash in the npz): a run without new papers takes seconds; embedding the
   library takes ~4 min on this machine's CPUs and ~30 min on 2 cores.

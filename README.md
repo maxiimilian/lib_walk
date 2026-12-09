@@ -48,7 +48,7 @@ uv run python mcp_server.py --http     # MCP for other LLMs on [mcp] host:port/m
 | 3c `step_3c_topics.py` | Topic and subtopic from `topic_tree.md` (`--draft` proposes a first tree) |
 | 3d `step_3d_components.py` | Model components from `components.md` |
 | 4 `step_4_embed.py` | bge-m3 embeddings (cached), consensus clustering trees and 2-D layouts per facet |
-| 6 `step_6_zotero_collections.py` | The topic tree as a Zotero collection, "Topic tree (auto)", kept up to date through the web API (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside that collection. |
+| 6 `step_6_zotero_collections.py` | The topic tree and the model components as Zotero collections, "Topic tree (auto)" and "Model components (auto)", kept up to date through the web API (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside these collections. |
 | 5 `step_5_cluster_ui.py` | The web app and its API |
 
 Restart the web app and the MCP server after steps 3c, 3d or 4, so they read the new data. On a public server set
