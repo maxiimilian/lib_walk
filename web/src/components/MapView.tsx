@@ -1,7 +1,7 @@
 // The paper map: each facet's 2-D UMAP layout, drawn on a canvas with cluster shading, zoom and pan.
 import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { llmName } from "../lib/clusterNames";
+import { groupLabel, llmName } from "../lib/clusterNames";
 import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
 import { openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
 
@@ -276,7 +276,7 @@ export function MapView() {
       const { m, st } = live.current;
       if (i < 0 || !m) { tip.hidden = true; return; }
       const p = st.D!.papers[m.F.ids[i]], k = m.labels[i];
-      const parts = [p.byline, k >= 0 ? m.clusters[k].short : ""];
+      const parts = [p.byline, k >= 0 ? groupLabel(m, m.clusters[k]) : ""];
       if (m.cmp && m.cmp[i] >= 0) parts.push(m.cmpCats[m.cmp[i]].short);
       tip.replaceChildren(Object.assign(document.createElement("b"), { textContent: p.title }),
         Object.assign(document.createElement("span"), { textContent: parts.filter(Boolean).join(" · ") }));

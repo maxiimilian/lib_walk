@@ -3,6 +3,7 @@
 import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen } from "../assistant/chat";
 import { HIDDEN } from "../lib/model";
+import { groupLabel } from "../lib/clusterNames";
 import { NOISE } from "../lib/labels";
 import {
   clearPicked, clearSearch, clickPaper, isShown, loadNeighbours, openPaper, setColorBy, setLegendCat, setSetting, runSearch, showPicked,
@@ -44,7 +45,7 @@ export function ResultsPanel() {
             <li key={r.id} className={`${s.selected === r.id ? "on" : ""}${s.picked.includes(r.id) ? " picked" : ""}`}
               onClick={e => clickPaper(e, r.id, () => openPaper(r.id, { zoom: true }))}>
               <span className="dot" style={{ background: k >= 0 ? m.clusters[k].color : NOISE, opacity: k === HIDDEN ? 0.35 : 1 }}
-                title={k >= 0 ? `Group ${m.clusters[k].short}` : k === HIDDEN ? "Outside the open group" : "Unclustered"} />
+                title={k >= 0 ? `Group ${groupLabel(m, m.clusters[k])}` : k === HIDDEN ? "Outside the open group" : "Unclustered"} />
               <div className="res-body">
                 <div className="res-title">{p.title}</div>
                 <div className="res-by">{p.byline}</div>

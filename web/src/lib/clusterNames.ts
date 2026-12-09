@@ -35,6 +35,13 @@ export function llmName(m: Model, c: Cluster, s = useStore.getState()): string |
   return nameable(c) ? s.llmNames[clusterKey(m, c)] : undefined;
 }
 
+/** A group as text for tooltips and the like: its number with its LLM name if it has one ('4 · Deep learning ...'),
+ * else its own short name (a label's, or the number). */
+export function groupLabel(m: Model, c: Cluster, s = useStore.getState()): string {
+  const name = llmName(m, c, s);
+  return name ? `${c.short} · ${name}` : c.short;
+}
+
 /** The groups on screen the cache had no name for, so the button can offer to name them. */
 export function unnamed(m: Model | null, s = useStore.getState()): Cluster[] {
   if (!m) return [];
