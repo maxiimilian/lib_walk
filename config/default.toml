@@ -95,3 +95,7 @@ api_key_env = "ZOTERO_API_KEY"        # a key from https://www.zotero.org/settin
 topic_collection = "Topic tree (auto)"
 component_collection = "Model components (auto)"
 include_secondary = true              # also file papers under their secondary subtopics
+# The app's "Project" menu: the subcollections of this collection are your paper projects. Highlights a project's
+# papers and adds papers to it, live through the API (the server needs the key). Path by name; case, spaces and
+# underscores do not matter.
+projects_root = "Projects/2022_PhD/_Papers_Projects"

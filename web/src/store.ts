@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { ApiError, loadData, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair } from "./api";
+import {
+  addToProject, ApiError, listProjects, loadData, projectItems, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair,
+  type Project,
+} from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
 import { clampThreshold, computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
 import { validSelection, type FilterKey, type Filters, type Group } from "./lib/topics";
@@ -40,6 +43,9 @@ type State = {
   // LLM names of flat clusters by membership (lib/clusterNames.ts), and whether the server's LLM answers
   llmNames: Record<string, string>; llmUnnamed: Record<string, true>;  // the second: not in the server's cache either
   llm: { status: "unknown" | "off" | "on" | "busy"; model: string };
+  // Paper projects (Zotero collections under zotero.projects_root): the list, and the one whose papers are highlighted
+  projects: { available: boolean; reason: string; root: string; list: Project[] };
+  project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
 };
 
 const TYPES_KEY = "hidden-item-types";
@@ -63,6 +69,7 @@ const initial: State = {
   view: { seq: 0, ids: null },
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, llm: { status: "unknown", model: "" },
+  projects: { available: false, reason: "", root: "", list: [] }, project: null,
 };
 
 export const useStore = create<State>(() => initial);
@@ -103,6 +110,49 @@ export function init(D: Data) {
   const facet = D.facet_order.find(f => D.facets[f])!;
   set({ D, L: buildLabels(D), facet });
   showOpenGroup();
+  loadProjects();
+}
+
+// ---------- paper projects ----------
+const PROJECT_KEY = "highlight-project";
+
+/** The projects under zotero.projects_root; reselects the one this browser had highlighted. */
+export async function loadProjects() {
+  try {
+    const r = await listProjects();
+    set({ projects: { available: r.available, reason: r.reason ?? "", root: r.root ?? "", list: r.projects } });
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(PROJECT_KEY); } catch { /* no storage */ }
+    if (saved && r.projects.some(p => p.key === saved)) await selectProject(saved);
+  } catch {
+    set({ projects: { available: false, reason: "The server did not answer.", root: "", list: [] } });
+  }
+}
+
+/** Highlight a project's papers (null: none); remembered in this browser. */
+export async function selectProject(key: string | null) {
+  try { if (key) localStorage.setItem(PROJECT_KEY, key); else localStorage.removeItem(PROJECT_KEY); } catch { /* no storage */ }
+  const p = get().projects.list.find(x => x.key === key);
+  if (!p) { set({ project: null }); return; }
+  set({ project: { key: p.key, name: p.name, ids: null } });
+  const { items } = await projectItems(p.key);
+  const inside = new Set(items), D = get().D!;
+  const ids = new Set(Object.keys(D.papers).filter(id => inside.has(D.papers[id].zotero_key)));
+  if (get().project?.key === p.key) set({ project: { ...p, ids } });
+}
+
+/** Add a paper to the highlighted project's collection in Zotero; every attachment of its item joins the highlight. */
+export async function addPaperToProject(id: string): Promise<string> {
+  const pr = get().project, D = get().D!;
+  if (!pr) return "";
+  const res = await addToProject(pr.key, id);
+  const item = D.papers[id].zotero_key, now = get().project;
+  if (now?.key === pr.key && now.ids) {
+    const ids = new Set(now.ids);
+    Object.keys(D.papers).forEach(k => { if (D.papers[k].zotero_key === item) ids.add(k); });
+    set({ project: { ...now, ids } });
+  }
+  return res.message;
 }
 
 /** Fetch the library again, e.g. after the tree editor renamed topics; keeps the view where the names allow. */

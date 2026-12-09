@@ -143,6 +143,7 @@ function viewNote() {
     if (f.length) parts.push(`list filtered by ${f.join("; ")}`);
     if (s.topicGroup) parts.push(`grouped by ${s.topicGroup}`);
     if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
+    if (s.project?.ids) parts.push(`highlighted paper project: ${s.project.name} (${s.project.ids.size} papers)`);
     if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
     return `\n\n<view>${parts.join("\n")}</view>`;
   }
@@ -152,6 +153,7 @@ function viewNote() {
   else parts.push(`flat clusters: ${m.clusters.slice(0, 20).map(c => `${c.short}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   if (s.colorBy) parts.push(`colored by: ${s.L[s.colorBy]?.name ?? s.D.facet_names[s.colorBy] + " clusters"}`);
   if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
+  if (s.project?.ids) parts.push(`highlighted paper project: ${s.project.name} (${s.project.ids.size} papers, ringed on the map)`);
   if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
   return `\n\n<view>${parts.join("\n")}</view>`;
 }

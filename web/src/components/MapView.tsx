@@ -15,7 +15,7 @@ export function MapView() {
   const m = useModel();
   const st = useStore(useShallow(s => ({
     D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
-    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode,
+    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project,
   })));
   const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
 
@@ -185,6 +185,12 @@ export function MapView() {
       }
       ctx.globalAlpha = 1;
       if (matches) for (const i of matches) if (m.labels[i] >= -1) ring(i, r + 3, ink, 1.5);
+      // The highlighted paper project: its own color, without dimming the rest, so it combines with a search.
+      const proj = st.project?.ids;
+      if (proj) {
+        const accent = css("--accent");
+        proj.forEach(id => { const i = m.F.row.get(id); if (i !== undefined && m.labels[i] >= -1) ring(i, r + 2, accent, 2.5); });
+      }
       if (selected >= 0 && partner >= 0) {
         const [ax, ay] = toScreen(pos[2 * selected], pos[2 * selected + 1]), [bx, by] = toScreen(pos[2 * partner], pos[2 * partner + 1]);
         ctx.setLineDash([6, 4]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5;

@@ -114,3 +114,19 @@ export async function nameClusters(facet: string, clusters: string[][], cachedOn
   if (!r.ok) throw new ApiError(r.status, `${r.status}`);
   return (await r.json()).labels;
 }
+
+/** Paper projects: the Zotero collections under zotero.projects_root, read live through the server. */
+export type Project = { key: string; name: string };
+export const listProjects = () =>
+  getJson<{ available: boolean; reason?: string; root?: string; projects: Project[] }>("/api/projects");
+/** Zotero item keys of a project's papers (its subcollections included). */
+export const projectItems = (key: string) => getJson<{ items: string[] }>(`/api/projects/${encodeURIComponent(key)}`);
+
+export async function addToProject(key: string, paper: string): Promise<{ added: boolean; message: string }> {
+  const r = await fetch(`/api/projects/${encodeURIComponent(key)}/add`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paper }),
+  });
+  const res = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiError(r.status, res.error ?? `Adding failed (${r.status})`);
+  return res;
+}

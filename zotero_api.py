@@ -91,7 +91,40 @@ def items(keys: list[str]) -> list[dict]:
     return [it for part in chunks(sorted(set(keys))) for it in zot.items(itemKey=",".join(part), limit=BATCH)]
 
 
+def collection_paths(colls: list[dict]) -> dict[str, str]:
+    """Each collection's path of names from the top ('Projects/2022_PhD/_Papers_Projects')."""
+    by_key = {c["key"]: c for c in colls}
+
+    def path(c: dict) -> str:
+        parent = by_key.get(c["data"]["parentCollection"] or "")
+        return (path(parent) + "/" if parent else "") + c["data"]["name"]
+    return {c["key"]: path(c) for c in colls}
+
+
+def find_collection(colls: list[dict], path: str) -> dict | None:
+    """The collection at a path of names; case, spaces and underscores do not matter."""
+    norm = lambda p: "/".join("".join(ch for ch in part.casefold() if ch.isalnum()) for part in p.strip("/").split("/"))
+    paths = collection_paths(colls)
+    return next((c for c in colls if norm(paths[c["key"]]) == norm(path)), None)
+
+
+def collection_item_keys(key: str) -> list[str]:
+    """Top-level items of a collection."""
+    zot = client()
+    return [it["key"] for it in zot.everything(zot.collection_items_top(key, limit=100))]
+
+
 # ---------- writing ----------
+def add_to_collection(collection: str, item_key: str) -> bool:
+    """Put an item into a collection as well, keeping its other collections; False if it was there already."""
+    zot = client()
+    item = zot.item(item_key)
+    if collection in item["data"]["collections"]:
+        return False
+    zot.addto_collection(collection, item)
+    return True
+
+
 def create_collections(specs: list[dict]) -> list[str]:
     """Create collections ({name, parentCollection}); returns their keys in the same order."""
     keys = []

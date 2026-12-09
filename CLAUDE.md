@@ -211,6 +211,15 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   the LLM runs only from the "Name N groups" button at the bottom right of the map (spinner meanwhile), about 0.8 s
   per new group on one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
   label took 5 times as long without better names, so the answer is the label alone.
+- Paper projects (`web/src/components/ProjectMenu.tsx`, `/api/projects*`): the collections directly under
+  `zotero.projects_root` (here `Projects/2022_PhD/_Papers_Projects`; matched ignoring case, spaces and underscores) are
+  your paper projects. The "Project" menu in the top bar highlights one: its papers (the collection and its
+  subcollections, read live through the web API, collection list cached for a minute) get an accent ring on the map
+  that does not dim the rest, a tag in the topic list with an "Only <project>" switch, and the assistant is told. The
+  paper pop-up then shows "In <project>" or "Add to <project>", which adds the paper's parent item to that collection
+  (its other collections stay). The choice is remembered per browser. Needs `ZOTERO_API_KEY` in the server's
+  environment; without it the menu explains why it is off. Top bar at 1440 px: below 1600 px the brand, the "Color"
+  label and the Assistant button's text are hidden so search keeps ~250 px.
 - Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
   from the old view would sweep every point across the screen.
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
@@ -271,7 +280,7 @@ password), `docker` (paths in the containers). Sections: `paths`, `devices` (CUD
 explicit environment variable wins), `llm`, `embed`, `docling`, `docling_serve` and `vllm` (read by the start
 scripts through `config.py shell <section>`), `server` (host, port, optional basic auth when the variable in
 `password_env` is set, `cluster_names`), `mcp`, `zotero` (web API: metadata source, library, key variable,
-collection names, include_secondary). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
+collection names, include_secondary, projects_root). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run python config.py` prints the merged settings.
 
 Docker (optional, `docker-compose.yml`, `docker/Dockerfile`): one CPU image (3 GB) for the UI (`ui`), the MCP server

@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
 import { setColorBy, setFacet, setQuery, showMapPage, showTopics, useStore } from "../store";
 import { Help } from "./Help";
+import { ProjectMenu } from "./ProjectMenu";
 import { TypesMenu } from "./TypesMenu";
 
 const PLACEHOLDER = {
@@ -90,7 +91,7 @@ export function TopBar() {
         <div className="group">
           <label className="select">
             <span>Color</span>
-            <select value={s.colorBy} onChange={e => setColorBy(e.target.value)}>
+            <select value={s.colorBy} onChange={e => setColorBy(e.target.value)} aria-label="Color">
               <option value="">by cluster</option>
               <optgroup label="Labels">
                 {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>by {l.name.toLowerCase()}</option>)}
@@ -110,10 +111,14 @@ export function TopBar() {
 
       <span className="grow" />
 
+      <ProjectMenu />
       <TypesMenu />
 
       <div className="group toggles">
-        <button className={assistant ? "on" : ""} aria-pressed={assistant} onClick={() => setAssistantOpen(!assistant)}>Assistant</button>
+        <button className={`assistant-btn${assistant ? " on" : ""}`} aria-pressed={assistant} aria-label="Assistant" title="Assistant"
+          onClick={() => setAssistantOpen(!assistant)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" /></svg><span>Assistant</span>
+        </button>
         <Help label="How to use the map">
           <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
           click it for the details. Click a group's name on the map or in the cluster list to open it (drill-down) or

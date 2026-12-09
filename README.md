@@ -54,7 +54,9 @@ uv run python mcp_server.py --http     # MCP for other LLMs on [mcp] host:port/m
 | 6 `step_6_zotero_collections.py` | The topic tree and the model components as Zotero collections, "Topic tree (auto)" and "Model components (auto)", kept up to date through the web API (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside these collections. |
 | 5 `step_5_cluster_ui.py` | The web app and its API |
 
-Restart the web app and the MCP server after steps 3c, 3d or 4, so they read the new data. On a public server set
+Restart the web app and the MCP server after steps 3c, 3d or 4, so they read the new data. Start the web app with
+`ZOTERO_API_KEY` set to use the "Project" menu: it highlights the papers of one of your paper projects (the
+collections under `zotero.projects_root`) and adds papers to it. On a public server set
 `CLUSTER_UI_PASSWORD`: the app then asks for it (user `zotero`, `[server] user`).
 
 ## Docker (optional)

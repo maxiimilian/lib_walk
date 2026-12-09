@@ -88,7 +88,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 
 /** `inTopic`: the list is one topic's, so the paper's subtopic is named without it. */
 function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; showTopic: boolean; inTopic?: string; on: boolean }) {
-  const L = useStore(s => s.L);
+  const L = useStore(s => s.L), project = useStore(s => s.project);
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const compColor = (name: string) => L["@component"]?.cats.find(x => x.name === name)?.color;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
@@ -104,6 +104,7 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
         <span className="pl-meta">{meta}</span>
         {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
         <span className="pl-tags">
+          {project?.ids?.has(id) && <span className="tag project"><i />{project.name}</span>}
           {intent && <span className="tag" style={{ ["--c" as string]: intent.color }}><i />{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</span>}
           {k?.main && <span className="tag comp" style={{ ["--c" as string]: compColor(k.main) }} title={k.about}>
             <i />{k.main}{k.secondary.length > 0 && <em> · also {k.secondary.join(", ")}</em>}
@@ -292,7 +293,8 @@ function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group
 }
 
 export function TopicsView() {
-  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup })));
+  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project })));
+  const [onlyProject, setOnlyProject] = useState(false);
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
   const [text, setText] = useState("");
@@ -306,14 +308,14 @@ export function TopicsView() {
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
-      if (!isShown(id)) continue;
+      if (!isShown(id) || (onlyProject && s.project?.ids && !s.project.ids.has(id))) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
       if (q && ![p.title, ...p.authors, p.venue ?? "", p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, text]);
+  }, [s.D, s.sel, s.hidden, text, onlyProject, s.project]);
   const { main, also } = useMemo(() => {
     const cmp = (a: Entry, b: Entry) => COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
@@ -375,6 +377,9 @@ export function TopicsView() {
               {(chipped > 0 || typed > 0) && <span className="faint"> ({chipped + typed} filtered out)</span>}
               {hiddenNames.length > 0 && <span className="faint"> · {hiddenNames.join(", ")} hidden</span>}
             </span>
+            {s.project?.ids && (
+              <label className="te-toggle"><input type="checkbox" checked={onlyProject} onChange={e => setOnlyProject(e.target.checked)} /> Only {s.project.name}</label>
+            )}
             <input type="search" value={text} placeholder="Filter by title, author, venue…" aria-label="Filter the list by words"
               onChange={e => setText(e.target.value)}
               onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setText(""); } }} />

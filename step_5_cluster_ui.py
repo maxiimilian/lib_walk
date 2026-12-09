@@ -27,6 +27,7 @@ import json
 from pathlib import Path
 import re
 from threading import Thread
+import time
 
 # config first: it picks the GPUs before torch is imported
 from config import CLUSTER_DIR as OUTPUT_DIR, EMBED_DIR, RENAMES_PATH, cfg, secret
@@ -186,6 +187,88 @@ def cluster_labels_names():
     terms = {i: facet_terms(library[i], facet) for i in row_of[facet]}
     return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts, embeddings[facet],
                                                    row_of[facet], terms)}
+
+
+# ---------- paper projects: collections under zotero.projects_root, live through the Zotero web API ----------
+_collections = {"at": 0.0, "list": []}
+
+
+def project_tree() -> tuple[dict | None, list[dict], dict[str, list[str]]]:
+    """The root collection, its child collections (the projects) and each project's descendants (itself included)."""
+    import zotero_api
+    if time.time() - _collections["at"] > 60:  # a minute is fresh enough; new projects show up after it
+        _collections.update(at=time.time(), list=zotero_api.collections())
+    colls = _collections["list"]
+    root = zotero_api.find_collection(colls, cfg.zotero.projects_root)
+    if not root:
+        return None, [], {}
+    kids = {}
+    for c in colls:
+        kids.setdefault(c["data"]["parentCollection"] or "", []).append(c)
+    projects, below = sorted(kids.get(root["key"], []), key=lambda c: c["data"]["name"].casefold()), {}
+    for p in projects:
+        todo, below[p["key"]] = [p["key"]], []
+        while todo:
+            k = todo.pop()
+            below[p["key"]].append(k)
+            todo += [c["key"] for c in kids.get(k, [])]
+    return root, projects, below
+
+
+def projects_unavailable() -> str:
+    import zotero_api
+    if not cfg.zotero.projects_root:
+        return "No zotero.projects_root in the config."
+    if not zotero_api.api_key():
+        return f"The server has no Zotero API key ({cfg.zotero.api_key_env})."
+    return ""
+
+
+@app.get("/api/projects")
+def projects():
+    """The paper projects: the collections under zotero.projects_root."""
+    if reason := projects_unavailable():
+        return {"available": False, "reason": reason, "projects": []}
+    try:
+        root, ps, _ = project_tree()
+    except Exception as e:
+        return {"available": False, "reason": f"Zotero did not answer: {e}", "projects": []}
+    if not root:
+        return {"available": False, "reason": f"No collection '{cfg.zotero.projects_root}' in the library.", "projects": []}
+    return {"available": True, "root": cfg.zotero.projects_root,
+            "projects": [{"key": p["key"], "name": p["data"]["name"]} for p in ps]}
+
+
+@app.get("/api/projects/<key>")
+def project_items(key: str):
+    """Zotero item keys of a project's papers, its subcollections included."""
+    import zotero_api
+    if projects_unavailable():
+        abort(503)
+    _, ps, below = project_tree()
+    if key not in below:
+        abort(404)
+    items = sorted({k for c in below[key] for k in zotero_api.collection_item_keys(c)})
+    return {"key": key, "items": items}
+
+
+@app.post("/api/projects/<key>/add")
+def project_add(key: str):
+    """Add a paper (its Zotero item) to a project's collection; its other collections stay."""
+    import zotero_api
+    if projects_unavailable():
+        abort(503)
+    paper = (request.get_json(silent=True) or {}).get("paper")
+    _, ps, below = project_tree()
+    if key not in below or paper not in library or not library[paper].get("item_type"):
+        abort(400)
+    name = next(p["data"]["name"] for p in ps if p["key"] == key)
+    try:
+        added = zotero_api.add_to_collection(key, library[paper]["zotero_key"])
+    except Exception as e:
+        return {"error": f"Zotero refused: {e}"}, 502
+    return {"item": library[paper]["zotero_key"], "added": added,
+            "message": f"Added to {name}." if added else f"Already in {name}."}
 
 
 @app.get("/api/bridges")
