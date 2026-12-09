@@ -245,7 +245,31 @@ export function toggleType(key: string) {
 }
 export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
 
-export const setSetting = (patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) => set(patch);
+// ---------- each opened group of a distance cut keeps its own distance, remembered in this browser ----------
+const CUTS_KEY = "group-cuts", MAX_CUTS = 300;
+let groupCuts: Record<string, number> = {};  // by groupCutKey, oldest first
+try { groupCuts = JSON.parse(localStorage.getItem(CUTS_KEY) ?? "{}") ?? {}; } catch { /* no storage */ }
+/** A group by its facet and papers (rows of the facet), so it is found again however it was reached. */
+function groupCutKey(facet: string, members: number[]) {
+  let h = 2166136261;
+  for (const i of [...members].sort((a, b) => a - b)) { h ^= i; h = Math.imul(h, 16777619); }
+  return `${facet}:${members.length}:${(h >>> 0).toString(16)}`;
+}
+function rememberCut(s: State, threshold: number | null) {
+  const open = s.path.at(-1);
+  if (s.mode !== "flat" || !open) return;
+  const key = groupCutKey(s.facet, open.members);
+  delete groupCuts[key];
+  if (threshold !== null) groupCuts[key] = threshold;
+  const keys = Object.keys(groupCuts);
+  keys.slice(0, Math.max(0, keys.length - MAX_CUTS)).forEach(k => delete groupCuts[k]);
+  try { localStorage.setItem(CUTS_KEY, JSON.stringify(groupCuts)); } catch { /* no storage: kept until the page reloads */ }
+}
+
+export function setSetting(patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) {
+  if (patch.threshold !== undefined) rememberCut(get(), patch.threshold);
+  set(patch);
+}
 
 /** A click on a group: in a distance cut it zooms to the group (again: back), in a top-down split it opens it. */
 export function openCluster(k: number) {
@@ -259,7 +283,7 @@ export function openCluster(k: number) {
   }
   splitCluster(k);
 }
-/** Open a group: the map shows only its papers, split again (a distance cut starts at a default distance of its own). */
+/** Open a group: the map shows only its papers, split again (a distance cut at a distance of its own). */
 export function splitCluster(k: number) {
   const m = getModel(), s = get();
   if (!m) return;
@@ -267,7 +291,9 @@ export function splitCluster(k: number) {
   if (c.members.length < 2) return;
   const crumb: Crumb = { name: c.name, short: c.short, members: c.members };
   if (s.mode === "flat") crumb.cut = s.threshold;
-  set({ path: [...s.path, crumb], focus: -1, hoverCluster: -1, ...(s.mode === "flat" ? { threshold: null } : {}) });
+  // A distance cut starts the group at the distance it had last time, else at its default.
+  const threshold = groupCuts[groupCutKey(s.facet, c.members)] ?? null;
+  set({ path: [...s.path, crumb], focus: -1, hoverCluster: -1, ...(s.mode === "flat" ? { threshold } : {}) });
   showOpenGroup();
 }
 export function goUp(level: number) {
