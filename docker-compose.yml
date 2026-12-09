@@ -9,7 +9,7 @@
 x-app: &app
   build: { context: ., dockerfile: docker/Dockerfile }
   image: zotero-cluster
-  user: "${UID:-1000}:${GID:-1000}"
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   environment:
     ZC_CONFIG: ${ZC_CONFIG:-docker}
     CLUSTER_UI_PASSWORD: ${CLUSTER_UI_PASSWORD:-}

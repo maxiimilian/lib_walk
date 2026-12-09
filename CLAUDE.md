@@ -51,13 +51,15 @@ only, one facet at a time, tuned by hand in an interactive UI.
   Papers that study a process without a model's representation of it, measure it, or analyse engineering systems with
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
-- Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, path from `ZOTERO_DB`, default
+- Zotero metadata comes from `zotero.sqlite` (`zotero_db.py`, `paths.zotero_db` in the config, default
   `data/zotero.sqlite`). Production will point it at the live library.
 
 ## Pipeline
 
-Each step is a standalone script with its settings as constants at the top. Steps skip work whose
-output already exists, so they can be stopped and rerun.
+Each step is a standalone script with the settings that define its results as constants at the top; settings
+that depend on the machine (paths, LLM, devices, hosts) are in the config (see Configuration). Steps skip work
+whose output already exists, so they can be stopped and rerun; `pipeline.py` runs steps 1-4 in order (`--from 3`,
+`--only 3c 3d`), each in its own process, and stops early if the LLM does not answer.
 
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
@@ -70,14 +72,17 @@ output already exists, so they can be stopped and rerun.
 | 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
-- LLM steps (2, 3, 3b, 3c) call the model through `llm.py`: the local vLLM server by default, or OpenRouter with
-  `LLM_PROVIDER=openrouter OPENROUTER_API_KEY=... LLM_MODEL=<model id>` (`LLM_BASE_URL` points at any other OpenAI-style
-  server, `LLM_CONCURRENCY` caps requests in flight). Answers are pydantic models decoded with a JSON schema; on
-  OpenRouter `provider.require_parameters` keeps requests on providers with structured outputs, and reasoning is off
-  (`LLM_REASONING` sets the effort; reasoning counts against max_tokens, so it adds headroom). Each run prints the tokens
+- LLM steps (2, 3, 3b, 3c, 3d) and the cluster names call the model through `llm.py`, set in `[llm]` of the config:
+  provider `vllm` (any OpenAI-style server at `base_url`, e.g. `start_vllm_qwen.sh`) or `openrouter` (with
+  `api_key_env` naming the variable that holds the key; the `vps` profile). `concurrency` caps requests in flight.
+  Answers are pydantic models decoded with a JSON schema; on OpenRouter `provider.require_parameters` keeps requests
+  on providers with structured outputs, and reasoning is off (`reasoning` sets the effort; reasoning counts against
+  max_tokens, so it adds headroom). Each run prints the tokens
   used (and OpenRouter's cost). Outputs do not record the model, and summaries from a different model word things
   differently, so switching models for new papers alone would split clusters by model.
-- Step 1: granite-docling VLM pipeline. docling-serve renders pages, a vLLM server runs the VLM.
+- Step 1: `docling.mode = "server"`: granite-docling VLM pipeline; docling-serve renders pages, a vLLM server runs
+  the VLM. `"local"`: docling's standard pipeline in the step's own process (CPU: ~1.5 s per page on 2 cores, 3 GB),
+  for machines without docling-serve; same JSON output.
 - Step 2: Qwen extracts up to 15 terms per facet per paper. Terms are pre-clustered with bge-m3 and
   Qwen splits each group into vocabulary entries (canonical, aliases, definition), merging only
   spelling variants, abbreviations and true synonyms. A second pass checks every alias against its
@@ -91,10 +96,15 @@ output already exists, so they can be stopped and rerun.
   acronym in parentheses) that points to only one entry (`entry_lookup` in step 2).
 - Step 3: each prompt carries only the vocabulary entries for that paper's own step 2 terms. The
   full vocabulary is ~160k tokens. Papers are cut to 24k tokens, keeping the start and the end.
+- Paper text (`paper_text.py`, steps 2, 3, 3b): the reference list is cut off at its last heading only if at least
+  4000 characters and 15% of the text come before it. The old rule cut at the very start of five documents, which then
+  went to the LLM empty, and it invented summaries (one became a Cn2 paper). Texts under 400 characters are skipped,
+  and so are attachments that are only a book's reference list (they open with a reference heading and are at least
+  30% citation-like paragraphs; five in the library, e.g. `References_2019_Sub-Seasonal-to-Seasonal-Prediction.pdf`).
 - Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
-- Step 3c: edit the tree in a text editor or on `/tree` of the step 5 server (works on a phone): it lists
+- Step 3c: edit the tree in a text editor or on the app's `/tree` page (Edit in the Topics sidebar; works on a phone): it lists
   each subtopic's papers, large lists split by the goal tree with their distinctive terms, and can start a
   subtopic from such a group. It writes `topic_tree.md` only if the file is unchanged since the page
   loaded it and the tree reads back identically (no ':' in subtopic names, unique names, ...); unsaved
@@ -108,6 +118,9 @@ output already exists, so they can be stopped and rerun.
 - Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
   for the library on GPU 2). Like step 3c, any edit to `components.md` makes every label stale. Step 5 and the MCP
   server read `data/4_components` directly (no step 4 rerun), so restart them after step 3d.
+- Step 4 caches embeddings by model and text (`data/5_embeddings/embedding_cache.npz`) and recomputes a facet only
+  when its papers or summaries changed (a hash in the npz): a run without new papers takes seconds; embedding the
+  library takes ~4 min on this machine's CPUs and ~30 min on 2 cores.
 - Step 4: facet texts that only say the field is missing ('No method is described in the provided
   text.', from book front matter and indexes) are left out of that facet; they formed one
   artificial cluster. Step 3 now asks for an empty field instead.
@@ -119,7 +132,7 @@ output already exists, so they can be stopped and rerun.
   dropped: distances in that many dimensions barely separate clusters, so ward splits a
   near-continuum. Cluster only after strong reduction.
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
-  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/tools*`) and serves the app in `web/`
+  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/tools*`, `/api/cluster-labels`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
   browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes: a flat
   cut of the tree at one distance threshold, or drill-down, which splits the papers level by level and
@@ -140,8 +153,8 @@ output already exists, so they can be stopped and rerun.
   are sheets, one at a time). Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
-  shading, "pull groups together" (gravity), a "Paper types" box that leaves Zotero item types out of the
-  clustering, map and search (books hidden by default, remembered per browser), zoom and pan, paper titles when zoomed in (only
+  shading, "pull groups together" (gravity), a paper-type menu in the top bar ("No books ▾") that leaves Zotero item
+  types out of the clustering, map, search and topic list (books hidden by default, remembered per browser), zoom and pan, paper titles when zoomed in (only
   the picked-out papers' while search results, the assistant's list or a legend category are shown). "Color" colors
   the points by a label or by another facet's clusters (shading keeps this facet's), shows each
   cluster's spread over them, and for facets lists "unexpected neighbours": pairs among each paper's 10
@@ -152,7 +165,7 @@ output already exists, so they can be stopped and rerun.
   `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
   (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
 - Topics page (Map | Topics in the top bar, `web/src/components/TopicsView.tsx`): the topic tree as a folding sidebar
-  (topics, subtopics, paper counts, "Not assigned" for stale assignments, the Paper types box, a link to the /tree editor;
+  (topics, subtopics, paper counts, "Not assigned" for stale assignments, Edit for the tree editor;
   on a phone a drawer that stays open while you pick, closed by "Show N papers")
   and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, filter by
   words). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
@@ -162,7 +175,7 @@ output already exists, so they can be stopped and rerun.
   pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
 - Group names in flat cuts (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`): the local Qwen
   names a group in 2-5 words from the facet summaries of its 10 papers nearest the centre plus its typical vocabulary
-  terms (tf-idf against the facet), through `llm.py` (so `LLM_PROVIDER=openrouter` would switch it; not enabled). Names
+  terms (tf-idf against the facet), through `llm.py` (so an OpenRouter profile would switch it; the `vps` profile turns names off). Names
   are cached by facet and members in `data/6_clusters/llm_labels.json` (reset when the prompt changes); a group within
   Jaccard 0.8 of a named one keeps its name. A second after the groups stop changing the browser asks the cache only;
   the LLM runs only from the "Name N groups" button at the bottom right of the map (spinner meanwhile), about 0.8 s
@@ -191,35 +204,67 @@ output already exists, so they can be stopped and rerun.
   link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links become URLs of this
   server; the Clipboard API needs https, so over plain http it falls back to `execCommand`).
 - Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
-  so renaming on /tree shows on the map at once; saving the tree rebuilds the payload.
+  so renaming on /tree shows on the map at once; saving the tree rebuilds the payload and the app reloads its data.
+- Tree editor (`web/src/components/TreeEditor.tsx`, the app's `/tree`): names, definitions, order, moving and
+  deleting (second tap), a subtopic from a goal group of another's papers, "only partial or poor fits", paper titles
+  open the pop-up. Saves through `/api/tree/save` only if `topic_tree.md` is unchanged since loading; unsaved edits
+  stay in the browser (restore banner).
 
 `mcp_server.py` serves the same data read-only to other LLMs over MCP (stdio by default; `.mcp.json`
-registers it for Claude Code in this repo; `--http --host <ip>` serves streamable HTTP on :8060/mcp).
+registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
+headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
+`library.py` (papers.json with current topic names and components), so they show the same topics.
 Tools: `library_overview` (topic tree with counts, label counts, model components), `search_papers` (semantic, per facet,
 with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
 titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
 `compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to
 read) and `get_embeddings` (raw vectors, also of given texts). It loads papers.json and the
-embeddings at startup, so restart it after step 4; bge-m3 runs on CPU.
+embeddings at startup, so restart it after steps 3c, 3d or 4; bge-m3 runs on CPU.
 
 Paper ids are Zotero attachment keys (the zip names). `zotero_db.py` maps them to the parent
-item's key, title, authors, year, venue, DOI and item type. When an item is missing from the
-database, step 4 guesses the title from the docling JSON.
+item's key, title, authors, year, venue, DOI and item type. Authors are the item's authors (editors only when it has
+none: before, 36 chapters were listed under their book's editors); items in Zotero's trash are left out. When an
+item is missing from the database, or there is no database, step 4 guesses the title from the docling JSON.
+
+Code shared by the steps and servers: `config.py` (settings and every data path), `paper_text.py` (a paper's text for
+the LLM), `vocabulary.py` (step 2's vocabulary lookup), `library.py` (facets, facet texts, current topics, the
+library as the servers see it), `llm.py`, `topic_tree.py`, `components.py`, `zotero_db.py`, `acronyms.py`. Steps no
+longer import each other. `tests/` checks the pure logic: `uv run --with pytest pytest` (not a project dependency,
+since `uv add` once broke the venv).
+
+## Configuration
+
+`config.py` reads `config/default.toml`, then the profile `ZC_CONFIG` names (`ZC_CONFIG=vps` or a path), or else
+`config/local.toml` (gitignored; here one line, `extends = "workstation"`). Later files override key by key; a file can
+`extends` a profile. Profiles: `workstation` (GPU 2 only, Tailscale address), `vps` (no GPU, OpenRouter, local docling,
+password), `docker` (paths in the containers). Sections: `paths`, `devices` (CUDA_VISIBLE_DEVICES for torch; an
+explicit environment variable wins), `llm`, `embed`, `docling`, `docling_serve` and `vllm` (read by the start
+scripts through `config.py shell <section>`), `server` (host, port, optional basic auth when the variable in
+`password_env` is set, `cluster_names`), `mcp`. Secrets never go into the files: `*_env` settings name environment
+variables. `uv run python config.py` prints the merged settings.
+
+Docker (optional, `docker-compose.yml`, `docker/Dockerfile`): one CPU image (3 GB) for the UI (`ui`), the MCP server
+(profile `mcp`) and the pipeline (profile `pipeline`, `docker compose run --rm pipeline --from 3`); a `vllm` service
+(profile `gpu`). The image installs the uv.lock export with `--no-deps` and torch from the CPU index; resolving again
+pulled PyTorch's CUDA build from PyPI (7 GB). The data directory, `topic_tree.md`, `components.md` and the Hugging
+Face cache are mounted from the host; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in bash and zsh).
 
 ## Running
 
 ```bash
-CUDA_VISIBLE_DEVICES=2 ./start_vllm_qwen.sh --data-parallel-size 1 # Qwen on GPU 2, port 8001
-CUDA_VISIBLE_DEVICES=2 uv run python step_3_summarize.py --limit 20
-LLM_PROVIDER=openrouter OPENROUTER_API_KEY=... LLM_MODEL=<id> uv run python step_3_summarize.py  # no GPU
-uv run python step_3c_topics.py [--draft]                          # topic tree, then assignments
-uv run python step_3d_components.py                                # model components from components.md
-CUDA_VISIBLE_DEVICES=2 uv run python step_4_embed.py
+./start_vllm_qwen.sh                                              # Qwen on [vllm] gpus (here GPU 2), port 8001
+uv run python pipeline.py                                         # steps 1-4 on new papers
+uv run python step_3_summarize.py --limit 20                      # or one step on its own
+ZC_CONFIG=vps uv run python step_3_summarize.py                   # with another profile (OpenRouter)
+uv run python step_3c_topics.py [--draft]                         # topic tree, then assignments
+uv run python step_3d_components.py                               # model components from components.md
+CUDA_VISIBLE_DEVICES="" uv run python step_4_embed.py             # on CPU while Qwen fills GPU 2
 (cd web && npm install && npm run build)                          # UI, after every change in web/
-uv run python step_5_cluster_ui.py                                # ssh -L 8050:localhost:8050 <host>
+uv run python step_5_cluster_ui.py                                # UI on [server] host:port; /tree edits the tree
 (cd web && npm run dev)                                           # UI with live reload on :5173, API from :8050
-uv run python mcp_server.py --http --host $(tailscale ip -4)      # MCP for other LLMs, :8060/mcp
-CLUSTER_UI_HOST=$(tailscale ip -4) uv run python step_5_cluster_ui.py # serve on Tailscale; /tree edits the topic tree
+uv run python mcp_server.py --http                                # MCP for other LLMs on [mcp] host:port/mcp
+uv run --with pytest pytest -q tests                              # tests
+docker compose up -d ui                                           # or the containers (README.md)
 ```
 
 The granite-docling server (`start_vllm.sh`, port 8000) and the Qwen server both claim most of
@@ -228,8 +273,8 @@ each GPU's memory, so they cannot run at the same time.
 ## Environment
 
 - Workstation: 3x RTX A6000 (48 GB, Ampere), NVIDIA driver 550 (CUDA ≤ 12.4). **Shared with other
-  users. Use only GPU 2** (`CUDA_VISIBLE_DEVICES=2`, Qwen with `--data-parallel-size 1`); GPUs 0
-  and 1 belong to others. Never touch other users' processes. When Qwen fills GPU 2, run small
+  users. Use only GPU 2** (the `workstation` profile: `devices.cuda_visible_devices = "2"`, Qwen with one replica on
+  GPU 2); GPUs 0 and 1 belong to others. Never touch other users' processes. When Qwen fills GPU 2, run small
   embedding jobs on CPU (`CUDA_VISIBLE_DEVICES=""`).
 - Two uv projects:
   - Root: Python 3.14, docling, torch from the cu126 index.
@@ -255,6 +300,11 @@ each GPU's memory, so they cannot run at the same time.
 - `uv add`/`uv remove` once deleted `nvidia/cudnn` from the venv while the package stayed registered
   (torch: `libcudnn.so.9: cannot open shared object file`). Fix: `uv sync` with
   `--reinstall-package=<pkg>` for every `nvidia-*` package.
+- The steps' thread pools must not import `transformers` concurrently: its lazy imports race ("cannot import name
+  'AutoTokenizer'"). `paper_text.tokenizer()` loads it under a lock.
+- Docker: the official vLLM image is built for CUDA 13 (driver >= 580), so on this workstation (driver 550) run
+  `start_vllm_qwen.sh` on the host instead, with `vllm.host = "0.0.0.0"`, and point the containers at
+  `http://host.docker.internal:8001/v1`. numba (UMAP) needs `NUMBA_CACHE_DIR` for the non-root container user.
 - Throughput on GPU 2 alone: step 3 ~5.5 h for the library (bound by long prompts), step 2 ~1.5 h
   (extraction ~1 h, merging and alias check the rest).
 

@@ -1,0 +1,75 @@
+# Zotero library clustering
+
+Browse a Zotero library by research facet. An LLM summarizes every paper per facet (goal, method, datasets, data and
+regime, findings) and labels what it contributes, its topic (from a hand-kept topic tree) and the model components it
+works on. The summaries are embedded and clustered per facet. A web app shows the clusters on a map, the papers by
+topic with filters, an editor for the topic tree and an assistant that answers with the library's tools; an MCP server
+offers the same tools to other LLMs.
+
+Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
+
+## Setup on a new machine
+
+1. **Python** (3.12+, [uv](https://docs.astral.sh/uv/)): `uv sync`. torch comes from PyTorch's CUDA 12.6 index; on a
+   machine without a GPU it runs on the CPU as well, or use Docker (below), whose image has the CPU build.
+2. **Web app** (Node 24): `cd web && npm install && npm run build`.
+3. **Data** in `data/`: the Zotero WebDAV storage as `data/1_lib/<key>.zip` and Zotero's database as
+   `data/zotero.sqlite` (both paths can be changed in the config). The hand-kept `topic_tree.md` and `components.md`
+   are in the repository.
+4. **Config**: create `config/local.toml` (not committed) with the settings that differ on this machine, usually by
+   extending a profile:
+
+   ```toml
+   extends = "vps"            # or "workstation", "docker"; see config/*.toml
+
+   [llm]
+   model = "qwen/..."         # an OpenRouter model with structured outputs
+   ```
+
+   `uv run python config.py` shows the merged settings. Secrets are environment variables named in the config
+   (`OPENROUTER_API_KEY`, `CLUSTER_UI_PASSWORD`).
+5. **LLM**: either a vLLM server (`./start_vllm_qwen.sh`, settings in `[vllm]`, needs a GPU with ~40 GB) or
+   OpenRouter (`[llm] provider = "openrouter"`).
+
+## Running
+
+```bash
+uv run python pipeline.py              # steps 1-4 on new papers; each skips what it has done
+uv run python step_5_cluster_ui.py     # the web app on [server] host:port (default http://127.0.0.1:8050)
+uv run python mcp_server.py --http     # MCP for other LLMs on [mcp] host:port/mcp (stdio without --http)
+```
+
+| Step | What it does |
+|---|---|
+| 1 `step_1_pdf_to_md.py` | PDFs to DoclingDocument JSON: docling-serve with a VLM on GPUs, or docling in-process on a CPU (`docling.mode`) |
+| 2 `step_2_build_vocab.py` | Terms per paper and a controlled vocabulary, so summaries name concepts the same way |
+| 3 `step_3_summarize.py` | Facet summaries |
+| 3b `step_3b_contribution.py` | New method or not, kind of knowledge, method roles |
+| 3c `step_3c_topics.py` | Topic and subtopic from `topic_tree.md` (`--draft` proposes a first tree) |
+| 3d `step_3d_components.py` | Model components from `components.md` |
+| 4 `step_4_embed.py` | bge-m3 embeddings (cached), consensus clustering trees and 2-D layouts per facet |
+| 5 `step_5_cluster_ui.py` | The web app and its API |
+
+Restart the web app and the MCP server after steps 3c, 3d or 4, so they read the new data. On a public server set
+`CLUSTER_UI_PASSWORD`: the app then asks for it (user `zotero`, `[server] user`).
+
+## Docker (optional)
+
+One CPU image serves the web app, the MCP server and the pipeline; the data directory, the topic tree, the component
+list and the Hugging Face model cache come from the host, settings from `config/docker.toml` (or `ZC_CONFIG`).
+
+```bash
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d ui                        # web app on :8050 (UI_PORT)
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose --profile mcp up -d mcp         # MCP server on :8060/mcp
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose --profile pipeline run --rm pipeline --from 3
+docker compose --profile gpu up -d vllm                                  # Qwen in a container (CUDA 13 driver)
+```
+
+The LLM steps need an LLM the containers can reach: the `vllm` service, a vLLM on the host
+(`llm.base_url = "http://host.docker.internal:8001/v1"` and `vllm.host = "0.0.0.0"`), or OpenRouter.
+
+## Tests
+
+```bash
+uv run --with pytest pytest -q tests
+```

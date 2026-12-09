@@ -1,7 +1,7 @@
 [project]
 name = "zotero-cluster"
 version = "0.1.0"
-description = "Add your description here"
+description = "Cluster a Zotero library by research facet from LLM summaries, and browse it in a web app"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
