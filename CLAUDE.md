@@ -263,6 +263,13 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   and the highlighted paper project (`<project_papers>`, with its name); the last two by title, year and goal for the
   first 40, the rest by id. A set that went with an earlier message of the conversation unchanged goes as a one-line
   `unchanged` note. Chips above the message box show the sets and leave one out with a click.
+  Conversations are saved in the browser only (IndexedDB `libwalk`, `web/src/assistant/saved.ts`; a conversation with
+  its tool results can take a few hundred kB, too much for localStorage) after every finished exchange: the messages
+  for the server, the paper-set signatures and the panel's items (tool results cut to 4000 characters). The clock
+  button lists them; one reopens to read or go on with, with the LLM chosen now (another model gets the messages
+  without OpenRouter's reasoning details, which belong to the model that wrote them). Every "Showed papers on the map"
+  step has "Show again", which lists its papers again from the call's own input, so it works in saved conversations
+  too.
   Context: a question with a few searches and get_paper calls gathers ~70k characters of tool results (43-53k prompt
   tokens over 5 rounds, ~50 s on GPU 2), and 30 selected papers with a search set come to ~14.5k tokens. So when the
   conversation goes back to the LLM, tool results of earlier exchanges are cut to 600 characters (`shorten`; the model

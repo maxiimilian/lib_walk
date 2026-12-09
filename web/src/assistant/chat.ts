@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { llmName } from "../lib/clusterNames";
 import { membership, selectionName } from "../lib/topics";
 import { getModel, isShown, showPaperList, useStore } from "../store";
+import { deleteSaved, listSaved, putSaved, type Saved } from "./saved";
 import { choice, fetchOptions, loadSettings, storeSettings, type Options, type Settings } from "./settings";
 
 export type Usage = { prompt: number; completion: number; cost: number };
@@ -20,10 +21,15 @@ export type Item =
   | { kind: "tool"; id: string; name: string; input: Record<string, unknown> | null; status: "running" | "done" | "error"; result?: string }
   | { kind: "note"; text: string };
 
+type Sent = Partial<Record<SetKind, string>>;
+export type SavedChat = Saved<Item, Sent>;
+
 type ChatState = {
   open: boolean;
   focus: number;  // asks the composer to take the focus when it changes
-  view: "chat" | "settings";
+  view: "chat" | "settings" | "history";
+  chatId: string | null;    // the saved conversation on screen, once its first exchange is done
+  saved: SavedChat[] | null;  // the saved conversations, loaded when the history opens
   settings: Settings;
   options: Options | null;  // the LLMs the server offers
   optionsNote: string;
@@ -47,7 +53,7 @@ function storedOpen() {
 }
 
 export const useChat = create<ChatState>(() => ({
-  open: storedOpen(), focus: 0, view: "chat", settings: loadSettings(), options: null, optionsNote: "", items: [], busy: false,
+  open: storedOpen(), focus: 0, view: "chat", settings: loadSettings(), options: null, optionsNote: "", items: [], busy: false, chatId: null, saved: null,
   include: { manual: true, search: true, project: true },
 }));
 const set = useChat.setState, get = useChat.getState;
@@ -59,7 +65,11 @@ export function setAssistantOpen(open: boolean, focus = false) {
   if (open) loadOptions();
 }
 export const toggleInclude = (k: SetKind) => set(s => ({ include: { ...s.include, [k]: !s.include[k] } }));
-export const setChatView = (view: ChatState["view"]) => { set({ view }); if (view === "settings") loadOptions(true); };
+export const setChatView = (view: ChatState["view"]) => {
+  set({ view });
+  if (view === "settings") loadOptions(true);
+  if (view === "history") listSaved<Item, Sent>().then(saved => set({ saved }));
+};
 export function updateSettings(settings: Settings) {
   storeSettings(settings);
   set({ settings });
@@ -77,17 +87,49 @@ if (storedOpen()) loadOptions();
 
 // ---------- the conversation ----------
 // The messages each exchange added, as the server returned them (OpenAI chat format, reasoning included), sent again
-// with the next message. A new LLM or model starts a new conversation. `sent`: each set of papers as it last went with
-// a message, so an unchanged set goes as a short note instead of all its records again.
-let history: { key: string; messages: unknown[]; sent: Partial<Record<SetKind, string>> } | null = null;
+// with the next message. `sent`: each set of papers as it last went with a message, so an unchanged set goes as a short
+// note instead of all its records again. Every finished exchange saves the conversation in this browser (saved.ts).
+let history: { key: string; messages: unknown[]; sent: Sent; created: number } | null = null;
 let abort: AbortController | null = null;
+const SAVED_RESULT_CHARS = 4000;  // tool results are kept this long for the panel (it shows no more)
 
 export function newChat() {
   abort?.abort();
   history = null;
-  set({ items: [], busy: false });
+  set({ items: [], busy: false, chatId: null, view: "chat" });
 }
 export const stop = () => abort?.abort();
+
+async function saveChat() {
+  const s = get();
+  if (!history?.messages.length) return;
+  const id = s.chatId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const first = s.items.find(it => it.kind === "user");
+  const title = first?.kind === "user" ? first.text.replace(/\s+/g, " ").slice(0, 120) : "Conversation";
+  const items = s.items.map(it => it.kind === "tool" && it.result && it.result.length > SAVED_RESULT_CHARS
+    ? { ...it, result: it.result.slice(0, SAVED_RESULT_CHARS) } : it);
+  if (await putSaved<Item, Sent>({ id, title, created: history.created, updated: Date.now(), key: history.key,
+    messages: history.messages, sent: history.sent, items })) set({ chatId: id });
+}
+
+/** Reopen a saved conversation, to read it or go on with it. */
+export function openSaved(chat: SavedChat) {
+  abort?.abort();
+  history = { key: chat.key, messages: [...chat.messages], sent: { ...chat.sent }, created: chat.created };
+  set({ items: chat.items, busy: false, chatId: chat.id, view: "chat" });
+}
+export async function removeSaved(id: string) {
+  await deleteSaved(id);
+  if (get().chatId === id) set({ chatId: null });  // what is on screen stays, and is saved anew on the next exchange
+  set({ saved: await listSaved<Item, Sent>() });
+}
+
+/** The messages for another LLM: providers' reasoning blocks belong to the model that wrote them. */
+const withoutReasoning = (ms: unknown[]) => ms.map(m => {
+  if (!m || typeof m !== "object" || !("reasoning_details" in m)) return m;
+  const { reasoning_details: _, ...rest } = m as Record<string, unknown>;
+  return rest;
+});
 
 // ---------- what the app shows, sent with each message ----------
 type AppState = ReturnType<typeof useStore.getState>;
@@ -186,9 +228,10 @@ export async function send(text: string) {
   const c = choice(st.options, st.settings);
   if (!c || !c.backend.available || !c.model) { setChatView("settings"); return; }
   const key = `${c.backend.id}/${c.model}`;
-  if (history?.key !== key) {
-    if (history?.messages.length) push({ kind: "note", text: `Switched to ${c.model}: the conversation starts over.` });
-    history = { key, messages: [], sent: {} };
+  if (!history) history = { key, messages: [], sent: {}, created: Date.now() };
+  else if (history.key !== key) {  // e.g. a saved conversation, or another model picked in the settings
+    if (history.messages.length) push({ kind: "note", text: `Continuing with ${c.model}.` });
+    history = { ...history, key, messages: withoutReasoning(history.messages) };
   }
   const conv = history, all = paperSets();
   const sets: PaperSets = Object.fromEntries(SET_KINDS.filter(k => all[k] && st.include[k]).map(k => [k, all[k]]));
@@ -228,6 +271,7 @@ export async function send(text: string) {
   } finally {
     set(s => ({ busy: false, items: s.items.map(it => it.kind === "tool" && it.status === "running" ? { ...it, status: "error" } : it) }));
     abort = null;
-    if (!done && !signal.aborted) loadOptions(true);  // e.g. the local LLM went away
+    if (done) saveChat();
+    else if (!signal.aborted) loadOptions(true);  // e.g. the local LLM went away
   }
 }

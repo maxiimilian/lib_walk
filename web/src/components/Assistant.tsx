@@ -4,12 +4,12 @@ import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useShallow } from "zustand/react/shallow";
 import {
-  loadOptions, newChat, paperSets, send, SET_KINDS, setAssistantOpen, setChatView, stop, toggleInclude, updateSettings, useChat,
-  type Item, type SetKind, type Usage,
+  loadOptions, newChat, openSaved, paperSets, removeSaved, send, SET_KINDS, setAssistantOpen, setChatView, stop, toggleInclude,
+  updateSettings, useChat, type Item, type SetKind, type Usage,
 } from "../assistant/chat";
 import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
 import { paperPath } from "../lib/slug";
-import { openPaper, useStore } from "../store";
+import { openPaper, showPaperList, useStore } from "../store";
 import { Help } from "./Help";
 
 const EXAMPLES = [
@@ -50,14 +50,55 @@ function toolLabel(it: Extract<Item, { kind: "tool" }>) {
 
 function ToolRow({ it }: { it: Extract<Item, { kind: "tool" }> }) {
   const { name, detail } = toolLabel(it);
+  // A list the assistant put on the map comes back with one click, also in a saved conversation
+  const ids = it.name === "show_papers" && Array.isArray(it.input?.paper_ids) ? (it.input.paper_ids as unknown[]).map(String) : null;
   return (
-    <details className={`tool ${it.status}`}>
-      <summary>
-        <span className="tool-dot" aria-label={it.status} />
-        <span className="tool-name">{name}</span> <span className="tool-detail">{detail}</span>
-      </summary>
-      <pre>{JSON.stringify(it.input, null, 1)}{it.result ? "\n\n" + it.result.slice(0, 4000) + (it.result.length > 4000 ? "\n…" : "") : ""}</pre>
-    </details>
+    <div className="tool-row">
+      <details className={`tool ${it.status}`}>
+        <summary>
+          <span className="tool-dot" aria-label={it.status} />
+          <span className="tool-name">{name}</span> <span className="tool-detail">{detail}</span>
+        </summary>
+        <pre>{JSON.stringify(it.input, null, 1)}{it.result ? "\n\n" + it.result.slice(0, 4000) + (it.result.length > 4000 ? "\n…" : "") : ""}</pre>
+      </details>
+      {ids && it.status !== "running" && (
+        <button className="link show-again" title="List these papers in the results panel and circle them on the map again"
+          onClick={() => showPaperList(ids, String(it.input?.title ?? ""))}>Show again</button>
+      )}
+    </div>
+  );
+}
+
+function HistoryView() {
+  const s = useChat(useShallow(s => ({ saved: s.saved, chatId: s.chatId })));
+  const [armed, setArmed] = useState("");  // a delete waits for a second click
+  if (!s.saved) return <div className="settings"><p className="sub">Loading…</p></div>;
+  const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div className="history">
+      <p className="sub">
+        Conversations are saved in this browser after every answer (not on the server). Open one to read it or go on
+        with it, with the LLM chosen now.
+      </p>
+      {!s.saved.length && <p className="sub">No saved conversations yet.</p>}
+      <ul>
+        {s.saved.map(c => (
+          <li key={c.id} className={c.id === s.chatId ? "on" : ""}>
+            <button className="history-open" onClick={() => openSaved(c)}>
+              <span className="history-title">{c.title}</span>
+              <span className="history-meta">
+                {when(c.updated)} · {plural(c.items.filter(it => it.kind === "user").length, "question", "questions")} · {c.key.split("/").slice(1).join("/")}
+              </span>
+            </button>
+            <button className={`icon small${armed === c.id ? " armed" : ""}`} title={armed === c.id ? "Click again to delete" : "Delete"}
+              aria-label={armed === c.id ? `Confirm: delete “${c.title}”` : `Delete “${c.title}”`}
+              onClick={() => { if (armed === c.id) { removeSaved(c.id); setArmed(""); } else setArmed(c.id); }}>
+              {armed === c.id ? "Delete?" : "×"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -298,11 +339,15 @@ export function AssistantPanel() {
           </button>
         )}
         {s.view === "chat" && s.n > 0 && <button className="icon small" title="New conversation" aria-label="New conversation" onClick={newChat}>⟲</button>}
+        <button className={`icon small${s.view === "history" ? " on" : ""}`} title="Saved conversations" aria-label="Saved conversations"
+          onClick={() => setChatView(s.view === "history" ? "chat" : "history")}>
+          <svg className="history-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.2 1.6" /></svg>
+        </button>
         <button className={`icon small${s.view === "settings" ? " on" : ""}`} title="Settings" aria-label="Settings"
           onClick={() => setChatView(s.view === "settings" ? "chat" : "settings")}>⚙</button>
         <button className="icon" aria-label="Close the assistant" title="Close" onClick={() => setAssistantOpen(false)}>×</button>
       </header>
-      {s.view === "settings" ? <SettingsView /> : <Chat />}
+      {s.view === "settings" ? <SettingsView /> : s.view === "history" ? <HistoryView /> : <Chat />}
     </aside>
   );
 }
