@@ -5,7 +5,7 @@ This server is the API: it sends the cluster trees and paper data once (/api/dat
 in web/ (React, built with `npm run build`) cuts them, draws and zooms, so every control updates
 instantly. Two modes: a flat cut of the tree at one distance, or drill-down, which splits the papers
 level by level (by topic and contribution labels, another facet's clusters, then this facet's own tree).
-The app's /tree page edits the topic tree (topic_tree.md, via /api/tree) and lists each subtopic's papers, so it
+The app's /tree page edits the topic tree (topic_tree.yaml, via /api/tree) and lists each subtopic's papers, so it
 can be fixed from a phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (host and port: [server] in the
 config; from another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address).
 
@@ -401,7 +401,7 @@ def chat_error(e: BaseException) -> str:
 
 @app.get("/api/tree")
 def tree_data():
-    """The tree as topic_tree.md has it, and every paper's step 3c assignment, current or not."""
+    """The tree as topic_tree.yaml has it, and every paper's step 3c assignment, current or not."""
     topics = load_tree() or []
     version = tree_hash(topics) if topics else None
     renames = load_renames()
@@ -422,7 +422,7 @@ def tree_data():
 
 @app.post("/api/tree/save")
 def tree_save():
-    """Write the edited tree to topic_tree.md, unless the file changed since the editor loaded it.
+    """Write the edited tree to topic_tree.yaml, unless the file changed since the editor loaded it.
 
     Each subtopic comes with the label its papers are listed under (`key`, none for a new one), so
     renamed and moved subtopics keep their papers until step 3c reassigns them.

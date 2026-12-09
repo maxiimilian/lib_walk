@@ -38,11 +38,11 @@ only, one facet at a time, tuned by hand in an interactive UI.
   full text. The prompt judges by what a paper delivers, not by its verbs: classic papers present
   new schemes as "testing" or "a simulation of" a data set. Asking for contributed datasets in the
   same prompt made the method answers worse, so datasets are left out for now.
-- Topic tree: two levels of research subjects (`topic_tree.md`, kept by hand; Qwen drafted it from the
+- Topic tree: two levels of research subjects (`data/topic_tree.yaml`, kept by hand; Qwen drafted it from the
   goal clusters). It gives the drill-down named top levels that do not move when papers are added.
   Subjects only: how a paper works (measurement, modelling, ML) and what it contributes are separate
   axes, so 'boundary layer > modelling' is topic > subtopic plus a contribution level, in any order.
-- Model components: a second hand-kept axis (`components.md`, step 3d): which part of a model a paper develops,
+- Model components: a second hand-kept axis (`data/components.yaml`, step 3d): which part of a model a paper develops,
   modifies, evaluates or compares (turbulence scheme, microphysics, radiation, land surface, dynamical core, ..., and
   two optical ones: Cn2 parameterizations and propagation codes), a main one or none plus up to two more. Not a third
   tree level: in 'NWP Model Development' 42 of 92 papers name two or more components, and the same component (e.g.
@@ -51,6 +51,12 @@ only, one facet at a time, tuned by hand in an interactive UI.
   Papers that study a process without a model's representation of it, measure it, or analyse engineering systems with
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
+- The two hand-kept lists, `data/topic_tree.yaml` and `data/components.yaml`, sit in `data/` next to the vocabulary,
+  the other knowledge about the library, and are the only files there in git (`.gitignore`), so edits show as diffs.
+  YAML (`yaml_io.py`): a list of entries with `name` and `definition` (topics also `subtopics`), definitions written as
+  folded blocks (`>-`), where colons, quotes and '#' need no escaping. They were Markdown outlines (`## Topic`,
+  `- Name: definition`) until December 2026; the tree's hash still reads that outline (`_hash_text`), so the move kept
+  every step 3c and 3d label current (checked: tree 34fb9418d556, components ffafec406e8a).
 - Zotero metadata comes from the live library through the web API: step 0 keeps a copy (`data/zotero_metadata.json`)
   that `zotero_db.load_metadata()` reads (`zotero.metadata = "api"`). A copied zotero.sqlite fell behind within days
   (one paper and its PDF missing after five days); `"sqlite"` (`paths.zotero_db`) remains for a machine with Zotero
@@ -72,8 +78,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 | 2 | `step_2_build_vocab.py [--rebuild]` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
-| 3c | `step_3c_topics.py [--draft] [--limit N]` | `topic_tree.md` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
-| 3d | `step_3d_components.py [--limit N]` | `components.md` + summaries + contributions → `data/4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
+| 3c | `step_3c_topics.py [--draft] [--limit N]` | `data/topic_tree.yaml` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
+| 3d | `step_3d_components.py [--limit N]` | `data/components.yaml` + summaries + contributions → `data/4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
 | 6 | `step_6_zotero_collections.py [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
@@ -119,22 +125,22 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   out of 'understanding', but hand labels did not distinguish the two.
 - Step 3c: edit the tree in a text editor or on the app's `/tree` page (Edit in the Topics sidebar; works on a phone): it lists
   each subtopic's papers, large lists split by the goal tree with their distinctive terms, and can start a
-  subtopic from such a group. It writes `topic_tree.md` only if the file is unchanged since the page
-  loaded it and the tree reads back identically (no ':' in subtopic names, unique names, ...); unsaved
+  subtopic from such a group. It writes `topic_tree.yaml` only if the file is unchanged since the page
+  loaded it and the tree reads back identically (unique names, no ' › ' in a name, ...); unsaved
   edits are kept in the browser. Assignments store full 'Topic › Subtopic' names, so the editor records
   renames and moves in `data/4_topics/renames.json` (per assignment tree version) to keep listing
-  papers under their subtopic until step 3c reassigns them. `--draft` writes a first `topic_tree.md` from step 4's goal clusters (40 clusters' terms
+  papers under their subtopic until step 3c reassigns them. `--draft` writes a first `topic_tree.yaml` from step 4's goal clusters (40 clusters' terms
   and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
   data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
   makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
   stale ones. A 'fit' of partial or poor marks papers the tree serves badly.
 - Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
-  for the library on GPU 2). Like step 3c, any edit to `components.md` makes every label stale. Step 5 and the MCP
+  for the library on GPU 2). Like step 3c, any edit to `components.yaml` makes every label stale. Step 5 and the MCP
   server read `data/4_components` directly (no step 4 rerun), so restart them after step 3d.
 - Step 6 mirrors two things in Zotero through the web API (`zotero_api.py`, pyzotero), each as a top-level collection:
   the topic tree (`zotero.topic_collection`: a subcollection per topic and per subtopic, each paper's parent item under
   its subtopic and, with `include_secondary` (on), its secondary ones; current names, as in the app) and the model
-  components (`zotero.component_collection`: one subcollection per component of `components.md`, papers under their
+  components (`zotero.component_collection`: one subcollection per component of `components.yaml`, papers under their
   main and secondary components, not split by intent; papers on no component are not filed). The collections belong
   to the pipeline: each run makes them match (creates and deletes subcollections inside them, moves items between
   them) and touches nothing else; items keep every other collection (checked after both runs: all 1232 items with
@@ -271,7 +277,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   so renaming on /tree shows on the map at once; saving the tree rebuilds the payload and the app reloads its data.
 - Tree editor (`web/src/components/TreeEditor.tsx`, the app's `/tree`): names, definitions, order, moving and
   deleting (second tap), a subtopic from a goal group of another's papers, "only partial or poor fits", paper titles
-  open the pop-up. Saves through `/api/tree/save` only if `topic_tree.md` is unchanged since loading; unsaved edits
+  open the pop-up. Saves through `/api/tree/save` only if `topic_tree.yaml` is unchanged since loading; unsaved edits
   stay in the browser (restore banner).
 
 `mcp_server.py` serves the same data read-only to LLM clients outside the app over MCP (the app's assistant runs the
@@ -293,7 +299,7 @@ item is missing from the database, or there is no database, step 4 guesses the t
 
 Code shared by the steps and servers: `config.py` (settings and every data path), `paper_text.py` (a paper's text for
 the LLM), `vocabulary.py` (step 2's vocabulary lookup), `library.py` (facets, facet texts, current topics, the
-library as the servers see it), `llm.py`, `topic_tree.py`, `components.py`, `zotero_db.py`, `acronyms.py`. Steps no
+library as the servers see it), `llm.py`, `topic_tree.py`, `components.py`, `yaml_io.py`, `zotero_db.py`, `acronyms.py`. Steps no
 longer import each other. `tests/` checks the pure logic: `uv run --with pytest pytest` (not a project dependency,
 since `uv add` once broke the venv).
 
@@ -312,7 +318,7 @@ variables. `uv run python config.py` prints the merged settings.
 Docker (optional, `docker-compose.yml`, `docker/Dockerfile`): one CPU image (3 GB) for the UI (`ui`), the MCP server
 (profile `mcp`) and the pipeline (profile `pipeline`, `docker compose run --rm pipeline --from 3`); a `vllm` service
 (profile `gpu`). The image installs the uv.lock export with `--no-deps` and torch from the CPU index; resolving again
-pulled PyTorch's CUDA build from PyPI (7 GB). The data directory, `topic_tree.md`, `components.md` and the Hugging
+pulled PyTorch's CUDA build from PyPI (7 GB). The data directory (with the topic tree and components) and the Hugging
 Face cache are mounted from the host; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in bash and zsh).
 
 ## Running
@@ -324,7 +330,7 @@ uv run python step_0_zotero_sync.py                               # the Zotero m
 uv run python step_3_summarize.py --limit 20                      # or one step on its own
 ZC_CONFIG=vps uv run python step_3_summarize.py                   # with another profile (OpenRouter)
 uv run python step_3c_topics.py [--draft]                         # topic tree, then assignments
-uv run python step_3d_components.py                               # model components from components.md
+uv run python step_3d_components.py                               # model components from components.yaml
 ZOTERO_API_KEY=... uv run python step_6_zotero_collections.py [--dry-run]  # the topic tree as a Zotero collection
 CUDA_VISIBLE_DEVICES="" uv run python step_4_embed.py             # on CPU while Qwen fills GPU 2
 (cd web && npm install && npm run build)                          # UI, after every change in web/

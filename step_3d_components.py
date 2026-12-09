@@ -1,10 +1,10 @@
-"""Step 3d: Label which model components each paper works on (components.md): a main one, or none, and up to two more.
+"""Step 3d: Label which model components each paper works on (components.yaml): a main one, or none, and up to two more.
 
 The topic tree says what a paper studies; this says which part of a model it develops, modifies, evaluates or
 compares, e.g. a turbulence scheme, cloud microphysics or the dynamical core. The two are separate axes: half
 of the NWP model development papers touch two or more components, and turbulence schemes also appear under
 the boundary-layer and turbulence topics. Reads the title, the goal and method summaries and step 3b's method
-roles. Editing components.md makes all labels stale, so the next run redoes them.
+roles. Editing components.yaml makes all labels stale, so the next run redoes them.
 """
 
 import argparse

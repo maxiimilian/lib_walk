@@ -16,9 +16,7 @@ x-app: &app
     OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     ZOTERO_API_KEY: ${ZOTERO_API_KEY:-}
   volumes:
-    - ${DATA_DIR:-./data}:/data
-    - ./topic_tree.md:/app/topic_tree.md
-    - ./components.md:/app/components.md
+    - ${DATA_DIR:-./data}:/data               # with the hand-kept topic_tree.yaml and components.yaml
     - ${HF_CACHE:-${HOME}/.cache/huggingface}:/hf
   extra_hosts:
     - host.docker.internal:host-gateway   # a vLLM running on the host (llm.base_url = http://host.docker.internal:8001/v1)

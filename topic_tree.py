@@ -1,35 +1,41 @@
-"""The library's topic tree: topics and their subtopics, kept by hand in topic_tree.md.
+"""The library's topic tree: topics and their subtopics, kept by hand in data/topic_tree.yaml.
 
-Format: a '## Topic' heading, an optional line defining it, then one '- Subtopic: definition' line per
-subtopic. Lines starting with '#' but not '##' are comments. Step 3c assigns papers to subtopics;
-labels are named 'Topic › Subtopic'.
+Format: a YAML list of topics, each with a name, an optional definition and its subtopics, each a name and a
+definition (see TREE_HEADER). Step 3c assigns papers to subtopics; labels are named 'Topic › Subtopic'. The app's /tree
+page edits it as well.
 """
 
 import hashlib
 
 from config import TOPIC_TREE_PATH as TREE_PATH
+from yaml_io import dump_list, load_list, text as _text
 SEP = " › "
 TREE_HEADER = """\
 # Topic tree for step 3c: research subjects, what a paper studies (not how, nor what it contributes).
-# '## Topic', an optional line defining it, then '- Subtopic: definition' per subtopic. The
-# definitions are shown to the model, so say what belongs where. Every edit makes step 3c reassign
-# all papers on its next run."""
+# A list of topics, each with a name, a definition and its subtopics (each a name and a definition):
+#
+# - name: Optical Turbulence
+#   definition: >-
+#     The characterization, modeling, and forecasting of ...
+#   subtopics:
+#   - name: Cn2 Profiling & Forecasting
+#     definition: >-
+#       Methods and models for estimating ...
+#
+# '>-' folds the indented lines below it into one text. The definitions are shown to the model, so say what belongs
+# where. Every edit makes step 3c reassign all papers on its next run."""
 
 
 def parse_tree(text: str) -> list[dict]:
-    """[{name, definition, subtopics: [{name, definition}]}] from the markdown outline."""
+    """[{name, definition, subtopics: [{name, definition}]}] from the YAML file."""
     topics = []
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith("## "):
-            topics.append({"name": line[3:].strip(), "definition": "", "subtopics": []})
-        elif not line or line.startswith("#") or not topics:
-            continue
-        elif line.startswith("- "):
-            name, _, definition = line[2:].partition(":")
-            topics[-1]["subtopics"].append({"name": name.strip(), "definition": definition.strip()})
-        else:
-            topics[-1]["definition"] = (topics[-1]["definition"] + " " + line).strip()
+    for t in load_list(text, TREE_PATH.name):
+        subs = t.get("subtopics") or []
+        if not isinstance(subs, list) or not all(isinstance(x, dict) for x in subs):
+            raise ValueError(f"The subtopics of '{_text(t.get('name'))}' in {TREE_PATH.name} must be a list of names "
+                             "and definitions")
+        topics.append({"name": _text(t.get("name")), "definition": _text(t.get("definition")),
+                       "subtopics": [{"name": _text(x.get("name")), "definition": _text(x.get("definition"))} for x in subs]})
     for t in topics:
         if not t["subtopics"]:
             raise ValueError(f"Topic '{t['name']}' in {TREE_PATH.name} has no subtopics")
@@ -37,7 +43,16 @@ def parse_tree(text: str) -> list[dict]:
 
 
 def format_tree(topics: list[dict], header: str = "") -> str:
-    lines = [header] if header else []
+    """The YAML file: one block per topic, separated by blank lines."""
+    return dump_list([{"name": t["name"], "definition": t["definition"],
+                       "subtopics": [{"name": x["name"], "definition": x["definition"]} for x in t["subtopics"]]}
+                      for t in topics], header)
+
+
+def _hash_text(topics: list[dict]) -> str:
+    """The tree as the hash has always read it (the outline of the former topic_tree.md), so moving to YAML kept every
+    assignment current."""
+    lines = []
     for t in topics:
         lines += ["", f"## {t['name']}"] + ([t["definition"]] if t["definition"] else [])
         lines += [f"- {s['name']}: {s['definition']}" for s in t["subtopics"]]
@@ -45,7 +60,7 @@ def format_tree(topics: list[dict], header: str = "") -> str:
 
 
 def tree_problems(topics: list[dict]) -> list[str]:
-    """Why these topics cannot be written to topic_tree.md and read back unchanged; empty if they can."""
+    """Why these topics cannot be written to the tree file and read back unchanged; empty if they can."""
     problems = []
     if len({t["name"] for t in topics}) < len(topics):
         problems.append("Two topics have the same name.")
@@ -59,10 +74,9 @@ def tree_problems(topics: list[dict]) -> list[str]:
             problems.append(f"A subtopic of {repr(t['name']) if t['name'] else 'an unnamed topic'} has no name.")
         if len(set(subs)) < len(subs):
             problems.append(f"Two subtopics of '{t['name']}' have the same name.")
-        problems += [f"Subtopic '{s}' contains ':', which ends a subtopic's name." for s in subs if ":" in s]
         problems += [f"'{n}' contains '{SEP.strip()}'." for n in [t["name"], *subs] if SEP.strip() in n]
     if not problems and parse_tree(format_tree(topics)) != topics:
-        problems.append("A topic definition starting with '-' or '#' would be read as a subtopic or comment.")
+        problems.append("The tree would not read back the same from the file.")
     return problems
 
 
@@ -77,4 +91,4 @@ def labels(topics: list[dict]) -> list[str]:
 
 def tree_hash(topics: list[dict]) -> str:
     """Changes whenever a name or definition changes, so step 3c knows which assignments are stale."""
-    return hashlib.sha256(format_tree(topics).encode()).hexdigest()[:12]
+    return hashlib.sha256(_hash_text(topics).encode()).hexdigest()[:12]

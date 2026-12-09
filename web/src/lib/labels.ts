@@ -56,7 +56,7 @@ export function buildLabels(D: Pick<Data, "topic_tree" | "components">): Labels 
     const names = D.components.map(c => c.name);
     L["@component"] = {
       name: "Model component",
-      help: "The part of a model a paper works on, if any: a turbulence scheme, cloud microphysics, radiation, the dynamical core, ... From step 3d and your list in components.md; colors and splits use the main one.",
+      help: "The part of a model a paper works on, if any: a turbulence scheme, cloud microphysics, radiation, the dynamical core, ... From step 3d and your list in components.yaml; colors and splits use the main one.",
       cats: D.components.map((c, j) => cat(c.name, color(j), c.definition)),
       of: p => (p.component?.main ? names.indexOf(p.component.main) : -1),
     };

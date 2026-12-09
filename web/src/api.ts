@@ -34,7 +34,7 @@ export type Data = {
   facet_names: Record<string, string>;
   facets: Record<string, Facet>;
   topic_tree: TreeTopic[] | null;
-  components: { name: string; definition: string }[] | null;  // components.md
+  components: { name: string; definition: string }[] | null;  // components.yaml
   papers: Record<string, Paper>;
   types: ItemType[];  // added on load, most common first
 };

@@ -9,8 +9,10 @@ wheels/
 # Virtual environments
 .venv
 
-# Pipeline inputs and outputs (PDF library, converted documents, vocabulary)
-data/
+# Pipeline inputs and outputs (PDF library, converted documents, vocabulary); the hand-kept lists are versioned
+data/*
+!data/topic_tree.yaml
+!data/components.yaml
 
 # Machine settings of this checkout (see config.py)
 config/local.toml

@@ -17,7 +17,8 @@ Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
    (`data/1_lib/*.zip`, the default) or the storage folder of a local Zotero (`~/Zotero/storage/*/*.pdf`). Titles,
    authors and years come from the Zotero web API (step 0, `ZOTERO_API_KEY`; set `zotero.library_id` to your user
    id), or from a `zotero.sqlite` with `zotero.metadata = "sqlite"`. Outputs go to `data/`. The hand-kept
-   `topic_tree.md` and `components.md` are in the repository.
+   `data/topic_tree.yaml` and `data/components.yaml` (YAML lists of names and definitions, edited by hand; the tree
+   also in the app's editor) are the only files of `data/` in the repository.
 4. **Config**: create `config/local.toml` (not committed) with the settings that differ on this machine, usually by
    extending a profile:
 
@@ -51,8 +52,8 @@ uv run python mcp_server.py --http     # MCP for LLM clients outside the app on 
 | 2 `step_2_build_vocab.py` | Terms per paper and a controlled vocabulary, so summaries name concepts the same way |
 | 3 `step_3_summarize.py` | Facet summaries |
 | 3b `step_3b_contribution.py` | New method or not, kind of knowledge, method roles |
-| 3c `step_3c_topics.py` | Topic and subtopic from `topic_tree.md` (`--draft` proposes a first tree) |
-| 3d `step_3d_components.py` | Model components from `components.md` |
+| 3c `step_3c_topics.py` | Topic and subtopic from `data/topic_tree.yaml` (`--draft` proposes a first tree) |
+| 3d `step_3d_components.py` | Model components from `data/components.yaml` |
 | 4 `step_4_embed.py` | bge-m3 embeddings (cached), consensus clustering trees and 2-D layouts per facet |
 | 6 `step_6_zotero_collections.py` | The topic tree and the model components as Zotero collections, "Topic tree (auto)" and "Model components (auto)", kept up to date through the web API (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside these collections. |
 | 5 `step_5_cluster_ui.py` | The web app and its API |

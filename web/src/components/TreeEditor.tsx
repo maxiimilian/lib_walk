@@ -1,4 +1,4 @@
-// Editing the topic tree (topic_tree.md): names and definitions, order, moving subtopics, starting a subtopic from a
+// Editing the topic tree (topic_tree.yaml): names and definitions, order, moving subtopics, starting a subtopic from a
 // group of another's papers. Each subtopic lists the papers step 3c put there, so the tree can be fixed against them.
 // Saving writes the file only if it did not change since this page loaded it; the server then keeps papers under
 // renamed or moved subtopics until step 3c reassigns them. Unsaved edits are kept in the browser.
@@ -160,7 +160,7 @@ export function TreeEditor() {
           <Help>
             The tree step 3c assigns papers to: what each paper studies. Rename, define, reorder, move or delete topics and
             subtopics, or start a subtopic from a group of another one's papers. Every subtopic lists its papers (large ones
-            grouped by their goal clusters), with how well step 3c found they fit. Saving writes topic_tree.md; papers stay
+            grouped by their goal clusters), with how well step 3c found they fit. Saving writes topic_tree.yaml; papers stay
             under renamed or moved subtopics until step 3c reassigns them, which any change of names or definitions makes it
             do for the whole library.
           </Help>

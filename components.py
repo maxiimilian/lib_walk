@@ -2,30 +2,29 @@
 
 A second, hand-kept axis next to the topic tree: a paper studies one subject but often touches several
 components, and the same component (e.g. turbulence schemes) appears under several topics. Kept in
-components.md, one '- Name: definition' line per component; step 3d labels every paper with a main
-component (or none) and up to two more.
+data/components.yaml, a YAML list of components, each a name and a definition (see the file's header); step 3d labels
+every paper with a main component (or none) and up to two more.
 """
 
 import hashlib
 import json
 
 from config import COMPONENT_DIR as OUTPUT_DIR, COMPONENTS_PATH
+from yaml_io import dump_list, load_list, text
 
 
-def parse_components(text: str) -> list[dict]:
-    """[{name, definition}] from the '- Name: definition' lines; '#' lines are comments."""
-    out = []
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith("- "):
-            name, _, definition = line[2:].partition(":")
-            out.append({"name": name.strip(), "definition": definition.strip()})
-        elif line and not line.startswith("#") and out:
-            out[-1]["definition"] = (out[-1]["definition"] + " " + line).strip()
+def parse_components(source: str) -> list[dict]:
+    """[{name, definition}] from the YAML list."""
+    out = [{"name": text(c.get("name")), "definition": text(c.get("definition"))}
+           for c in load_list(source, COMPONENTS_PATH.name)]
     names = [c["name"] for c in out]
     if len(set(names)) < len(names) or "" in names:
         raise ValueError(f"{COMPONENTS_PATH.name}: component names must be unique and not empty")
     return out
+
+
+def format_components(components: list[dict], header: str = "") -> str:
+    return dump_list([{"name": c["name"], "definition": c["definition"]} for c in components], header)
 
 
 def load_components() -> list[dict] | None:

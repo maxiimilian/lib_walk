@@ -3,7 +3,7 @@
 - zotero.topic_collection: a subcollection per topic and, inside it, one per subtopic, holding each paper's parent
   item under its subtopic (step 3c, current names as in the app) and, with zotero.include_secondary, its secondary
   subtopics as well.
-- zotero.component_collection: a subcollection per model component (components.md), holding the papers that work on
+- zotero.component_collection: a subcollection per model component (components.yaml), holding the papers that work on
   it (step 3d, main and secondary component). Papers on no component are not filed.
 
 The collections belong to the pipeline: every run makes them match, creating and deleting subcollections inside them

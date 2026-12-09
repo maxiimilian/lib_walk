@@ -178,7 +178,7 @@ function FilterBar({ base }: { base: Entry[] }) {
         {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.color, v => intent.cats.find(c => c.name === v)?.definition)}
       </FilterRow>
       {comp && (
-        <FilterRow name="Model component" help={<>The part of a model a paper works on (step 3d, from your list in components.md). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
+        <FilterRow name="Model component" help={<>The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
           {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.color, v => comp.cats.find(c => c.name === v)?.definition)}
         </FilterRow>
       )}

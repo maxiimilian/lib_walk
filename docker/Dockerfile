@@ -25,7 +25,7 @@ RUN uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/locked.txt
  && uv venv /opt/venv \
  && uv pip install --no-cache --no-deps -r /tmp/cpu.txt \
  && uv pip install --no-cache --no-deps --index-url https://download.pytorch.org/whl/cpu "torch==$TORCH" "torchvision==$VISION"
-COPY *.py topic_tree.md components.md ./
+COPY *.py ./
 COPY config/default.toml config/docker.toml config/vps.toml config/workstation.toml ./config/
 COPY --from=web /web/dist ./web/dist
 # numba (UMAP) caches compiled code next to its sources unless told otherwise; the container user cannot write there

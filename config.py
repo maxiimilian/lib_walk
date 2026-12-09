@@ -91,9 +91,11 @@ if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
 # ---------- where each step reads and writes ----------
 DATA_DIR = _path(cfg.paths.data_dir)
 ZOTERO_DB = _path(cfg.paths.zotero_db)
-TOPIC_TREE_PATH = _path(cfg.paths.topic_tree)
-COMPONENTS_PATH = _path(cfg.paths.components)
 
+# Kept by hand (and in git, unlike the rest of data/): the topic tree (step 3c, the app's tree editor) and the model
+# components (step 3d)
+TOPIC_TREE_PATH = DATA_DIR / "topic_tree.yaml"
+COMPONENTS_PATH = DATA_DIR / "components.yaml"
 DOCLING_DIR = DATA_DIR / "2_lib_json"           # step 1: DoclingDocument JSON
 VOCAB_DIR = DATA_DIR / "3_vocab"                # step 2
 TERMS_PATH = VOCAB_DIR / "raw_terms_cache.json"

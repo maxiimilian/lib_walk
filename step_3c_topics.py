@@ -1,4 +1,4 @@
-"""Step 3c: Assign each paper to a subtopic of the library's topic tree (topic_tree.md).
+"""Step 3c: Assign each paper to a subtopic of the library's topic tree (topic_tree.yaml).
 
 The tree gives the clustering named, stable top levels: two levels of research subjects (what a paper
 studies), kept by hand. `--draft` asks Qwen for a first version from step 4's goal clusters (their

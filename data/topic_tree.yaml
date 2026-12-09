@@ -1,0 +1,166 @@
+# Topic tree for step 3c: research subjects, what a paper studies (not how, nor what it contributes).
+# A list of topics, each with a name, a definition and its subtopics (each a name and a definition):
+#
+# - name: Optical Turbulence
+#   definition: >-
+#     The characterization, modeling, and forecasting of ...
+#   subtopics:
+#   - name: Cn2 Profiling & Forecasting
+#     definition: >-
+#       Methods and models for estimating ...
+#
+# '>-' folds the indented lines below it into one text. The definitions are shown to the model, so say what belongs
+# where. Every edit makes step 3c reassign all papers on its next run.
+
+- name: Boundary Layer Dynamics
+  definition: >-
+    The physical structure, evolution, and statistical properties of the atmospheric boundary layer (ABL), including
+    its diurnal cycle, stability regimes, and interaction with the surface.
+  subtopics:
+  - name: ABL Structure & Evolution
+    definition: >-
+      Studies the depth, growth, entrainment, and diurnal cycle of the convective and stable boundary layers,
+      distinguishing it from surface-layer scaling or specific flux measurements.
+  - name: Surface Layer Similarity
+    definition: >-
+      Focuses on Monin-Obukhov Similarity Theory (MOST), flux-profile relationships, and scaling laws within the
+      lowest 10-100m of the atmosphere, excluding broader ABL dynamics.
+  - name: ABL Turbulence Statistics
+    definition: >-
+      Analyzes turbulence quantities such as kinetic energy, dissipation rates, anisotropy, and intermittency
+      within the ABL, distinct from the optical effects of that turbulence.
+  - name: Urban & Complex Terrain ABL
+    definition: >-
+      Examines boundary layer modifications due to urban heat islands, building wakes, and complex topography,
+      separating these from general rural or flat-terrain ABL studies.
+
+- name: Optical Turbulence
+  definition: >-
+    The characterization, modeling, and forecasting of atmospheric turbulence parameters that affect the propagation
+    of light, such as the refractive index structure parameter (Cn2).
+  subtopics:
+  - name: Cn2 Profiling & Forecasting
+    definition: >-
+      Methods and models for estimating, measuring, or predicting the vertical profile of the refractive index
+      structure parameter (Cn2) and related optical turbulence strength.
+  - name: Astronomical Site Characterization
+    definition: >-
+      Assessment of atmospheric seeing, isoplanatic angle, and turbulence profiles specifically for the purpose
+      of selecting or optimizing astronomical observatory sites.
+  - name: Optical Turbulence Measurement
+    definition: >-
+      Instrumentation and techniques for direct measurement of optical turbulence parameters, such as scintillometers,
+      Shack-Hartmann sensors, and lidar, excluding the propagation physics itself.
+
+- name: Free-Space Optical Communication
+  definition: >-
+    The design, analysis, and mitigation of atmospheric effects on laser and optical communication links, including
+    free-space optical (FSO) and ground-to-satellite links.
+  subtopics:
+  - name: FSO Link Performance
+    definition: >-
+      Analysis of bit error rate, channel capacity, and link budget for terrestrial free-space optical communication
+      systems under atmospheric turbulence and attenuation.
+  - name: Laser Beam Propagation
+    definition: >-
+      Physics of laser beam spreading, wander, scintillation, and phase distortions as they propagate through
+      the turbulent atmosphere, distinct from communication system design.
+  - name: Adaptive Optics & Mitigation
+    definition: >-
+      Techniques for mitigating atmospheric turbulence effects in optical links and imaging, including adaptive
+      optics, pre-compensation, and diversity schemes.
+
+- name: Machine Learning for Weather
+  definition: >-
+    The application of machine learning and deep learning techniques to weather forecasting, climate prediction,
+    and atmospheric data analysis.
+  subtopics:
+  - name: ML Weather Forecasting
+    definition: >-
+      Development and evaluation of machine learning models for short-range and medium-range global or regional
+      weather prediction, including hybrid and end-to-end systems.
+  - name: ML Climate & Subseasonal
+    definition: >-
+      Use of machine learning for sub-seasonal to seasonal (S2S) prediction, climate model emulation, and long-term
+      climate variability analysis.
+  - name: ML for Atmospheric Physics
+    definition: >-
+      Application of machine learning to specific atmospheric physics problems, such as turbulence closure, subgrid-scale
+      modeling, or data assimilation, rather than full forecasting.
+  - name: ML Uncertainty & Verification
+    definition: >-
+      Methods for quantifying uncertainty, bias correction, and verification of machine learning weather and climate
+      models.
+
+- name: Atmospheric Measurement & Reanalysis
+  definition: >-
+    The collection, processing, and quality control of atmospheric data from various instruments, as well as the
+    creation and use of reanalysis datasets.
+  subtopics:
+  - name: Radiosonde & Balloon Data
+    definition: >-
+      Processing, error correction, and analysis of data from radiosondes, dropsondes, and balloon soundings,
+      including drift and ascent rate issues.
+  - name: Flux & Surface Measurements
+    definition: >-
+      Measurement and analysis of turbulent fluxes (momentum, heat, moisture) and surface energy balance components
+      using eddy covariance, scintillometry, and other surface-based techniques.
+  - name: Reanalysis & Datasets
+    definition: >-
+      Development, evaluation, and use of global and regional atmospheric reanalysis products (e.g., ERA5) and
+      large-scale meteorological datasets.
+
+- name: Numerical Weather & Climate Modeling
+  definition: >-
+    The development, evaluation, and application of physical numerical models for simulating weather and climate,
+    including parameterization schemes and model physics.
+  subtopics:
+  - name: NWP Model Development
+    definition: >-
+      Development and testing of numerical weather prediction (NWP) model components, such as boundary layer schemes,
+      cumulus parameterizations, and microphysics.
+  - name: Climate Model Physics
+    definition: >-
+      Representation and evaluation of physical processes in climate models, including cloud microphysics, convection,
+      and land-atmosphere interaction.
+  - name: Model Evaluation & Downscaling
+    definition: >-
+      Evaluation of model performance against observations and techniques for downscaling global model output
+      to regional or local scales.
+
+- name: Turbulence Theory & Simulation
+  definition: >-
+    Theoretical frameworks and computational methods for understanding and simulating turbulent flows, including
+    atmospheric and engineering turbulence.
+  subtopics:
+  - name: Turbulence Theory & Scaling
+    definition: >-
+      Theoretical studies of turbulence scaling laws, intermittency, structure functions, and statistical properties
+      of turbulent flows.
+  - name: LES & Turbulence Simulation
+    definition: >-
+      Large-eddy simulation (LES) and other high-fidelity computational methods for simulating turbulent flows,
+      including subgrid-scale modeling.
+  - name: ML for Turbulence Simulation
+    definition: >-
+      Use of machine learning to accelerate, correct, or replace components of turbulence simulations, such as
+      subgrid-scale models or flow solvers.
+
+- name: Space & Orbital Mechanics
+  definition: >-
+    The mechanics, dynamics, and environment of objects in space, including satellites, debris, and orbital trajectories.
+  subtopics:
+  - name: Orbital Mechanics & Dynamics
+    definition: >-
+      Theoretical and computational analysis of satellite orbits, attitude dynamics, and celestial mechanics.
+  - name: Space Debris & Environment
+    definition: >-
+      Characterization, mitigation, and monitoring of space debris, collision risks, and the general space environment.
+
+- name: Other
+  definition: ''
+  subtopics:
+  - name: Outside these fields
+    definition: >-
+      Work outside atmospheric science, turbulence, optical propagation and weather or climate machine learning,
+      e.g. policy, general computing or unrelated physics.
