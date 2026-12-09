@@ -1,11 +1,12 @@
 // The details of one paper, in a pop-up over the map.
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { llmName } from "../lib/clusterNames";
+import { groupLabel } from "../lib/clusterNames";
 import { intentOf } from "../lib/labels";
 import { closePaper } from "../router";
 import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
 import { Help } from "./Help";
+import { Label } from "./Label";
 
 const ROLE_NAMES = { proposed: "new here", modified: "modified here", evaluated: "evaluated", used: "used" } as const;
 const FIT = { good: "", partial: "fits partly", poor: "fits poorly" } as const;
@@ -41,32 +42,29 @@ export function PaperDialog() {
             <p className="meta">{meta}</p>
             <div className="chips">
               {intent && (
-                <span className="chip strong" style={{ ["--c" as string]: intent.color }} title={intent.definition}>
-                  <i />{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}
-                </span>
+                <Label kind="intent" large strong title={`Intent: ${intent.definition}`}>
+                  {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}
+                </Label>
               )}
               {t && (
-                <span className="chip" title={t.subject}>
+                <Label kind="topic" large title={`Subtopic: ${t.subject}`}>
                   {t.subtopic}{FIT[t.fit] && <em> · {FIT[t.fit]}</em>}
-                </span>
+                </Label>
               )}
               {p.component?.main && (
-                <span className="chip" style={{ ["--c" as string]: s.L["@component"]?.cats.find(x => x.name === p.component!.main)?.color }}
-                  title={`Model component: ${p.component.about}`}>
-                  <i />{p.component.main}{p.component.secondary.length > 0 && <em> · also {p.component.secondary.join(", ")}</em>}
-                </span>
+                <Label kind="comp" large title={`Model component: ${p.component.about}`}>
+                  {p.component.main}{p.component.secondary.length > 0 && <em> · also {p.component.secondary.join(", ")}</em>}
+                </Label>
               )}
               {k >= 0 && m && (
-                <span className="chip" style={{ ["--c" as string]: m.clusters[k].color }} title="Its group on the map">
-                  <i />{llmName(m, m.clusters[k]) ?? m.clusters[k].name}
-                </span>
+                <Label kind="group" large title="Its group on the map">{s.D.facet_names[m.clusters[k].facet]} group {groupLabel(m, m.clusters[k])}</Label>
               )}
             </div>
             <div className="actions">
               <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>Open in Zotero</a>
               {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">DOI ↗</a>}
               {s.project?.ids && p.item_type && (s.project.ids.has(s.id!)
-                ? <span className="chip project-chip"><i />In {s.project.name}</span>
+                ? <Label kind="project" large>In {s.project.name}</Label>
                 : <button className="primary" disabled={adding?.id === s.id && !adding.err && adding.note === "…"} onClick={() => {
                     const id = s.id!;
                     setAdding({ id, note: "…" });

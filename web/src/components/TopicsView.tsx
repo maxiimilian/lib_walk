@@ -13,6 +13,7 @@ import {
   clearPaperSet, isShown, setTopicFilters, setTopicGroup, showMapPage, showTopics, showTreeEditor, toggleTopicFilter, togglePicked, useStore,
 } from "../store";
 import { Help } from "./Help";
+import { Label, type LabelKind } from "./Label";
 
 type Sort = "new" | "old" | "title";
 const SORTS: Record<Sort, string> = { new: "Newest first", old: "Oldest first", title: "Title" };
@@ -106,30 +107,21 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
         <span className="pl-meta">{meta}</span>
         {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
         <span className="pl-tags">
-          {project?.ids?.has(id) && <span className="tag project"><i />{project.name}</span>}
-          {intent && <span className="tag k-intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</span>}
-          {k?.main && <span className="tag k-comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>
+          {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
+          {intent && <Label kind="intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
+          {k?.main && <Label kind="comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>
             {k.main}{k.secondary.length > 0 && <em> · also {k.secondary.join(", ")}</em>}
-          </span>}
-          {showTopic && p.topic && <span className="tag k-topic" title="Subtopic">{p.topic.topic === inTopic ? p.topic.subtopic.slice(inTopic.length + 3) : p.topic.subtopic}</span>}
+          </Label>}
+          {showTopic && p.topic && <Label kind="topic" title="Subtopic">{p.topic.topic === inTopic ? p.topic.subtopic.slice(inTopic.length + 3) : p.topic.subtopic}</Label>}
         </span>
       </a>
     </li>
   );
 }
 
-function Chip({ label, n, on, title, onClick }: { label: string; n: number; on: boolean; title?: string; onClick: () => void }) {
+function FilterRow({ name, help, children }: { name: string; help: ReactNode; children: ReactNode }) {
   return (
-    <button className={`fchip${on ? " on" : ""}${n ? "" : " empty"}`} aria-pressed={on} title={title ?? label} onClick={onClick}>
-      <span className="fchip-name">{label}</span><span className="n">{n}</span>
-    </button>
-  );
-}
-
-/** kind: the shade of its chips, the same as the paper list's tags of that kind. */
-function FilterRow({ name, kind, help, children }: { name: string; kind: string; help: ReactNode; children: ReactNode }) {
-  return (
-    <div className={`frow k-${kind}`}>
+    <div className="frow">
       <span className="frow-name">{name}<Help>{help}</Help></span>
       <div className="fchips">{children}</div>
     </div>
@@ -158,9 +150,10 @@ function FilterBar({ base }: { base: Entry[] }) {
   const total = Object.keys(s.D.papers).length;
   const terms = top("term", TOP_TERMS, (v, n) => n * Math.log(total / (df.get(v) ?? 1)));
   const datasets = top("dataset", TOP_DATASETS, (_, n) => n);
+  const kinds: Record<FilterKey, LabelKind> = { intent: "intent", component: "comp", term: "term", dataset: "dataset" };
   const chips = (k: FilterKey, values: string[], title?: (v: string) => string | undefined) =>
     values.filter(v => (counts[k].get(v) ?? 0) > 0 || picked(k, v)).map(v => (
-      <Chip key={v} label={v} n={counts[k].get(v) ?? 0} on={picked(k, v)} title={title?.(v)} onClick={() => toggleTopicFilter(k, v)} />
+      <Label key={v} kind={kinds[k]} count={counts[k].get(v) ?? 0} on={picked(k, v)} title={title?.(v) ?? v} onClick={() => toggleTopicFilter(k, v)}>{v}</Label>
     ));
   const intent = s.L["@intent"], comp = s.L["@component"];
   const [more, setMore] = useState(false);
@@ -176,19 +169,19 @@ function FilterBar({ base }: { base: Entry[] }) {
   );
   return (
     <div className="filters">
-      <FilterRow name="Intent" kind="intent" help="What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data, reviews or documents.">
+      <FilterRow name="Intent" help="What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data, reviews or documents.">
         {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.definition)}
       </FilterRow>
       {comp && (
-        <FilterRow name="Model component" kind="comp" help={<>The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
+        <FilterRow name="Model component" help={<>The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
           {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.definition)}
         </FilterRow>
       )}
       {moreOpen ? <>
-        <FilterRow name="Terms" kind="term" help="The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name concepts exactly, e.g. one scheme.">
+        <FilterRow name="Terms" help="The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name concepts exactly, e.g. one scheme.">
           {chips("term", terms)}
         </FilterRow>
-        <FilterRow name="Datasets" kind="dataset" help="Datasets, campaigns and benchmarks the listed papers name most often (step 3).">
+        <FilterRow name="Datasets" help="Datasets, campaigns and benchmarks the listed papers name most often (step 3).">
           {chips("dataset", datasets)}
         </FilterRow>
       </> : null}
