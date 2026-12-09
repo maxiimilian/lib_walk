@@ -186,8 +186,9 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   how they cut it and in code and URLs `flat` and `drill`. Distance cut (`flat`): the tree cut at one distance, set by a
   slider or a click on the curve of groups per distance; a selected group's Split opens it, and its part of the tree
   is cut again at a distance of its own (its own curve; groups 1.1, 1.1.2, ...; each level's distance kept in the URL as
-  `cut=`, and restored on the way back up; each group's distance is remembered per browser, by facet and papers, so
-  splitting it again starts where it was left). Top-down split (`drill`): splits the papers into a set number of groups
+  `cut=`, and restored on the way back up; the distance of each facet's whole map and of each
+  group, by facet and papers, is remembered per browser, so switching facets or splitting a group again restores the
+  cut set there; a URL's `cut=` wins, a level without one falls back to the remembered distance, then the default). Top-down split (`drill`): splits the papers into a set number of groups
   level by level and opens any group into the next level. Esc or the path above the map goes back up in both;
   switching modes closes the open groups. The levels are
   chosen in order (none by default, so the facet's own tree splits from the top; until December 2026 topic, subtopic,

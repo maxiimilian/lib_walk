@@ -5,7 +5,7 @@ import {
   type Project,
 } from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
-import { clampThreshold, computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
+import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
 import { validSelection, type FilterKey, type Filters, type Group } from "./lib/topics";
 
 export type Query =
@@ -128,13 +128,37 @@ export function showMapPage() {
 export const showOpenGroup = () => set(s => ({ view: { seq: s.view.seq + 1, ids: null } }));
 const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: s.view.seq + 1, ids, closeUp } }));
 
+// ---------- distance cuts remembered in this browser: the whole map's per facet, and each opened group's ----------
+const CUTS_KEY = "group-cuts", MAX_CUTS = 300;
+let groupCuts: Record<string, number> = {};  // by groupCutKey, oldest first
+try { groupCuts = JSON.parse(localStorage.getItem(CUTS_KEY) ?? "{}") ?? {}; } catch { /* no storage */ }
+/** A group by its facet and papers (rows of the facet), so it is found again however it was reached; null: the whole map. */
+function groupCutKey(facet: string, members: number[] | null) {
+  if (!members) return `${facet}:all`;
+  let h = 2166136261;
+  for (const i of [...members].sort((a, b) => a - b)) { h ^= i; h = Math.imul(h, 16777619); }
+  return `${facet}:${members.length}:${(h >>> 0).toString(16)}`;
+}
+function rememberCut(s: State, threshold: number | null) {
+  if (s.mode !== "flat") return;
+  const key = groupCutKey(s.facet, s.path.at(-1)?.members ?? null);
+  delete groupCuts[key];
+  if (threshold !== null) groupCuts[key] = threshold;
+  const keys = Object.keys(groupCuts);
+  keys.slice(0, Math.max(0, keys.length - MAX_CUTS)).forEach(k => delete groupCuts[k]);
+  try { localStorage.setItem(CUTS_KEY, JSON.stringify(groupCuts)); } catch { /* no storage: kept until the page reloads */ }
+}
+
+/** The distance last set for the facet's whole map (members null) or for one of its groups; null: the default. */
+export const savedCut = (facet: string, members: number[] | null): number | null => groupCuts[groupCutKey(facet, members)] ?? null;
+
 /** Closes every opened group. A distance cut goes back to the distance of the whole map, which its first group kept. */
 const closeGroups = (s: State) => ({ path: [] as Crumb[], threshold: s.path[0]?.cut !== undefined ? s.path[0].cut : s.threshold });
 
 // ---------- actions ----------
 export function init(D: Data) {
   const facet = D.facet_order.find(f => D.facets[f])!;
-  set(s => ({ D, L: buildLabels(D), facet, picked: s.picked.filter(id => D.papers[id]) }));
+  set(s => ({ D, L: buildLabels(D), facet, threshold: savedCut(facet, null), picked: s.picked.filter(id => D.papers[id]) }));
   showOpenGroup();
   loadProjects();
 }
@@ -214,11 +238,10 @@ export async function reloadData() {
 export function setFacet(facet: string) {
   const s = get();
   if (facet === s.facet || !s.D) return;
-  const { threshold } = closeGroups(s);
+  // Each facet has its own distance: the one last set there, else its default.
   set({
     facet, path: [], focus: -1, legendCat: null, partner: null, bridges: null, bridgesNote: "",
-    colorBy: s.colorBy === facet ? "" : s.colorBy,
-    threshold: threshold === null ? null : clampThreshold(s.D.facets[facet].heights, threshold),
+    colorBy: s.colorBy === facet ? "" : s.colorBy, threshold: savedCut(facet, null),
   });
   if (s.query.kind !== "words") runSearch(); else refreshWordSearch();
   showOpenGroup();
@@ -244,27 +267,6 @@ export function toggleType(key: string) {
   showOpenGroup();
 }
 export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
-
-// ---------- each opened group of a distance cut keeps its own distance, remembered in this browser ----------
-const CUTS_KEY = "group-cuts", MAX_CUTS = 300;
-let groupCuts: Record<string, number> = {};  // by groupCutKey, oldest first
-try { groupCuts = JSON.parse(localStorage.getItem(CUTS_KEY) ?? "{}") ?? {}; } catch { /* no storage */ }
-/** A group by its facet and papers (rows of the facet), so it is found again however it was reached. */
-function groupCutKey(facet: string, members: number[]) {
-  let h = 2166136261;
-  for (const i of [...members].sort((a, b) => a - b)) { h ^= i; h = Math.imul(h, 16777619); }
-  return `${facet}:${members.length}:${(h >>> 0).toString(16)}`;
-}
-function rememberCut(s: State, threshold: number | null) {
-  const open = s.path.at(-1);
-  if (s.mode !== "flat" || !open) return;
-  const key = groupCutKey(s.facet, open.members);
-  delete groupCuts[key];
-  if (threshold !== null) groupCuts[key] = threshold;
-  const keys = Object.keys(groupCuts);
-  keys.slice(0, Math.max(0, keys.length - MAX_CUTS)).forEach(k => delete groupCuts[k]);
-  try { localStorage.setItem(CUTS_KEY, JSON.stringify(groupCuts)); } catch { /* no storage: kept until the page reloads */ }
-}
 
 export function setSetting(patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) {
   if (patch.threshold !== undefined) rememberCut(get(), patch.threshold);
@@ -292,7 +294,7 @@ export function splitCluster(k: number) {
   const crumb: Crumb = { name: c.name, short: c.short, members: c.members };
   if (s.mode === "flat") crumb.cut = s.threshold;
   // A distance cut starts the group at the distance it had last time, else at its default.
-  const threshold = groupCuts[groupCutKey(s.facet, c.members)] ?? null;
+  const threshold = savedCut(s.facet, c.members);
   set({ path: [...s.path, crumb], focus: -1, hoverCluster: -1, ...(s.mode === "flat" ? { threshold } : {}) });
   showOpenGroup();
 }

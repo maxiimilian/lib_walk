@@ -2,7 +2,7 @@
 // browser's back and forward buttons move through them.
 //   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,..>]
 //                             mode: flat (distance cut) or drill (top-down split); cut: a distance cut's distance per
-//                             level, the whole map's first (empty: that level's default)
+//                             level, the whole map's first (empty: the one last set there in this browser, else the default)
 //   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
 //                    [&set=<name>&papers=<id,id,..>]  only these papers (a group of the map, "Paper list")
@@ -11,7 +11,7 @@
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
 // ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
-import { DEFAULT_LEVELS, getModel, setColorBy, setFacet, showOpenGroup, useStore } from "./store";
+import { DEFAULT_LEVELS, getModel, savedCut, setColorBy, setFacet, showOpenGroup, useStore } from "./store";
 import type { Crumb, Mode } from "./lib/model";
 import { bySlug, paperId, paperPath, slug } from "./lib/slug";
 import { allValues, FILTER_KEYS, GROUPS, validSelection, type Filters, type Group } from "./lib/topics";
@@ -92,7 +92,8 @@ function apply() {
     const mode: Mode = segs[1] === "flat" || segs[1] === "drill" ? segs[1] : s.mode;
     const levels = q.get("levels")?.split(",").flatMap(x => keyOf(s, x) ?? []) ?? DEFAULT_LEVELS;
     const cuts = mode === "flat" ? (q.get("cut") ?? "").split(",").map(x => (x && isFinite(+x) ? +x : null)) : [];
-    const cutAt = (d: number) => cuts[d] ?? null;
+    // A level without a distance in the URL gets the one last set there in this browser, else its default.
+    const cutAt = (d: number, path: Crumb[]) => cuts[d] ?? savedCut(facet, d ? path[d - 1].members : null);
     const color = q.get("color") ? keyOf(s, q.get("color")!) ?? "" : "";
     const groups = segs.slice(2);
     const before = mapUrl(s);
@@ -103,13 +104,13 @@ function apply() {
     // Reopen the groups one level at a time, by name (a distance cut at that level's distance).
     let path: Crumb[] = [];
     for (const g of groups) {
-      if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length) });
+      if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length, path) });
       else useStore.setState({ path });
       const c = bySlug(getModel()?.clusters ?? [], g, c => c.short);
       if (!c) break;
-      path = [...path, { name: c.name, short: c.short, members: c.members, ...(mode === "flat" ? { cut: cutAt(path.length) } : {}) }];
+      path = [...path, { name: c.name, short: c.short, members: c.members, ...(mode === "flat" ? { cut: cutAt(path.length, path) } : {}) }];
     }
-    if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length) });
+    if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length, path) });
     else useStore.setState({ path });
     if (mapUrl(useStore.getState()) !== before) { useStore.setState({ focus: -1 }); showOpenGroup(); }
   } finally {
