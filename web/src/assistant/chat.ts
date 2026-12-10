@@ -161,9 +161,8 @@ function setLines(sets: PaperSets) {
 function viewNote(sets: PaperSets) {
   const s = useStore.getState(), m = getModel();
   if (!s.D || !m) return "";
-  if (s.page === "status" || s.page === "tree") {
-    const what = s.page === "status" ? "the library's status (possible duplicates, PDFs the pipeline has not finished, items without a PDF)"
-      : "the editor of the topic tree";
+  if (s.page === "status") {
+    const what = "the library's status (possible duplicates, PDFs the pipeline has not finished, items without a PDF)";
     return `\n\n<view>${[`page: ${what}`, ...setLines(sets)].join("\n")}</view>`;
   }
   if (s.page === "topics") {

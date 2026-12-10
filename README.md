@@ -3,7 +3,7 @@
 Browse a Zotero library by research facet. An LLM summarizes every paper per facet (goal, method, datasets, data and
 regime, findings) and labels what it contributes, its topic (from a hand-kept topic tree) and the model components it
 works on. The summaries are embedded and clustered per facet. A web app shows the clusters on a map, the papers by
-topic with filters, an editor for the topic tree, a status page (what the pipeline has not done yet, items without a
+topic with filters, a status page (what the pipeline has not done yet, items without a
 PDF, likely duplicates) and an assistant that answers with the library's tools (and about the
 papers you select with Cmd/Ctrl+click); an MCP server offers the same tools to other LLMs.
 
@@ -28,8 +28,7 @@ git config core.hooksPath .githooks
    (`data/1_lib/*.zip`, the default) or the storage folder of a local Zotero (`~/Zotero/storage/*/*.pdf`). Titles,
    authors and years come from the Zotero web API (step 0, `ZOTERO_API_KEY`; set `zotero.library_id` to your user
    id), or from a `zotero.sqlite` with `zotero.metadata = "sqlite"`. Outputs go to `data/`. The hand-kept
-   `data/topic_tree.yaml` and `data/components.yaml` (YAML lists of names and definitions, edited by hand; the tree
-   also in the app's editor) are the only files of `data/` in the repository.
+   `data/topic_tree.yaml` and `data/components.yaml` (YAML lists of names and definitions, edited by hand) are the only files of `data/` in the repository.
 4. **Config**: create `config/local.toml` (not committed) with the settings that differ on this machine, usually by
    extending a profile:
 

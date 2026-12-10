@@ -10,7 +10,6 @@ import { LegendPanel, PickedPanel, ResultsPanel } from "./components/SidePanels"
 import { TopBar } from "./components/TopBar";
 import { TopicsView } from "./components/TopicsView";
 import { StatusView } from "./components/StatusView";
-import { TreeEditor } from "./components/TreeEditor";
 import { lookUpClusterNames, NAME_DELAY } from "./lib/clusterNames";
 import { startRouter } from "./router";
 import { back, init, togglePanel, useModel, useStore } from "./store";
@@ -55,7 +54,7 @@ export function App() {
     <div className="app">
       <TopBar />
       <div className="body">
-        {s.page === "tree" ? <TreeEditor /> : s.page === "topics" ? <TopicsView /> : s.page === "status" ? <StatusView /> : (
+        {s.page === "topics" ? <TopicsView /> : s.page === "status" ? <StatusView /> : (
           <main className={`stage${s.clusters ? " has-left" : ""}${s.clusters && s.leftFolded ? " left-folded" : ""}`}>
             <MapView />
             <ClusterNameLookup />

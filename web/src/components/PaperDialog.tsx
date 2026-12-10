@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel } from "../lib/clusterNames";
 import { intentOf } from "../lib/labels";
+import { subtopicTag } from "../lib/topics";
 import { closePaper } from "../router";
 import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
 import { Help } from "./Help";
@@ -47,7 +48,7 @@ export function PaperDialog() {
                 </Label>
               )}
               {t && [t.subtopic, ...t.secondary].map((x, i) => (
-                <Label key={x} kind="topic" large title={`Subtopic: ${t.subject}`}>{x}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}</Label>
+                <Label key={x} kind="topic" large title={`Subtopic: ${x}`}>{subtopicTag(s.D!.topic_tree, x)}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}</Label>
               ))}
               {p.component?.main && [p.component.main, ...p.component.secondary].map(x => (
                 <Label key={x} kind="comp" large title={`Model component: ${p.component!.about}`}>{x}</Label>
@@ -66,7 +67,7 @@ export function PaperDialog() {
                     setAdding({ id, note: "…" });
                     addPaperToProject(id).then(note => setAdding({ id, note }), e => setAdding({ id, note: (e as Error).message, err: true }));
                   }}>Add to {s.project.name}</button>)}
-              {adding?.id === s.id && adding.note !== "…" && <span className={adding.err ? "te-err" : "faint"}>{adding.note}</span>}
+              {adding?.id === s.id && adding.note !== "…" && <span className={adding.err ? "error-text" : "faint"}>{adding.note}</span>}
               <button className={s.picked.includes(s.id!) ? "on" : ""} aria-pressed={s.picked.includes(s.id!)} onClick={() => togglePicked(s.id!)}
                 title="Selected papers go with your messages to the assistant (Cmd/Ctrl+click on the map or in a list)">
                 {s.picked.includes(s.id!) ? "✓ Selected" : "Select"}</button>

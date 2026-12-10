@@ -16,7 +16,9 @@ export type Paper = {
   type_group: string;                 // added on load: the Zotero item type, or "other" for rare ones
 };
 export type ItemType = { key: string; name: string; count: number };
-export type TreeTopic = { name: string; definition: string; subtopics: { name: string; definition: string }[] };
+// `short`: an optional name for tags (display only; '' or absent for none)
+export type TreeNode = { name: string; short?: string; definition: string };
+export type TreeTopic = TreeNode & { subtopics: TreeNode[] };
 
 export type Facet = {
   ids: string[];

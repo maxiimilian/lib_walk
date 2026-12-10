@@ -6,11 +6,11 @@ import type { Paper } from "../api";
 import { intentOf } from "../lib/labels";
 import { paperPath } from "../lib/slug";
 import {
-  countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, UNASSIGNED, valuesOf,
+  countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, subtopicTag, UNASSIGNED, valuesOf,
   type FilterKey, type Group,
 } from "../lib/topics";
 import {
-  clearPaperSet, isShown, setTopicFilters, setTopicGroup, showMapPage, showTopics, showTreeEditor, toggleTopicFilter, togglePicked, useStore,
+  clearPaperSet, isShown, setTopicFilters, setTopicGroup, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
 } from "../store";
 import { Help } from "./Help";
 import { Label, type LabelKind } from "./Label";
@@ -49,11 +49,9 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
         <Help>
           Your topic tree: what the papers study, two levels deep, assigned by step 3c. Click a topic or subtopic to
           list its papers; the arrow folds it. The counts follow the filters above the list. Papers whose assignment is stale (the tree changed since step 3c ran)
-          are under “{UNASSIGNED}”. Edit opens the tree editor; step 3c then reassigns the papers.
+          are under “{UNASSIGNED}”. The tree is edited in topic_tree.yaml on the server; step 3c then reassigns the papers.
         </Help>
         <span className="grow" />
-        <a className="link" href="/tree" title="Edit the topic tree: names, definitions, moving subtopics"
-          onClick={e => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); showTreeEditor(); } }}>Edit</a>
         <button className="link" onClick={() => setOpen(all ? new Set() : new Set(s.tree.map(t => t.name)))}>{all ? "Fold all" : "Unfold all"}</button>
         <button className="icon" aria-label="Hide the topic tree" title="Hide" onClick={onClose}>×</button>
       </div>
@@ -92,7 +90,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 /** Its subtopics and components are tags, main and secondary alike. `inTopic`: the open topic, whose subtopics are
  * named without it; `hide`: a subtopic the page already names (the open one); `hideMain`: grouped by main subtopic. */
 function PaperRow({ id, p, inTopic, hide, hideMain, on }: { id: string; p: Paper; inTopic?: string; hide?: string; hideMain: boolean; on: boolean }) {
-  const L = useStore(s => s.L), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
+  const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
@@ -112,7 +110,7 @@ function PaperRow({ id, p, inTopic, hide, hideMain, on }: { id: string; p: Paper
           {intent && <Label kind="intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
           {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>{x}</Label>)}
           {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.secondary].filter(x => x !== hide).map(x =>
-            <Label key={x} kind="topic" title="Subtopic">{inTopic && x.startsWith(inTopic + " › ") ? x.slice(inTopic.length + 3) : x}</Label>)}
+            <Label key={x} kind="topic" title={`Subtopic: ${x}`}>{subtopicTag(tree, x, inTopic)}</Label>)}
         </span>
       </a>
     </li>

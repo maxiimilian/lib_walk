@@ -46,7 +46,7 @@ function topicsUrl(s: State) {
   if (s.topicSet) { q.set("set", s.topicSet.label); q.set("papers", s.topicSet.ids.join(",")); }
   return "/" + ["topics", ...s.topicSel].map(slug).join("/") + query(q);
 }
-const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "tree" || s.page === "status" ? "/" + s.page : mapUrl(s);
+const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "status" ? "/status" : mapUrl(s);
 function urlOf(s: State) {
   return s.dialog && s.selected ? paperPath(s.selected) : viewUrl(s);
 }
@@ -68,8 +68,8 @@ function apply() {
       if (id) useStore.setState({ selected: id, partner: null, dialog: true });
       return;
     }
-    if (segs[0] === "tree" || segs[0] === "status") {
-      useStore.setState({ dialog: false, page: segs[0] });
+    if (segs[0] === "status") {
+      useStore.setState({ dialog: false, page: "status" });
       return;
     }
     if (segs[0] === "topics") {

@@ -21,6 +21,21 @@ export function membership(p: Paper, sel: string[]): "main" | "also" | null {
   return t.subtopic === full ? "main" : t.secondary.includes(full) ? "also" : null;
 }
 
+const tags = new WeakMap<TreeTopic[], Map<string, [string, string]>>();
+
+/** How a tag names a subtopic ('Topic › Subtopic'): with the short names the tree gives, and without its topic when
+ * that is `inTopic` (the page's open topic). Only for display: everything else keeps the full name. */
+export function subtopicTag(tree: TreeTopic[] | null, full: string, inTopic?: string): string {
+  if (!tree) return full;
+  let m = tags.get(tree);
+  if (!m) {
+    m = new Map(tree.flatMap(t => t.subtopics.map(s => [t.name + SEP + s.name, [t.short || t.name, s.short || s.name]] as const)));
+    tags.set(tree, m);
+  }
+  const [topic, sub] = m.get(full) ?? full.split(SEP);
+  return sub === undefined ? full : inTopic && full.startsWith(inTopic + SEP) ? sub : topic + SEP + sub;
+}
+
 /** The node named by URL parts (slugs or names); drops the parts the tree no longer has (e.g. from an old link). */
 export function validSelection(tree: TreeTopic[] | null, parts: string[]): string[] {
   if (!parts.length) return [];

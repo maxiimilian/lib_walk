@@ -67,7 +67,7 @@ export function TopBar() {
       <div className="seg" role="radiogroup" aria-label="View">
         <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}
           onClick={() => s.page !== "map" && showMapPage()}>Map</button>
-        <button role="radio" aria-checked={s.page === "topics" || s.page === "tree"} className={s.page === "topics" || s.page === "tree" ? "on" : ""}
+        <button role="radio" aria-checked={s.page === "topics"} className={s.page === "topics" ? "on" : ""}
           onClick={() => s.page !== "topics" && showTopics()}>Topics</button>
         <button role="radio" aria-checked={s.page === "status"} className={s.page === "status" ? "on" : ""}
           onClick={() => s.page !== "status" && showStatus()}>Status</button>

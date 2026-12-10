@@ -124,20 +124,20 @@ export function StatusView() {
 
   return (
     <main className="status-page">
-      <header className="te-bar">
-        <div className="te-bar-inner">
+      <header className="page-bar">
+        <div className="page-bar-inner">
           <h1>Library status</h1>
           <span className="grow" />
           <button className="link" onClick={() => load(true)} disabled={loading}>{loading ? "Checking…" : "Check again"}</button>
-          <p className="te-status">
-            {error ? <span className="te-err">Could not load the status: {error}</span>
+          <p className="page-status">
+            {error ? <span className="error-text">Could not load the status: {error}</span>
               : st?.available ? `Zotero library as of the last sync (step 0): ${new Date(st.synced * 1000).toLocaleString()}.`
               : st ? st.reason : "Loading…"}
           </p>
         </div>
       </header>
       {st?.available && (
-        <div className="te-body">
+        <div className="page-body">
           <dl className="st-counts">
             <div><dt>Zotero items</dt><dd>{st.counts.items}</dd></div>
             <div><dt>with a PDF</dt><dd>{st.counts.with_pdf}</dd></div>

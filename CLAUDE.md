@@ -123,13 +123,12 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
-- Step 3c: edit the tree in a text editor or on the app's `/tree` page (Edit in the Topics sidebar; works on a phone): it lists
-  each subtopic's papers, large lists split by the goal tree with their distinctive terms, and can start a
-  subtopic from such a group. It writes `topic_tree.yaml` only if the file is unchanged since the page
-  loaded it and the tree reads back identically (unique names, no ' › ' in a name, ...); unsaved
-  edits are kept in the browser. Assignments store full 'Topic › Subtopic' names, so the editor records
-  renames and moves in `data/4_topics/renames.json` (per assignment tree version) to keep listing
-  papers under their subtopic until step 3c reassigns them. `--draft` writes a first `topic_tree.yaml` from step 4's goal clusters (40 clusters' terms
+- Step 3c: edit the tree in `topic_tree.yaml` on the server, by hand (the app's tree editor, `/tree`, was dropped in
+  December 2026). A topic or subtopic can have a `short:` name, shown on the app's tags (the full name on hover); it is
+  display only: labels, step 3c's prompt, Zotero and the tree's hash use the full names, so changing one reassigns
+  nothing. Assignments store full 'Topic › Subtopic' names; `data/4_topics/renames.json` (per assignment tree version,
+  `{old label: new label}`, written by the former editor) keeps listing papers under renamed or moved subtopics until
+  step 3c reassigns them. `--draft` writes a first `topic_tree.yaml` from step 4's goal clusters (40 clusters' terms
   and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
   data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
   makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
@@ -179,7 +178,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   (0.81-0.93 / 0.64-0.80), better on one facet and size and worse on another. The consensus over layouts brings the
   stability, not the algorithm, so the tree stays: it is the one that cuts instantly in the browser at any distance.
 - Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
-  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/tree*`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
+  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
   (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
   browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes, both on the
   same hierarchical clustering (the average-linkage consensus tree; neither is density-based), named in the app after
@@ -224,7 +223,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
   (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
 - Topics page (Map | Topics in the top bar, `web/src/components/TopicsView.tsx`): the topic tree as a folding sidebar
-  (topics, subtopics, paper counts, "Not assigned" for stale assignments, Edit for the tree editor;
+  (topics, subtopics, paper counts, "Not assigned" for stale assignments;
   on a phone a drawer that stays open while you pick, closed by "Show N papers")
   and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, filter by
   words). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
@@ -320,8 +319,9 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   shows its tokens (and OpenRouter's cost). The local Qwen needs vLLM's tool-call parser (`--enable-auto-tool-choice
   --tool-call-parser qwen3_coder` in `start_vllm_qwen.sh`). Before this, the browser called the providers itself
   with keys in localStorage; the app deletes such stored settings.
-- Topics in the UI come from `data/4_topics` with the editor's renames applied (not from papers.json),
-  so renaming on /tree shows on the map at once; saving the tree rebuilds the payload and the app reloads its data.
+- Topics in the UI come from `data/4_topics` with `renames.json` applied (not from papers.json): when
+  `topic_tree.yaml` or `renames.json` changed, the server rebuilds its payload on the next `/api/data`, so a reload of
+  the page shows the edit without a restart (the assistant's tools see it too).
 - Status page (Map | Topics | Status, `/status`, `web/src/components/StatusView.tsx`, `library_status.py`,
   `/api/status`, ~1 s, cached 30 s): counts (Zotero items, with a PDF, PDFs, files found, on the map); possible
   duplicates; every PDF attachment of a Zotero item (step 0's copy) under the first step it still lacks (file under
@@ -336,10 +336,6 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   (editions of a book, yearly IFS documentation) go to `data/not_duplicates.yaml` with the page's "Not duplicates"
   (versioned like the other hand-kept lists). Each group lists the version worth keeping first (published, newer,
   with a DOI). First run: 120 PDFs in Zotero had no file in the WebDAV copy, 5 were reference lists only.
-- Tree editor (`web/src/components/TreeEditor.tsx`, the app's `/tree`): names, definitions, order, moving and
-  deleting (second tap), a subtopic from a goal group of another's papers, "only partial or poor fits", paper titles
-  open the pop-up. Saves through `/api/tree/save` only if `topic_tree.yaml` is unchanged since loading; unsaved edits
-  stay in the browser (restore banner).
 
 `mcp_server.py` serves the same data read-only to LLM clients outside the app over MCP (the app's assistant runs the
 tools in the UI server; stdio by default; `.mcp.json`
@@ -403,7 +399,7 @@ uv run python step_3d_components.py                               # model compon
 ZOTERO_API_KEY=... uv run python step_6_zotero_collections.py [--dry-run]  # the topic tree as a Zotero collection
 CUDA_VISIBLE_DEVICES="" uv run python step_4_embed.py             # on CPU while Qwen fills GPU 2
 (cd web && npm install && npm run build)                          # UI, after every change in web/
-uv run python step_5_cluster_ui.py                                # UI on [server] host:port; /tree edits the tree
+uv run python step_5_cluster_ui.py                                # UI on [server] host:port
 (cd web && npm run dev)                                           # UI with live reload on :5173, API from :8050
 uv run python mcp_server.py --http                                # MCP for other LLMs on [mcp] host:port/mcp
 uv run --with pytest pytest -q tests                              # tests

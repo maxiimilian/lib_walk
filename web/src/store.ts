@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
-  addToProject, ApiError, listProjects, loadData, projectItems, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair,
+  addToProject, ApiError, listProjects, projectItems, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair,
   type Project,
 } from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
 import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
-import { validSelection, type FilterKey, type Filters, type Group } from "./lib/topics";
+import { type FilterKey, type Filters, type Group } from "./lib/topics";
 
 export type Query =
   | { kind: "words" | "meaning"; q: string }
@@ -19,7 +19,7 @@ export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the
 /** Panels that fold to their header (components/Panel.tsx) */
 export type FoldId = "clusters" | "results" | "legend" | "picked";
 /** The map, the topic tree with a plain list of papers, the editor of the topic tree, or the library's status */
-export type Page = "map" | "topics" | "tree" | "status";
+export type Page = "map" | "topics" | "status";
 
 type State = {
   D: Data | null;
@@ -106,7 +106,6 @@ export function getModel(s: State = get()): Model | null {
 export const useModel = () => useStore(useShallow(s => ({ m: getModel(s) }))).m;
 
 export const showTopics = (topicSel: string[] = get().topicSel) => set({ page: "topics", topicSel });
-export const showTreeEditor = () => set({ page: "tree", dialog: false });
 export const showStatus = () => set({ page: "status", dialog: false });
 /** Pick or drop one value of a filter; `only` replaces the kind's values (the overview table's cells). */
 export function toggleTopicFilter(key: FilterKey, value: string) {
@@ -226,13 +225,6 @@ export async function addPaperToProject(id: string): Promise<string> {
     set({ project: { ...now, ids } });
   }
   return res.message;
-}
-
-/** Fetch the library again, e.g. after the tree editor renamed topics; keeps the view where the names allow. */
-export async function reloadData() {
-  const D = await loadData(), s = get();
-  set({ D, L: buildLabels(D), topicSel: validSelection(D.topic_tree, s.topicSel), ...closeGroups(s), focus: -1 });
-  showOpenGroup();
 }
 
 export function setFacet(facet: string) {

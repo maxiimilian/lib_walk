@@ -5,8 +5,8 @@ This server is the API: it sends the cluster trees and paper data once (/api/dat
 in web/ (React, built with `npm run build`) cuts them, draws and zooms, so every control updates
 instantly. Two modes: a flat cut of the tree at one distance, or drill-down, which splits the papers
 level by level (by topic and contribution labels, another facet's clusters, then this facet's own tree).
-The app's /tree page edits the topic tree (topic_tree.yaml, via /api/tree) and lists each subtopic's papers, so it
-can be fixed from a phone; rerun step 3c afterwards. Run it, then open http://localhost:8050 (host and port: [server] in the
+The topic tree is edited by hand in topic_tree.yaml; the app's next page load picks up a change (also of renames.json).
+Run it, then open http://localhost:8050 (host and port: [server] in the
 config; from another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address).
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
@@ -19,7 +19,6 @@ not be reachable from the browser.
 """
 
 import base64
-from collections import Counter
 import gzip
 import hashlib
 import hmac
@@ -33,8 +32,6 @@ import time
 from config import CLUSTER_DIR as OUTPUT_DIR, EMBED_DIR, RENAMES_PATH, cfg, secret
 from flask import Flask, Response, abort, request, send_from_directory
 import numpy as np
-from scipy.cluster.hierarchy import cophenet, linkage, to_tree
-from scipy.spatial.distance import squareform
 
 from acronyms import expand
 import chat
@@ -42,17 +39,13 @@ import cluster_labels
 import library_status
 from components import load_components
 import llm
-from library import FACET_NAMES, FACETS, byline, current_topics, facet_terms, facet_text, load_renames, read_assignments
+from library import FACET_NAMES, FACETS, byline, current_topics, facet_terms, facet_text
 import mcp_server
-from topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, load_tree, tree_hash, tree_problems
+from topic_tree import TREE_PATH, load_tree
 
 WEB_DIST = Path(__file__).with_name("web") / "dist"  # the UI, built with `npm run build` in web/
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
-TREE_GROUP_MIN = 25      # The tree editor groups a subtopic's papers by goal cluster from this many papers
-TREE_GROUP_MAX = 18      # Largest goal group
-TREE_GROUP_MIN_SIZE = 3  # Smaller goal groups are pooled
-TREE_GROUP_TERMS = 6
 
 
 def build_payload() -> dict:
@@ -102,7 +95,7 @@ encoder = None                              # SentenceTransformer, loaded in the
 acronyms: dict[str, str] = {}               # short form -> long form, from the summaries and vocabulary
 paper_parent: dict[str, str] = {}           # paper id -> Zotero item key (chapters share their book's)
 library: dict[str, dict] = mcp_server.papers  # library.load_library(), shared with the assistant's tools
-goal_distance: np.ndarray = np.empty(0)     # cophenetic distances of the goal consensus tree
+topics_seen = ""                            # topic_files_version() of the topics in the payload
 
 
 def load_encoder() -> None:
@@ -135,6 +128,8 @@ def assets(name: str):
 
 @app.get("/api/data")
 def data():
+    if topic_files_version() != topics_seen:  # topic_tree.yaml or renames.json edited on the server
+        refresh_topics()
     return Response(payload_gz, mimetype="application/json", headers={"Content-Encoding": "gzip"})
 
 
@@ -306,40 +301,14 @@ def bridges():
     ]}
 
 
-def tree_file_version() -> str:
-    return hashlib.sha256(TREE_PATH.read_bytes()).hexdigest()[:12] if TREE_PATH.exists() else ""
-
-
-def goal_groups(members: list[str]) -> list[dict]:
-    """A subtopic's papers split by the library-wide goal tree, with each group's distinctive goal terms.
-
-    The largest group splits until none has more than TREE_GROUP_MAX papers; groups of fewer than
-    TREE_GROUP_MIN_SIZE (outliers split off on the way) are pooled into a last, unnamed group, together
-    with papers that have no goal summary.
-    """
-    rows = row_of["goal"]
-    inside = [i for i in members if i in rows]
-    r = [rows[i] for i in inside]
-    # The goal tree's distances are ultrametric, so average linkage on them restores its subtree.
-    nodes = [to_tree(linkage(squareform(goal_distance[np.ix_(r, r)], checks=False), "average"))]
-    while (big := max(nodes, key=lambda n: n.count)).count > TREE_GROUP_MAX:
-        nodes = [n for n in nodes if n is not big] + [big.left, big.right]  # nodes compare equal by height
-    df = Counter(t for p in library.values() for t in set(p["terms"]["goals"]))
-    groups, rest = [], [i for i in members if i not in rows]
-    for n in sorted(nodes, key=lambda n: -n.count):
-        ids = [inside[x] for x in n.pre_order()]
-        if len(ids) < TREE_GROUP_MIN_SIZE:
-            rest += ids
-            continue
-        tf = Counter(t for i in ids for t in set(library[i]["terms"]["goals"]))
-        terms = sorted(tf, key=lambda t: tf[t] * np.log(len(library) / df[t]), reverse=True)[:TREE_GROUP_TERMS]
-        groups.append({"terms": terms, "members": ids})
-    return groups + ([{"terms": [], "members": rest}] if rest else [])
+def topic_files_version() -> str:
+    return "".join(hashlib.sha256(f.read_bytes()).hexdigest()[:12] for f in (TREE_PATH, RENAMES_PATH) if f.exists())
 
 
 def refresh_topics() -> None:
-    """After the tree editor saved: every paper's topic under the new names, for the map and the assistant."""
-    global payload_gz
+    """Every paper's topic under the tree's current names, for the map and the assistant."""
+    global payload_gz, topics_seen
+    topics_seen = topic_files_version()
     topics = current_topics(library)
     for i, p in library.items():
         p["topic"] = topics.get(i)
@@ -418,64 +387,6 @@ def chat_error(e: BaseException) -> str:
     return f"Error: {detail}"
 
 
-@app.get("/api/tree")
-def tree_data():
-    """The tree as topic_tree.yaml has it, and every paper's step 3c assignment, current or not."""
-    topics = load_tree() or []
-    version = tree_hash(topics) if topics else None
-    renames = load_renames()
-    papers, by_label = [], {}
-    for i, a in read_assignments(library).items():
-        now = renames.get(a["tree"], {})
-        label, p = now.get(a["subtopic"], a["subtopic"]), library[i]
-        papers.append({
-            "id": i, "title": p["title"], "byline": byline(p), "subject": a["subject"], "label": label,
-            "secondary": [now.get(s, s) for s in a["secondary"]], "fit": a["fit"], "current": a["tree"] == version,
-        })
-        by_label.setdefault(label, []).append(i)
-    return {
-        "tree": topics, "file": tree_file_version(), "sep": SEP, "papers": papers,
-        "groups": {label: goal_groups(ids) for label, ids in by_label.items() if len(ids) >= TREE_GROUP_MIN},
-    }
-
-
-@app.post("/api/tree/save")
-def tree_save():
-    """Write the edited tree to topic_tree.yaml, unless the file changed since the editor loaded it.
-
-    Each subtopic comes with the label its papers are listed under (`key`, none for a new one), so
-    renamed and moved subtopics keep their papers until step 3c reassigns them.
-    """
-    body = request.get_json(silent=True) or {}
-    if body.get("file") != tree_file_version():
-        return {"error": f"{TREE_PATH.name} changed since this page loaded it. Reload, then redo the edits."}, 409
-    clean = lambda s: " ".join(str(s or "").split())
-    topics = [
-        {"name": clean(t.get("name")), "definition": clean(t.get("definition")), "subtopics": [
-            {"name": clean(s.get("name")), "definition": clean(s.get("definition"))} for s in t.get("subtopics", [])]}
-        for t in body.get("tree", [])
-    ]
-    if not topics:
-        return {"error": "The tree is empty."}, 400
-    if problems := tree_problems(topics):
-        return {"error": " ".join(problems)}, 400
-    if topics == load_tree():
-        return {"file": tree_file_version(), "changed": False, "message": "No changes to save."}
-    TREE_PATH.write_text(format_tree(topics, TREE_HEADER), encoding="utf-8")
-    moved = {s["key"]: t["name"] + SEP + c["name"]
-             for t, raw in zip(topics, body["tree"]) for c, s in zip(t["subtopics"], raw["subtopics"]) if s.get("key")}
-    renames, updated = load_renames(), {}
-    for a in read_assignments(library).values():
-        then, now = a["tree"], renames.get(a["tree"], {})
-        for label in [a["subtopic"], *a["secondary"]]:
-            shown = now.get(label, label)
-            if moved.get(shown, shown) != label:
-                updated.setdefault(then, {})[label] = moved.get(shown, shown)
-    RENAMES_PATH.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding="utf-8")
-    refresh_topics()  # the map's topic labels follow the new names
-    return {"file": tree_file_version(), "changed": True, "message": f"Saved {len(topics)} topics. Rerun step 3c to reassign the papers."}
-
-
 @app.post("/api/save")
 def save():
     record = request.get_json(silent=True)
@@ -512,9 +423,10 @@ def check_password():
 
 
 def main() -> None:
-    global payload_gz, goal_distance
+    global payload_gz, topics_seen
     Thread(target=load_encoder, daemon=True).start()
     mcp_server.load()  # fills `library`
+    topics_seen = topic_files_version()
     payload_gz = gzip.compress(json.dumps(build_payload()).encode())
     paper_parent.update({i: p.get("zotero_key", i) for i, p in library.items()})
     acronyms.update(mcp_server.acronyms)
@@ -522,7 +434,6 @@ def main() -> None:
         if facet in mcp_server.emb:
             embeddings[facet] = mcp_server.emb[facet]
             row_of[facet] = mcp_server.row[facet]
-    goal_distance = squareform(cophenet(np.load(EMBED_DIR / "goal.npz")["consensus_linkage"])).astype(np.float32)
     lock = " (password required)" if secret(cfg.server.password_env) else ""
     print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{cfg.server.host}:{cfg.server.port}{lock}")
     app.run(host=cfg.server.host, port=cfg.server.port, threaded=True)
