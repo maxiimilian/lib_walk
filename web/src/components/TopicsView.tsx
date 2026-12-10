@@ -89,8 +89,9 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
   );
 }
 
-/** `inTopic`: the list is one topic's, so the paper's subtopic is named without it. */
-function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; showTopic: boolean; inTopic?: string; on: boolean }) {
+/** Its subtopics and components are tags, main and secondary alike. `inTopic`: the list is one topic's, so its subtopics
+ * (and its subtopics) are named without it; `hide`: a subtopic the page already names (the open one); `hideMain`: grouped by main subtopic. */
+function PaperRow({ id, p, inTopic, hide, hideMain, on }: { id: string; p: Paper; inTopic?: string; hide?: string; hideMain: boolean; on: boolean }) {
   const L = useStore(s => s.L), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
@@ -109,10 +110,9 @@ function PaperRow({ id, p, showTopic, inTopic, on }: { id: string; p: Paper; sho
         <span className="pl-tags">
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
           {intent && <Label kind="intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
-          {k?.main && <Label kind="comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>
-            {k.main}{k.secondary.length > 0 && <em> · also {k.secondary.join(", ")}</em>}
-          </Label>}
-          {showTopic && p.topic && <Label kind="topic" title="Subtopic">{p.topic.topic === inTopic ? p.topic.subtopic.slice(inTopic.length + 3) : p.topic.subtopic}</Label>}
+          {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>{x}</Label>)}
+          {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.secondary].filter(x => x !== hide).map(x =>
+            <Label key={x} kind="topic" title="Subtopic">{inTopic && x.startsWith(inTopic + " › ") ? x.slice(inTopic.length + 3) : x}</Label>)}
         </span>
       </a>
     </li>
@@ -341,11 +341,11 @@ export function TopicsView() {
   const topic = tree.find(t => t.name === s.sel[0]);
   const definition = s.sel.length === 2 ? topic?.subtopics.find(x => x.name === s.sel[1])?.definition : topic?.definition;
   const crumbs = [[], ...s.sel.map((_, i) => s.sel.slice(0, i + 1))];
-  const showTopic = s.sel.length < 2 && s.group !== "subtopic";  // in a subtopic every paper has the same one
+  const inTopic = s.sel[0], open = s.sel.length === 2 ? s.sel.join(" › ") : undefined;
   const hiddenNames = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
   const chipped = base.length - main.length;
-  const row = (inTopic: string | undefined, showT: boolean) => ([id, p]: Entry) =>
-    <PaperRow key={id} id={id} p={p} showTopic={showT} inTopic={inTopic} on={id === s.selected} />;
+  const row = (hideMain: boolean) => ([id, p]: Entry) =>
+    <PaperRow key={id} id={id} p={p} inTopic={inTopic} hide={open} hideMain={hideMain} on={id === s.selected} />;
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
@@ -411,7 +411,7 @@ export function TopicsView() {
         {sections.map(([name, entries]) => (
           <section key={name || "all"}>
             {name && <h3 className="list-sub">{name} <span className="faint">· {entries.length}</span></h3>}
-            <ul className="papers">{entries.map(row(s.sel.length === 1 ? s.sel[0] : undefined, showTopic))}</ul>
+            <ul className="papers">{entries.map(row(s.group === "subtopic"))}</ul>
           </section>
         ))}
         {also.length > 0 && (
@@ -419,7 +419,7 @@ export function TopicsView() {
             <h3 className="list-sub">
               Also about this <span className="faint">· {s.sel.length === 2 ? "a secondary subtopic" : "secondary subtopics here, main subject elsewhere"}</span>
             </h3>
-            <ul className="papers">{also.map(row(undefined, true))}</ul>
+            <ul className="papers">{also.map(row(false))}</ul>
           </>
         )}
       </div>

@@ -46,16 +46,12 @@ export function PaperDialog() {
                   {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}
                 </Label>
               )}
-              {t && (
-                <Label kind="topic" large title={`Subtopic: ${t.subject}`}>
-                  {t.subtopic}{FIT[t.fit] && <em> · {FIT[t.fit]}</em>}
-                </Label>
-              )}
-              {p.component?.main && (
-                <Label kind="comp" large title={`Model component: ${p.component.about}`}>
-                  {p.component.main}{p.component.secondary.length > 0 && <em> · also {p.component.secondary.join(", ")}</em>}
-                </Label>
-              )}
+              {t && [t.subtopic, ...t.secondary].map((x, i) => (
+                <Label key={x} kind="topic" large title={`Subtopic: ${t.subject}`}>{x}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}</Label>
+              ))}
+              {p.component?.main && [p.component.main, ...p.component.secondary].map(x => (
+                <Label key={x} kind="comp" large title={`Model component: ${p.component!.about}`}>{x}</Label>
+              ))}
               {k >= 0 && m && (
                 <Label kind="group" large title="Its group on the map">{s.D.facet_names[m.clusters[k].facet]} group {groupLabel(m, m.clusters[k])}</Label>
               )}
@@ -100,11 +96,10 @@ export function PaperDialog() {
             </section>
           )}
 
-          {t && (t.secondary.length > 0 || t.subject) && (
+          {t?.subject && (
             <section>
               <h3>Subject</h3>
               <p>{t.subject}</p>
-              {t.secondary.length > 0 && <p className="faint">Also: {t.secondary.join("; ")}</p>}
             </section>
           )}
 

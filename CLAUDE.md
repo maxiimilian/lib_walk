@@ -232,7 +232,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Labels are shaded by kind, not by value, everywhere through one component
   (`web/src/components/Label.tsx`: the filter chips, the paper list's tags, the paper pop-up; the table's headers use
-  the same `--k-*` shades): intent teal, model component green, subtopic orchid, map group, terms and datasets grey.
+  the same `--k-*` shades): a paper's subtopics and components are tags, one label each, main and secondary alike
+  (1-n, like Zotero collections; in a topic its subtopics drop the topic's name, the open subtopic is not repeated); intent teal, model component green, subtopic orchid, map group, terms and datasets grey.
   The hues avoid the contribution roles' (`--role-*`: new here red-orange, modified here amber, evaluated steel blue),
   the selection's orange and the accent purple. Per-value colors stay for coloring the map. Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart.
   "Paper list" on the map (a selected group of a distance cut, under its terms next to Split; the open group in the path
