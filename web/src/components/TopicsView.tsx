@@ -89,8 +89,8 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
   );
 }
 
-/** Its subtopics and components are tags, main and secondary alike. `inTopic`: the list is one topic's, so its subtopics
- * (and its subtopics) are named without it; `hide`: a subtopic the page already names (the open one); `hideMain`: grouped by main subtopic. */
+/** Its subtopics and components are tags, main and secondary alike. `inTopic`: the open topic, whose subtopics are
+ * named without it; `hide`: a subtopic the page already names (the open one); `hideMain`: grouped by main subtopic. */
 function PaperRow({ id, p, inTopic, hide, hideMain, on }: { id: string; p: Paper; inTopic?: string; hide?: string; hideMain: boolean; on: boolean }) {
   const L = useStore(s => s.L), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
