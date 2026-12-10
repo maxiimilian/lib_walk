@@ -172,6 +172,8 @@ function viewNote(sets: PaperSets) {
     const f = Object.entries(s.topicFilters).filter(([, v]) => v?.length).map(([k, v]) => `${k}: ${v!.join(" or ")}`);
     if (f.length) parts.push(`list filtered by ${f.join("; ")}`);
     if (s.topicGroup) parts.push(`grouped by ${s.topicGroup}`);
+    const Q = s.topicQuery;
+    if (Q.q.trim() && s.topicHits) parts.push(`list limited to a ${Q.kind === "words" ? "keyword" : `semantic (${Q.target})`} search for "${Q.q.trim()}": ${s.topicHits.length} papers`);
     if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
     if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
     return `\n\n<view>${[...parts, ...setLines(sets)].join("\n")}</view>`;

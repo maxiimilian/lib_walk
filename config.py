@@ -104,11 +104,12 @@ VOCAB_PATH = VOCAB_DIR / "vocabulary.json"
 SUMMARY_DIR = DATA_DIR / "4_summaries"          # step 3
 CONTRIBUTION_DIR = DATA_DIR / "4_contributions"  # step 3b
 TOPIC_DIR = DATA_DIR / "4_topics"               # step 3c
-RENAMES_PATH = TOPIC_DIR / "renames.json"       # subtopic renames made in the tree editor since step 3c ran
+RENAMES_PATH = TOPIC_DIR / "renames.json"       # subtopic renames since step 3c ran (kept by hand)
 COMPONENT_DIR = DATA_DIR / "4_components"       # step 3d
 EMBED_DIR = DATA_DIR / "5_embeddings"           # step 4
 PAPERS_PATH = EMBED_DIR / "papers.json"
 EMBED_CACHE_PATH = EMBED_DIR / "embedding_cache.npz"
+CONTRIBUTION_EMBED_PATH = EMBED_DIR / "contribution.npz"  # step 4: what papers contribute, for search only
 CLUSTER_DIR = DATA_DIR / "6_clusters"           # step 5: saved clusters and cached cluster names
 ZOTERO_CACHE_PATH = DATA_DIR / "zotero_metadata.json"  # step 0: the library's items from the Zotero web API
 

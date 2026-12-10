@@ -39,6 +39,9 @@ export type Data = {
   components: { name: string; definition: string }[] | null;  // components.yaml
   papers: Record<string, Paper>;
   types: ItemType[];  // added on load, most common first
+  aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search
+  acronyms: Record<string, string>;   // short form -> long form, as the summaries write them
+  acronymsLower: Map<string, string>; // added on load: the same in lower case
 };
 
 const TYPE_NAMES: Record<string, string> = {
@@ -66,6 +69,7 @@ export async function loadData(): Promise<Data> {
   if (!r.ok) throw new Error(`loading the library failed (${r.status})`);
   const D: Data = await r.json();
   groupTypes(D);
+  D.acronymsLower = new Map(Object.entries(D.acronyms ?? {}).map(([s, l]) => [s.toLowerCase(), l.toLowerCase()]));
   for (const f of Object.values(D.facets)) {
     f.row = new Map(f.ids.map((id, i) => [id, i]));
     f.df = new Map();
@@ -87,10 +91,15 @@ async function getJson<T>(url: string): Promise<T> {
   return r.json();
 }
 
-/** Cosine similarity of every paper in `facet` to a text query or to one paper. */
-export function searchFacet(facet: string, query: { q: string; expand: boolean } | { paper: string }) {
-  const params = new URLSearchParams({ facet, ...("paper" in query ? { paper: query.paper } : { q: query.q, expand: query.expand ? "1" : "0" }) });
-  return getJson<{ scores: number[]; query?: string }>("/api/search?" + params);
+/** What a semantic search ranks: a facet, what papers contribute, or all of them (each paper by its best). */
+export type SearchTarget = string;  // a facet key, "contribution" or "all"
+export const TARGET_NAMES: Record<string, string> = { contribution: "Contribution", all: "All facets" };
+
+/** How close each paper of the target is to a text query or (within a facet) to one paper: ids with the score to
+ * rank by, the cosine and, for "all", which facet (or "contribution") each matched best. */
+export function semanticSearch(target: SearchTarget, query: { q: string; expand: boolean } | { paper: string }) {
+  const params = new URLSearchParams({ facet: target, ...("paper" in query ? { paper: query.paper } : { q: query.q, expand: query.expand ? "1" : "0" }) });
+  return getJson<{ ids: string[]; scores: number[]; cosine: number[]; matched?: string[]; query?: string }>("/api/search?" + params);
 }
 
 export type Pair = { a: string; b: string; sim: number; sim_other: number };

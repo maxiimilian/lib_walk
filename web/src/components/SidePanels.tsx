@@ -33,8 +33,9 @@ export function ResultsPanel() {
           )}
           <Help>
             Results are ranked by how close each paper's summary of this facet is in meaning (cosine similarity of bge-m3
-            embeddings, 1 = identical). Writing out acronyms turns 'LES' into 'large-eddy simulation (LES)', the way the
-            summaries name things, which matches them much better.
+            embeddings, 1 = identical), merged with a ranking by the query's rarer words in the papers' names (methods,
+            datasets, terms); a line under a result says where they matched. Writing out acronyms turns 'LES' into
+            'large-eddy simulation (LES)', the way the summaries name things, which matches them much better.
           </Help>
         </div>
       )}
@@ -49,6 +50,7 @@ export function ResultsPanel() {
               <div className="res-body">
                 <div className="res-title">{p.title}</div>
                 <div className="res-by">{p.byline}</div>
+                {r.why.length > 0 && <div className="res-why">{r.why.join(" · ")}</div>}
               </div>
               {r.score !== null && <span className="score" title="Cosine similarity">{r.score.toFixed(2)}</span>}
             </li>

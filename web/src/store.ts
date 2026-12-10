@@ -1,18 +1,19 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
-  addToProject, ApiError, listProjects, projectItems, saveClusters, searchFacet, unexpectedNeighbours, type Data, type Pair,
+  addToProject, ApiError, listProjects, projectItems, saveClusters, semanticSearch, unexpectedNeighbours, type Data, type Pair,
   type Project,
 } from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
 import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
+import { keywordSearch, semanticHits, type Hit } from "./lib/search";
 import { type FilterKey, type Filters, type Group } from "./lib/topics";
 
 export type Query =
   | { kind: "words" | "meaning"; q: string }
   | { kind: "similar"; paper: string }
   | { kind: "list"; ids: string[]; note: string };  // papers the assistant put on the map, kept across facets
-export type Result = { id: string; score: number | null };
+export type Result = Hit;
 /** Asks the map to show these papers (null: the open group) */
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
 export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the legend shows while coloring)
@@ -29,6 +30,7 @@ type State = {
   topicSel: string[];  // the open node of the topic tree, see lib/topics.ts
   topicFilters: Filters; topicGroup: Group;  // the list's filters and sections; kept when the node changes
   topicSet: { label: string; ids: string[] } | null;  // a group of the map whose papers alone the list shows
+  topicQuery: TopicQuery; topicHits: Hit[] | null; topicNote: string; topicK: number;  // the Topics page's search
   // clustering
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; gravity: number;
@@ -75,6 +77,7 @@ export const DEFAULT_LEVELS: string[] = [];  // drill-down splits by the facet's
 
 const initial: State = {
   D: null, L: {}, error: "", page: "map", topicSel: [], topicFilters: {}, topicGroup: "", topicSet: null,
+  topicQuery: { kind: "words", q: "", target: "all" }, topicHits: null, topicNote: "", topicK: 50,
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
   colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
@@ -118,6 +121,35 @@ export const setTopicGroup = (topicGroup: Group) => set({ topicGroup });
 export const showPaperSet = (label: string, ids: string[]) =>
   set({ page: "topics", topicSel: [], topicFilters: {}, topicSet: { label, ids }, dialog: false });
 export const clearPaperSet = () => set({ topicSet: null });
+
+/** The Topics page's search: keyword (the default there) or semantic, which ranks by a facet, what papers contribute
+ * or all of them (target), and keeps the best topicK. The list then shows the hits within the open node. */
+export type TopicQuery = { kind: "words" | "meaning"; q: string; target: string };
+export function setTopicQuery(patch: Partial<TopicQuery> & { topicK?: number }) {
+  const { topicK, ...q } = patch;
+  set(s => ({ topicQuery: { ...s.topicQuery, ...q }, topicK: topicK ?? s.topicK }));  // the Topics page runs the search
+}
+let topicSeq = 0;
+export async function runTopicSearch() {
+  const s = get(), Q = s.topicQuery, seq = ++topicSeq;
+  if (!s.D || !Q.q.trim()) { set({ topicHits: null, topicNote: "" }); return; }
+  if (Q.kind === "words") {
+    const topicHits = keywordSearch(s.D, Object.keys(s.D.papers).filter(id => isShown(id, s)), Q.q);
+    set({ topicHits, topicNote: "" });
+    return;
+  }
+  set({ topicNote: "Searching…" });
+  try {
+    const r = await semanticSearch(Q.target, { q: Q.q, expand: s.expand });
+    if (seq !== topicSeq) return;
+    const st = get();
+    set({ topicHits: semanticHits(st.D!, r, Q.q, id => isShown(id, st)).slice(0, st.topicK),
+      topicNote: r.query && r.query !== Q.q ? `Searched for: ${r.query}` : "" });
+  } catch (e) {
+    if (seq !== topicSeq) return;
+    set({ topicHits: null, topicNote: e instanceof ApiError && e.status === 503 ? "The search model is still loading; try again in a few seconds." : "Search failed." });
+  }
+}
 
 export function showMapPage() {
   set({ page: "map" });
@@ -363,12 +395,7 @@ let searchSeq = 0;
 function refreshWordSearch() {
   const s = get(), q = s.query.kind === "words" ? s.query.q.trim().toLowerCase() : "";
   if (!s.D || !q) { set({ results: null, searchNote: "" }); return; }
-  const F = s.D.facets[s.facet];
-  const results = F.ids.filter(id => {
-    const p = s.D!.papers[id];
-    if (!isShown(id, s)) return false;
-    return [p.title, ...p.authors, p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q);
-  }).map(id => ({ id, score: null }));
+  const results = keywordSearch(s.D, s.D.facets[s.facet].ids.filter(id => isShown(id, s)), q);
   set({ results, searchNote: `${results.length} papers match` });
 }
 
@@ -377,7 +404,7 @@ function refreshList() {
   const s = get(), Q = s.query;
   if (!s.D || Q.kind !== "list") return;
   const F = s.D.facets[s.facet];
-  const results = Q.ids.filter(id => F.row.has(id) && isShown(id, s)).map(id => ({ id, score: null }));
+  const results = Q.ids.filter(id => F.row.has(id) && isShown(id, s)).map(id => ({ id, score: null, why: [] }));
   const off = Q.ids.length - results.length;
   set({ results, searchNote: Q.note + (off ? ` (${off} of ${Q.ids.length} not on this map)` : "") });
 }
@@ -395,14 +422,12 @@ export async function runSearch() {
   if (Q.kind === "words") { refreshWordSearch(); return; }
   if (Q.kind === "list") { refreshList(); return; }
   if (Q.kind === "meaning" && !Q.q.trim()) { set({ results: null, searchNote: "" }); return; }
-  const F = s.D!.facets[s.facet];
   set({ searchNote: "Searching…" });
   try {
-    const r = await searchFacet(s.facet, Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q, expand: s.expand });
+    const r = await semanticSearch(s.facet, Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q, expand: s.expand });
     if (seq !== searchSeq) return;
-    const results = r.scores.map((score, i) => ({ id: F.ids[i], score }))
-      .filter(x => (Q.kind !== "similar" || x.id !== Q.paper) && isShown(x.id))
-      .sort((a, b) => b.score - a.score).slice(0, get().topK);
+    const results = semanticHits(s.D!, r, Q.kind === "meaning" ? Q.q : null, id => (Q.kind !== "similar" || id !== Q.paper) && isShown(id))
+      .slice(0, get().topK);
     const name = get().D!.facet_names[s.facet].toLowerCase();
     set({ results, searchNote: r.query && Q.kind === "meaning" && r.query !== Q.q ? `Searched ${name} for: ${r.query}` : `Closest by ${name}` });
   } catch (e) {

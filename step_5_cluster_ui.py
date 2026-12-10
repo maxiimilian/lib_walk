@@ -29,7 +29,7 @@ from threading import Thread
 import time
 
 # config first: it picks the GPUs before torch is imported
-from config import CLUSTER_DIR as OUTPUT_DIR, EMBED_DIR, RENAMES_PATH, cfg, secret
+from config import CLUSTER_DIR as OUTPUT_DIR, EMBED_DIR, RENAMES_PATH, VOCAB_PATH, cfg, secret
 from flask import Flask, Response, abort, request, send_from_directory
 import numpy as np
 
@@ -84,7 +84,22 @@ def build_payload() -> dict:
             }
             for i, p in papers.items()
         },
+        # for the keyword search: other names of the papers' vocabulary terms, and acronyms' long forms
+        "aliases": term_aliases(papers),
+        "acronyms": mcp_server.acronyms,
     }
+
+
+def term_aliases(papers: dict[str, dict]) -> dict[str, list[str]]:
+    """Each vocabulary term the papers use -> its aliases (step 2), so a keyword finds a paper by any of its names."""
+    if not VOCAB_PATH.exists():
+        return {}
+    used = {t for p in papers.values() for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]}
+    out: dict[str, set[str]] = {}
+    for e in json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"]:
+        if e["canonical"] in used and e["aliases"]:
+            out.setdefault(e["canonical"], set()).update(e["aliases"])
+    return {t: sorted(a) for t, a in out.items()}
 
 
 app = Flask(__name__)
@@ -135,18 +150,19 @@ def data():
 
 @app.get("/api/search")
 def search():
-    """Cosine similarity of every paper in the facet to a text query (q) or to one paper (paper).
+    """How close each paper is to a text query (q) or, within a facet, to one paper (paper).
 
-    With expand=1, acronyms in q are written out first; the reply's `query` is what was searched.
+    `facet` is a facet, "contribution" (what papers contribute) or "all" (each paper by its best one; mcp_server's
+    target_scores). Replies with the papers' ids, the scores to rank by, their cosine and, for "all", the target each
+    matched. With expand=1, acronyms in q are written out first; the reply's `query` is what was searched.
     """
-    facet = request.args.get("facet")
-    if facet not in embeddings:
+    target = request.args.get("facet")
+    if target not in mcp_server.emb and target != "all":
         abort(400)
-    emb = embeddings[facet]
     if paper := request.args.get("paper"):
-        if paper not in row_of[facet]:
+        if target not in embeddings or paper not in row_of[target]:
             abort(404)
-        query = emb[row_of[facet][paper]]
+        query, reply = embeddings[target][row_of[target][paper]], {}
     else:
         q = request.args.get("q", "").strip()
         if not q:
@@ -155,9 +171,10 @@ def search():
             abort(503)  # still loading
         if request.args.get("expand") == "1":
             q = expand(q, acronyms)
-        query = encoder.encode(q, normalize_embeddings=True)
-        return {"scores": np.round((emb @ query).astype(float), 4).tolist(), "query": q}
-    return {"scores": np.round((emb @ query).astype(float), 4).tolist()}
+        query, reply = encoder.encode(q, normalize_embeddings=True), {"query": q}
+    ids, rank, cos, best = mcp_server.target_scores(target, query)
+    return {**reply, "ids": ids, "scores": np.round(rank.astype(float), 4).tolist(),
+            "cosine": np.round(cos.astype(float), 4).tolist(), **({"matched": best} if best else {})}
 
 
 @app.post("/api/cluster-labels")

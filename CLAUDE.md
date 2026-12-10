@@ -80,7 +80,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 | 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
 | 3c | `step_3c_topics.py [--draft] [--limit N]` | `data/topic_tree.yaml` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
 | 3d | `step_3d_components.py [--limit N]` | `data/components.yaml` + summaries + contributions → `data/4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D) + `papers.json` | GPU optional |
+| 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
 | 6 | `step_6_zotero_collections.py [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
 | 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
@@ -217,16 +217,39 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   the points by a label or by another facet's clusters (shading keeps this facet's), shows each
   cluster's spread over them, and for facets lists "unexpected neighbours": pairs among each paper's 10
   nearest in this facet that are least similar in the other (z-scores; chapters of one book skipped).
-  Search is Semantic (the default) or Keyword. Keyword matches titles, authors and the names of new methods; Semantic embeds the query with
-  bge-m3 on CPU (~0.1 s) and ranks the facet on screen by cosine similarity. An optional switch writes
-  acronyms in the query out the way the summaries do ('LES' -> 'large-eddy simulation (LES)');
-  `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at startup
-  (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S).
+  Search (`web/src/components/SearchBox.tsx`, matching in `web/src/lib/search.ts`; the same box in the top bar on the
+  map and the Topics page, each with its own query) is Semantic or Keyword. Keyword finds papers with every word of
+  the query in their names: title, authors, venue, the methods step 3b names with their roles (proposed, modified,
+  evaluated, used; 3503 names), the new method, datasets, and vocabulary terms with their aliases (step 2; `aliases`
+  in `/api/data`, ~70 kB); a word matches where a word starts ('les' finds LES, not 'particles'), and an acronym also
+  its long form. Papers rank by the field matched (title 5, authors and proposed methods 4, modified 3, evaluated or
+  used methods and datasets 2, terms 1.5, venue 1; the whole phrase in one field adds twice its weight), and each
+  result says where it matched when that is not the title. Intent, component and topic names are not searched: they
+  are categories with long generic names ('turbulence' would match the whole turbulence-scheme component), and the
+  chips filter by them. Semantic embeds the query with bge-m3 on CPU (~0.1 s) and ranks by cosine similarity, fused
+  with a keyword ranking (hybrid; reciprocal rank fusion, k = 60): any of the query's words outside a stop list and in
+  at most 15% of the papers, weighted by rarity and field. Checked on nine queries in December 2026: names embeddings
+  miss come up ('MYNN' in the method facet: five MYNN papers into the top 10, among them the MYNN-EDMF updates;
+  'Cabauw stable boundary layer': the Cabauw papers), others barely change (ERA5, GNN forecasting, LES); generic
+  words ('new', 'model', 'method', ...) are stop words, since 'new scintillometer' lifted 'A New Moist Turbulence
+  Parameterization'. An optional switch writes acronyms in the query out the way the summaries do ('LES' ->
+  'large-eddy simulation (LES)'); `acronyms.py` mines ~790 short/long pairs from the summaries and vocabulary at
+  startup (Schwartz-Hearst, with a most-common-phrase fallback for forms like Cn2 or S2S), also sent to the browser.
+  The map searches the facet on screen. The Topics page searches the library (keyword by default) and lists the hits
+  within the open node, best first, the tree's counts following them; in Semantic mode a menu picks what to rank by: a
+  facet, Contribution or All facets, keeping the best 50 (20-200; in the URL as `q`, `by=semantic`, `in`, `n`; typing
+  replaces the history entry). Contribution (`data/5_embeddings/contribution.npz`, step 4, 588 papers) embeds
+  `library.contribution_text`: the new method and the other methods a paper proposes or modifies. It answers who
+  proposed something, which the method facet cannot, as it describes proposed and used methods alike ('stochastic Cn2
+  model': Cn2 model papers rather than papers using one). All facets (`mcp_server.target_scores`) ranks each paper by
+  the mean of its two best targets (facets and contribution), each target's cosine taken relative to its mean for the
+  query; a paper's single best target let one target with a long tail take over (data and regime held 4-9 of the top
+  10 for 'stochastic Cn2 model' and 'LES of the stable boundary layer'), and z-scores did the same.
 - Topics page (Map | Topics in the top bar, `web/src/components/TopicsView.tsx`): the topic tree as a folding sidebar
   (topics, subtopics, paper counts, "Not assigned" for stale assignments;
   on a phone a drawer that stays open while you pick, closed by "Show N papers")
-  and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, filter by
-  words). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
+  and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, or
+  best match while searching; the top bar's search). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
   (any value within a row, all rows; each chip counts what it would leave; the tree's counts follow them), grouping by
   component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Labels are shaded by kind, not by value, everywhere through one component
@@ -343,7 +366,7 @@ registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[
 headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
 `library.py` (papers.json with current topic names and components), so they show the same topics.
 Tools: `library_overview` (topic tree with counts, label counts, model components), `search_papers` (semantic, per facet,
-with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
+contribution or all, with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
 titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
 `compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to
 read) and `get_embeddings` (raw vectors, also of given texts). It loads papers.json and the

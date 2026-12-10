@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Paper } from "../api";
+import type { Hit } from "../lib/search";
 import { intentOf } from "../lib/labels";
 import { paperPath } from "../lib/slug";
 import {
@@ -10,17 +11,17 @@ import {
   type FilterKey, type Group,
 } from "../lib/topics";
 import {
-  clearPaperSet, isShown, setTopicFilters, setTopicGroup, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
+  clearPaperSet, isShown, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
 } from "../store";
 import { Help } from "./Help";
 import { Label, type LabelKind } from "./Label";
 
-type Sort = "new" | "old" | "title";
-const SORTS: Record<Sort, string> = { new: "Newest first", old: "Oldest first", title: "Title" };
+type Sort = "relevance" | "new" | "old" | "title";
+const SORTS: Record<Sort, string> = { relevance: "Best match first", new: "Newest first", old: "Oldest first", title: "Title" };
 const narrow = () => window.innerWidth < 760;
 
 const byYear = (dir: number) => (a: Paper, b: Paper) => (a.year == null ? (b.year == null ? 0 : 1) : b.year == null ? -1 : dir * (a.year - b.year)) || a.title.localeCompare(b.title);
-const COMPARE: Record<Sort, (a: Paper, b: Paper) => number> = { new: byYear(-1), old: byYear(1), title: (a, b) => a.title.localeCompare(b.title) };
+const COMPARE: Record<Exclude<Sort, "relevance">, (a: Paper, b: Paper) => number> = { new: byYear(-1), old: byYear(1), title: (a, b) => a.title.localeCompare(b.title) };
 const TOP_TERMS = 14, TOP_DATASETS = 10;  // chips offered, besides the picked ones
 const OVERVIEW_KEY = "topics-overview-open";  // whether the components × intent table is unfolded, per browser
 type Entry = [string, Paper];
@@ -89,7 +90,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 
 /** Its subtopics and components are tags, main and secondary alike. `inTopic`: the open topic, whose subtopics are
  * named without it; `hide`: a subtopic the page already names (the open one); `hideMain`: grouped by main subtopic. */
-function PaperRow({ id, p, inTopic, hide, hideMain, on }: { id: string; p: Paper; inTopic?: string; hide?: string; hideMain: boolean; on: boolean }) {
+function PaperRow({ id, p, inTopic, hide, hideMain, on, hit }: { id: string; p: Paper; inTopic?: string; hide?: string; hideMain: boolean; on: boolean; hit?: Hit }) {
   const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
@@ -105,6 +106,9 @@ function PaperRow({ id, p, inTopic, hide, hideMain, on }: { id: string; p: Paper
         <span className="pl-title">{p.title}</span>
         <span className="pl-meta">{meta}</span>
         {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
+        {hit && (hit.why.length > 0 || hit.score !== null) && (
+          <span className="pl-why">{hit.score !== null && <span className="score" title="Cosine similarity">{hit.score.toFixed(2)}</span>}{hit.why.join(" · ")}</span>
+        )}
         <span className="pl-tags">
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
           {intent && <Label kind="intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
@@ -287,36 +291,39 @@ function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group
 export function TopicsView() {
   const s = useStore(useShallow(s => ({
     D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project,
-    set: s.topicSet,
+    set: s.topicSet, query: s.topicQuery, hits: s.topicHits, note: s.topicNote, topicK: s.topicK,
   })));
   const inSet = useMemo(() => (s.set ? new Set(s.set.ids) : null), [s.set]);  // a group of the map: only its papers
   const [onlyProject, setOnlyProject] = useState(false);
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
-  const [text, setText] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const searching = !!s.query.q.trim();
+  // The search runs over the library (the top bar's box); the list keeps its hits, best first unless sorted otherwise.
+  useEffect(() => { runTopicSearch(); }, [s.D, s.hidden, s.query.kind, s.query.q, s.query.target, s.topicK]);
+  useEffect(() => { setSort(now => (searching ? "relevance" : now === "relevance" ? "new" : now)); }, [searching]);
+  const hitOf = useMemo(() => (s.hits ? new Map(s.hits.map((h, i) => [h.id, { h, i }])) : null), [s.hits]);
 
   // isShown reads the hidden types from the store, so they are a dependency
-  const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && passes(s.L, s.D.papers[id], s.f)),
-    [s.D, s.L, s.hidden, s.f, inSet]);
+  const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && (!hitOf || hitOf.has(id))
+    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf]);
   // The node's papers before the chip filters (the chips count within them), then after them.
   const { base, baseAlso, typed } = useMemo(() => {
-    const q = text.trim().toLowerCase();
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
       if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id))) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
-      if (q && ![p.title, ...p.authors, p.venue ?? "", p.contribution?.new_method ?? ""].join(" ").toLowerCase().includes(q)) { typed++; continue; }
+      if (hitOf && !hitOf.has(id)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, text, onlyProject, s.project, inSet]);
+  }, [s.D, s.sel, s.hidden, hitOf, onlyProject, s.project, inSet]);
   const { main, also } = useMemo(() => {
-    const cmp = (a: Entry, b: Entry) => COMPARE[sort](a[1], b[1]);
+    const cmp = (a: Entry, b: Entry) => sort === "relevance" ? (hitOf?.get(a[0])?.i ?? 0) - (hitOf?.get(b[0])?.i ?? 0) : COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
-  }, [base, baseAlso, s.L, s.f, sort]);
+  }, [base, baseAlso, s.L, s.f, sort, hitOf]);
   const sections = useMemo(() => {
     if (!s.group) return [["", main]] as [string, Entry[]][];
     const by = new Map<string, Entry[]>();
@@ -343,7 +350,7 @@ export function TopicsView() {
   const hiddenNames = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
   const chipped = base.length - main.length;
   const row = (hideMain: boolean) => ([id, p]: Entry) =>
-    <PaperRow key={id} id={id} p={p} inTopic={inTopic} hide={open} hideMain={hideMain} on={id === s.selected} />;
+    <PaperRow key={id} id={id} p={p} inTopic={inTopic} hide={open} hideMain={hideMain} on={id === s.selected} hit={hitOf?.get(id)?.h} />;
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
@@ -384,21 +391,25 @@ export function TopicsView() {
               {main.length} {main.length === 1 ? "paper" : "papers"}
               {also.length > 0 && <>, {also.length} more as a secondary subject</>}
               {(chipped > 0 || typed > 0) && <span className="faint"> ({chipped + typed} filtered out)</span>}
+              {searching && <span className="faint"> · {s.note || (s.hits ? `${s.query.kind === "words" ? "matching" : "closest to"} “${s.query.q.trim()}”` : "")}</span>}
+              {searching && <button className="link" onClick={() => setTopicQuery({ q: "" })}>Clear search</button>}
               {hiddenNames.length > 0 && <span className="faint"> · {hiddenNames.join(", ")} hidden</span>}
             </span>
             {s.project?.ids && (
               <label className="te-toggle"><input type="checkbox" checked={onlyProject} onChange={e => setOnlyProject(e.target.checked)} /> Only {s.project.name}</label>
             )}
-            <input type="search" value={text} placeholder="Filter by title, author, venue…" aria-label="Filter the list by words"
-              onChange={e => setText(e.target.value)}
-              onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); setText(""); } }} />
+            {searching && s.query.kind === "meaning" && (
+              <select value={s.topicK} onChange={e => setTopicQuery({ topicK: +e.target.value })} aria-label="Papers to keep">
+                {[20, 50, 100, 200].map(k => <option key={k} value={k}>Best {k}</option>)}
+              </select>
+            )}
             <select value={s.group} onChange={e => setTopicGroup(e.target.value as Group)} aria-label="Group by">
               {(Object.keys(GROUPS) as Group[]).filter(g => g !== "subtopic" || s.sel.length < 2).map(g => (
                 <option key={g} value={g}>{g ? `Group by ${GROUPS[g].toLowerCase()}` : GROUPS[g]}</option>
               ))}
             </select>
             <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort">
-              {(Object.keys(SORTS) as Sort[]).map(k => <option key={k} value={k}>{SORTS[k]}</option>)}
+              {(Object.keys(SORTS) as Sort[]).filter(k => k !== "relevance" || searching).map(k => <option key={k} value={k}>{SORTS[k]}</option>)}
             </select>
           </div>
         </header>

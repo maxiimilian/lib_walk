@@ -1,56 +1,62 @@
 // The bar above the map: facet, search, coloring and the panel switches.
-import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
-import { setColorBy, setFacet, setQuery, showMapPage, showStatus, showTopics, useStore } from "../store";
+import { TARGET_NAMES } from "../api";
+import { setColorBy, setFacet, setQuery, setTopicQuery, showMapPage, showStatus, showTopics, useStore } from "../store";
 import { Help } from "./Help";
 import { ProjectMenu } from "./ProjectMenu";
+import { SearchBox } from "./SearchBox";
 import { TypesMenu } from "./TypesMenu";
 
 const PLACEHOLDER = {
-  words: "Search titles, authors, new methods…",
+  words: "Search titles, authors, methods, datasets, terms…",
   meaning: "Describe what you look for, e.g. closure for stable boundary layers",
 };
+const KEYWORD_HELP = <>
+  <b>Keyword</b> finds papers with every word of your query in their names: title, authors, venue, the methods they
+  propose, modify, evaluate or use, their datasets and vocabulary terms (with the terms' other names; an acronym also
+  finds its long form). Words match where a word starts. A title or a proposed method ranks above a term, and each
+  result says where the words matched.<br />
+</>;
+const HYBRID_HELP = <>
+  Semantic results are also ranked by the query's rarer words in those names, and both rankings are merged, so names
+  that embeddings handle poorly (MYNN, ERA5, Cabauw) still lift the papers that carry them.<br />
+</>;
 
-function SearchBox() {
-  const s = useStore(useShallow(s => ({ query: s.query })));
-  const kind = s.query.kind === "similar" ? "meaning" : s.query.kind === "list" ? "words" : s.query.kind;
-  const typed = "q" in s.query ? s.query.q : "";
-  const [text, setText] = useState(typed);
-  const input = useRef<HTMLInputElement>(null), timer = useRef(0);
-
-  useEffect(() => { if (!typed) setText(""); }, [s.query, typed]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) { e.preventDefault(); input.current?.focus(); }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
-
-  const submit = (q: string, k: "words" | "meaning", delay: number) => {
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setQuery({ kind: k, q }), delay);
-  };
+/** The map's search: ranks by the facet on screen; results in the panel on the right and circled on the map. */
+function MapSearch() {
+  const query = useStore(s => s.query);
+  const kind = query.kind === "similar" ? "meaning" : query.kind === "list" ? "words" : query.kind;
   return (
-    <div className="search">
-      <div className="seg small" role="radiogroup" aria-label="Search by">
-        {(["meaning", "words"] as const).map(k => (
-          <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""}
-            onClick={() => submit(text, k, 0)}>{k === "words" ? "Keyword" : "Semantic"}</button>
-        ))}
-      </div>
-      <input ref={input} type="search" value={text} placeholder={PLACEHOLDER[kind]} aria-label="Search"
-        onChange={e => { setText(e.target.value); submit(e.target.value, kind, kind === "meaning" ? 450 : 120); }}
-        onKeyDown={e => { if (e.key === "Enter") submit(text, kind, 0); if (e.key === "Escape") { e.stopPropagation(); input.current?.blur(); } }} />
-      <Help>
-        <b>Semantic</b> ranks the papers by how close their summary of the map's facet is in meaning to your
-        description (bge-m3 embeddings), so the same query finds different papers in Goal and in Method.<br />
-        <b>Keyword</b> finds the exact text in titles, authors and the names of new methods.<br />
-        Matches are circled on the map. Press / to search.
-      </Help>
-    </div>
+    <SearchBox kind={kind} q={"q" in query ? query.q : ""} onSearch={(k, q) => setQuery({ kind: k, q })} placeholder={PLACEHOLDER} help={<>
+      <b>Semantic</b> ranks the papers by how close their summary of the map's facet is in meaning to your
+      description (bge-m3 embeddings), so the same query finds different papers in Goal and in Method.<br />
+      {HYBRID_HELP}{KEYWORD_HELP}
+      Matches are circled on the map. Press / to search.
+    </>} />
+  );
+}
+
+/** The Topics page's search: keyword by default; semantic ranks by a facet, what papers contribute, or all. */
+function TopicsSearch() {
+  const s = useStore(useShallow(s => ({ D: s.D!, query: s.topicQuery })));
+  const targets = [...s.D.facet_order.filter(f => s.D.facets[f]), "contribution", "all"];
+  return (
+    <SearchBox kind={s.query.kind} q={s.query.q} onSearch={(kind, q) => setTopicQuery({ kind, q })} placeholder={PLACEHOLDER} help={<>
+      Searches the whole library; the list shows the papers found within the open topic, and the tree's counts follow.<br />
+      <b>Semantic</b> ranks the papers by how close they are in meaning to your description (bge-m3 embeddings): by one
+      facet's summaries, by what they contribute (their new method and the methods they propose or modify, so it finds
+      who proposed something rather than who used it), or by all of them, each paper by its best match. It keeps the
+      best 50 (more under the list's options).<br />
+      {HYBRID_HELP}{KEYWORD_HELP}
+      Press / to search.
+    </>}>
+      {s.query.kind === "meaning" && (
+        <select className="search-target" value={s.query.target} onChange={e => setTopicQuery({ target: e.target.value })} aria-label="Search in">
+          {targets.map(t => <option key={t} value={t}>{s.D.facet_names[t] ?? TARGET_NAMES[t]}</option>)}
+        </select>
+      )}
+    </SearchBox>
   );
 }
 
@@ -89,7 +95,7 @@ export function TopBar() {
           </Help>
         </div>
 
-        <SearchBox />
+        <MapSearch />
 
         <div className="group">
           <label className="select">
@@ -111,6 +117,8 @@ export function TopBar() {
           </Help>
         </div>
       </>}
+
+      {s.page === "topics" && <TopicsSearch />}
 
       <span className="grow" />
 

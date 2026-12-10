@@ -43,6 +43,21 @@ def facet_text(paper: dict, facet: str) -> str:
     return "; ".join(value) if isinstance(value, list) else value
 
 
+def contribution_text(paper: dict) -> str:
+    """What a paper contributes, from step 3b: its new method and the other methods it proposes or modifies ('' for
+    none). Embedded for search apart from the facets: bge-m3 hardly tells proposing a method from using it, so a
+    method summary matches papers that use a method as well as those that propose it."""
+    c = paper.get("contribution")
+    if not c:
+        return ""
+    named = c["new_method"].lower()
+    roles = {r: [m["name"] for m in c["methods"] if m["role"] == r and m["name"].lower() not in named]
+             for r in ("proposed", "modified")}
+    return ". ".join([c["new_method"]] * bool(c["new_method"])
+                     + [f"{verb} {', '.join(roles[r])}" for r, verb in (("proposed", "Proposes"), ("modified", "Modifies"))
+                        if roles[r]])
+
+
 def in_facet(paper: dict, facet: str) -> bool:
     if facet == "findings" and paper.get("item_type") in NO_FINDINGS_TYPES:
         return False

@@ -44,6 +44,15 @@ function topicsUrl(s: State) {
   for (const k of FILTER_KEYS) if (s.topicFilters[k]?.length) q.set(k, s.topicFilters[k]!.map(slug).join(","));
   if (s.topicGroup) q.set("group", s.topicGroup);
   if (s.topicSet) { q.set("set", s.topicSet.label); q.set("papers", s.topicSet.ids.join(",")); }
+  const Q = s.topicQuery;
+  if (Q.q.trim()) {
+    q.set("q", Q.q.trim());
+    if (Q.kind === "meaning") {
+      q.set("by", "semantic");
+      if (Q.target !== "all") q.set("in", slug(Q.target));
+      if (s.topicK !== 50) q.set("n", String(s.topicK));
+    }
+  }
   return "/" + ["topics", ...s.topicSel].map(slug).join("/") + query(q);
 }
 const viewUrl = (s: State) => s.page === "topics" ? topicsUrl(s) : s.page === "status" ? "/status" : mapUrl(s);
@@ -84,7 +93,12 @@ function apply() {
       const ids = q.get("papers")?.split(",").filter(id => D.papers[id]) ?? [];
       const old = s.topicSet, same = old && old.label === q.get("set") && sameList(old.ids, ids);
       const topicSet = ids.length ? (same ? old : { label: q.get("set") || "a group of the map", ids }) : null;
-      useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)), topicFilters, topicGroup, topicSet });
+      const targets = [...D.facet_order.filter(f => D.facets[f]), "contribution", "all"];
+      const topicQuery = { kind: q.get("by") === "semantic" ? "meaning" as const : "words" as const, q: q.get("q") ?? "",
+        target: bySlug(targets, q.get("in") ?? "all", t => t) ?? "all" };
+      const n = +(q.get("n") ?? 50), topicK = [20, 50, 100, 200].includes(n) ? n : 50;
+      useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)), topicFilters, topicGroup,
+        topicSet, topicQuery, topicK });
       return;
     }
     const q = new URLSearchParams(location.search);
@@ -120,15 +134,21 @@ function apply() {
   if (urlOf(useStore.getState()) !== here()) history.replaceState(history.state, "", urlOf(useStore.getState()));
 }
 
-const withoutCut = (url: string) => url.replace(/([?&])cut=[^&]*&?/, "$1").replace(/[?&]$/, "");
+// Parameters that change as you drag or type: a change of them alone replaces the history entry instead of adding one.
+const TRANSIENT = ["cut", "q", "by", "in", "n"];
+function withoutTransient(url: string) {
+  const u = new URL(url, location.origin);
+  TRANSIENT.forEach(k => u.searchParams.delete(k));
+  return u.pathname + u.search;
+}
 
 function sync() {
   const s = useStore.getState();
   if (!s.D || !s.facet || applying || expectBack) return;
   const url = urlOf(s);
   if (url === here()) return;
-  // Moving the distance slider changes only the cut: one entry, not one per step.
-  if (withoutCut(url) === withoutCut(here())) { history.replaceState(history.state, "", url); return; }
+  // Moving the distance slider or typing a search: one entry, not one per step.
+  if (withoutTransient(url) === withoutTransient(here())) { history.replaceState(history.state, "", url); return; }
   // Remember whether a paper was opened from a view, so that closing it can go back to that view.
   history.pushState({ fromView: s.dialog && !location.pathname.startsWith("/paper/") }, "", url);
 }

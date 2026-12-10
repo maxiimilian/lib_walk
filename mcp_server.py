@@ -16,7 +16,7 @@ from threading import Event, Thread
 from typing import Literal
 
 # config first: it picks the GPUs before torch is imported
-from config import EMBED_DIR, VOCAB_PATH, cfg
+from config import CONTRIBUTION_EMBED_PATH, EMBED_DIR, VOCAB_PATH, cfg
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -25,13 +25,15 @@ import numpy as np
 
 from acronyms import build_acronyms, expand
 from components import load_components
-from library import FACETS, facet_text, load_library
+from library import FACETS, contribution_text, facet_text, load_library
 from topic_tree import load_tree
 
 MAX_RESULTS = 100
 MAX_VECTORS = 20  # Per get_embeddings call; each vector is 1024 numbers
 
 Facet = Literal["goal", "method", "datasets", "data_and_regime", "findings"]
+# What a semantic search can rank by: a facet's summaries, what papers contribute, or all of them (best match per paper)
+Target = Literal["goal", "method", "datasets", "data_and_regime", "findings", "contribution", "all"]
 NewMethod = Literal["main", "besides", "none", "any"]
 Knowledge = Literal["methods", "understanding", "data", "review", "documentation", "other"]
 
@@ -42,6 +44,7 @@ FACET_INFO = {
     "data_and_regime": "the kind of data, setup, scales and physical regime",
     "findings": "what it found (left out for books, manuals and software)",
 }
+CONTRIBUTION_INFO = "what a paper contributes: its new method and other methods it proposes or modifies (step 3b)"
 
 INSTRUCTIONS = """\
 A personal Zotero library of ~1150 papers and books on atmospheric turbulence, boundary-layer \
@@ -49,13 +52,15 @@ meteorology, optical propagation and machine learning for weather and climate. E
 LLM-written summary per facet (goal, method, datasets, data_and_regime, findings), a bge-m3 embedding \
 of each facet summary, a topic and subtopic from a hand-kept topic tree, and a contribution label: \
 whether it proposes a new method (as main contribution, besides other results, or none), the kind of \
-knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used). A \
+knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used); what a \
+paper contributes is embedded too. A \
 second hand-kept list labels the model component a paper works on, if any (a turbulence scheme, cloud \
 microphysics, radiation, the dynamical core, ...): a main one and up to two more, across topics.
 
 Start with library_overview for the topic tree and label counts. search_papers ranks papers by \
 meaning within one facet, so pick the facet that matches the question: a method question searches \
-'method', a question about what was studied searches 'goal'. find_papers matches words in titles, \
+'method', a question about what was studied searches 'goal', who proposed or modified a kind of method \
+searches 'contribution' ('method' matches papers that only use it too), and 'all' takes each paper's best match. find_papers matches words in titles, \
 authors, new-method names and dataset names, and lists papers by label. get_paper gives one paper's \
 full record. Paper ids are Zotero attachment keys; zotero_key is the parent item (chapters of a book \
 share it). Summaries were written by an LLM from the paper text and can be wrong in details."""
@@ -64,10 +69,10 @@ mcp = MCPServer("libwalk", instructions=INSTRUCTIONS, log_level="WARNING")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
 papers: dict[str, dict] = {}
-emb: dict[str, np.ndarray] = {}            # facet -> normalized embeddings
-ids: dict[str, list[str]] = {}             # facet -> paper id per row
-row: dict[str, dict[str, int]] = {}        # facet -> paper id -> row
-pair_sims: dict[str, np.ndarray] = {}      # facet -> sorted cosine similarities of all paper pairs
+emb: dict[str, np.ndarray] = {}            # facet or "contribution" -> normalized embeddings
+ids: dict[str, list[str]] = {}             # facet or "contribution" -> paper id per row
+row: dict[str, dict[str, int]] = {}        # facet or "contribution" -> paper id -> row
+pair_sims: dict[str, np.ndarray] = {}      # facet or "contribution" -> sorted cosine similarities of all paper pairs
 acronyms: dict[str, str] = {}
 encoder = None           # SentenceTransformer, loaded in the background at startup
 encoder_ready = Event()  # set once it is
@@ -75,8 +80,8 @@ encoder_ready = Event()  # set once it is
 
 def load() -> None:
     papers.update(load_library())
-    for facet in FACETS:
-        path = EMBED_DIR / f"{facet}.npz"
+    for facet in (*FACETS, "contribution"):
+        path = CONTRIBUTION_EMBED_PATH if facet == "contribution" else EMBED_DIR / f"{facet}.npz"
         if not path.exists():
             continue
         npz = np.load(path)
@@ -167,19 +172,46 @@ def keep(p: dict, topic: str | None, new_method: NewMethod | None, knowledge: Kn
     return not ((year_min and year < year_min) or (year_max and year > year_max))
 
 
+def target_text(p: dict, target: str) -> str:
+    return contribution_text(p) if target == "contribution" else facet_text(p, target)
+
+
+def target_scores(target: str, query: np.ndarray) -> tuple[list[str], np.ndarray, np.ndarray, list[str] | None]:
+    """How close each paper is to a query embedding: (paper ids, scores to rank by, cosine, the target each matched).
+
+    One target: its cosine, for its papers. "all": every paper of any target, by the mean of its two best targets, each
+    target's cosine taken relative to its mean over the papers, as their levels differ (short dataset lists score
+    higher). On seven test queries this ranked better than a paper's single best target (which a target with a long
+    tail, often data and regime, took over) and than z-scores (the same).
+    """
+    if target != "all":
+        s = emb[target] @ query
+        return ids[target], s, s, None
+    per: dict[str, list[tuple[float, float, str]]] = {}
+    for t in emb:
+        s = emb[t] @ query
+        for i, ci, si in zip(ids[t], s - s.mean(), s):
+            per.setdefault(i, []).append((float(ci), float(si), t))
+    out = list(per)
+    best = [max(per[i]) for i in out]
+    rank = np.array([np.mean(sorted(c for c, _, _ in per[i])[-2:]) for i in out])
+    return out, rank, np.array([b[1] for b in best]), [b[2] for b in best]
+
+
 def percentile(facet: str, sim: float) -> float:
     """Share of all paper pairs in the facet that are less similar: cosine values alone are hard to read."""
     s = pair_sims[facet]
     return round(100 * np.searchsorted(s, sim) / len(s), 1)
 
 
-def ranked(facet: str, query: np.ndarray, top_k: int, filters: dict, exclude: str | None = None) -> list[dict]:
-    scores = emb[facet] @ query
+def ranked(target: str, query: np.ndarray, top_k: int, filters: dict, exclude: str | None = None) -> list[dict]:
+    pids, rank, cos, best = target_scores(target, query)
     out = []
-    for r in np.argsort(-scores):
-        i = ids[facet][r]
+    for r in np.argsort(-rank):
+        i, t = pids[r], best[r] if best else target
         if i != exclude and keep(papers[i], **filters):
-            out.append({**brief(i, scores[r], facet), "percentile": percentile(facet, scores[r])})
+            out.append({**brief(i, cos[r]), **({"matched": t} if best else {}), t: target_text(papers[i], t),
+                        "percentile": percentile(t, cos[r])})
             if len(out) == top_k:
                 break
     return out
@@ -197,6 +229,7 @@ def library_overview() -> dict:
         "papers": len(papers),
         "item_types": dict(Counter(p.get("item_type") for p in papers.values()).most_common()),
         "facets": {f: {"description": FACET_INFO[f], "papers": len(ids[f])} for f in FACETS if f in emb},
+        "contribution_index": {"description": CONTRIBUTION_INFO, "papers": len(ids.get("contribution", []))},
         "topic_tree": [{
             "topic": t["name"], "definition": t["definition"],
             "papers": sum(sub[t["name"] + " › " + s["name"]] for s in t["subtopics"]),
@@ -215,20 +248,22 @@ def library_overview() -> dict:
 
 
 @mcp.tool(annotations=READ_ONLY)
-def search_papers(query: str, facet: Facet = "goal", top_k: int = 10, expand_acronyms: bool = True,
+def search_papers(query: str, facet: Target = "goal", top_k: int = 10, expand_acronyms: bool = True,
                   topic: str | None = None, new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
                   year_min: int | None = None, year_max: int | None = None, component: str | None = None) -> dict:
     """Rank papers by meaning: cosine similarity of the query's bge-m3 embedding to each paper's
     summary of one facet. Phrase the query like a summary of that facet (e.g. for 'method': 'a
-    mass-flux scheme for shallow convection'). Each result has its score, its percentile among all
-    paper pairs of the facet (above ~99 is very close) and the facet summary.
+    mass-flux scheme for shallow convection'). 'contribution' searches what papers contribute (their new
+    method and the methods they propose or modify), so it finds who proposed something rather than who used
+    it. 'all' ranks each paper by its best facet or contribution (named in 'matched'). Each result has its
+    score, its percentile among all paper pairs of the facet (above ~99 is very close) and the facet summary.
 
     Filters: topic matches any part of 'Topic › Subtopic' (case-insensitive); component matches any
     part of a model component's name, main or secondary (e.g. 'microphysics', 'turbulence'); new_method
     'main', 'besides', 'none' or 'any' (main or besides); knowledge; publication years.
     With expand_acronyms, acronyms in the query are written out as the summaries do ('LES' ->
     'large-eddy simulation (LES)'); the reply's query_used shows what was searched."""
-    if facet not in emb:
+    if facet not in emb and facet != "all":
         raise ToolError(f"Facet {facet} has no embeddings")
     q = expand(query, acronyms) if expand_acronyms else query
     filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max,
