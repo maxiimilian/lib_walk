@@ -1,6 +1,7 @@
-# A small server without a GPU (e.g. 2 vCPUs, 8 GB RAM): the LLM steps, group names and the assistant use OpenRouter,
-# docling runs in step 1's process on the CPU, and the UI asks for a password. Set llm.openrouter.model to an id with
-# structured outputs (and chat_model to one with tool calling), and export OPENROUTER_API_KEY and CLUSTER_UI_PASSWORD.
+# The server that runs the app (UI and MCP server) on the bundle the pipeline publishes; no GPU. The assistant and the
+# group names use OpenRouter (export OPENROUTER_API_KEY; set llm.openrouter.chat_model, e.g. in config/local.toml).
+# The UI listens on localhost for a reverse proxy in front of it; the MCP server only on the Tailscale address: set
+# mcp.host to it (and mcp.allowed_hosts to the names clients use) in config/local.toml.
 [devices]
 cuda_visible_devices = ""
 
@@ -8,17 +9,8 @@ cuda_visible_devices = ""
 steps = "openrouter"
 chat = "openrouter"
 
-[llm.openrouter]
-model = ""                            # required, e.g. from https://openrouter.ai/models?supported_parameters=structured_outputs
-
 [embed]
-device = "cpu"
-umap_jobs = 2
-
-[docling]
-mode = "local"
-threads = 2
 device = "cpu"
 
 [server]
-host = "0.0.0.0"
+host = "127.0.0.1"

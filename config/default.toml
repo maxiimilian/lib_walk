@@ -3,8 +3,11 @@
 # setting ending in _env names the environment variable that holds one.
 
 [paths]
-data_dir = "data"                     # pipeline inputs and outputs (data/2_lib_json ... data/6_clusters), and the
-                                      # hand-kept topic_tree.yaml and components.yaml
+curated_dir = "curated"               # the hand-kept lists (topic tree, model components, ...), in git
+data_dir = "data"                     # the pipeline's inputs and outputs (data/2_lib_json ... data/5_embeddings)
+bundle_dir = "data/bundle"            # what the app reads: the pipeline's bundle (`lw bundle`; on the server, the
+                                      # one published last)
+state_dir = "data/app"                # what the app writes: saved clusters, cached group names
 # The papers' files for step 1, as a glob: Zotero's WebDAV storage (one <attachment key>.zip each) or the storage
 # folder of a local Zotero (storage/<attachment key>/<file>.pdf). A zip's name, or else a PDF's folder, is its key.
 pdfs = "data/1_lib/*.zip"             # e.g. "~/Zotero/storage/*/*.pdf"
@@ -96,6 +99,13 @@ password_env = "CLUSTER_UI_PASSWORD"
 host = "127.0.0.1"
 port = 8060
 allowed_hosts = []                    # other names clients reach it by (Host header), e.g. ["myserver.example"]
+
+[hub]
+# The server that runs the app (UI and MCP) and holds what pipeline machines share, over SSH (`lw pull`, `lw publish`,
+# and `lw run` around the steps). Empty host: no hub; the pipeline builds the bundle where it runs.
+host = ""                             # an ssh destination, e.g. "max@vps" (a Tailscale name)
+dir = "lib_walk"                      # the repository's checkout there, relative to the home directory or absolute
+keep = 3                              # bundles kept there, the current one included, for going back
 
 [zotero]
 # The Zotero web API (zotero_api.py): step 0 copies the library's metadata, step 6 mirrors the topic tree and the

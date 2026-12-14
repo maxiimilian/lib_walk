@@ -1,0 +1,35 @@
+[project]
+name = "libwalk-pipeline"
+version = "0.1.0"
+description = "LibWalk's ingestion pipeline: PDFs to summaries, labels, embeddings and the bundle the app serves"
+requires-python = ">=3.12"
+dependencies = [
+    "libwalk-core",
+    "docling>=2.154.0",
+    "docling-serve>=1.40.0",
+    "scikit-learn>=1.9.1",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.14.1",
+    "torchvision>=0.29.1",
+    "tqdm>=4.70.1",
+    "umap-learn>=0.6.0",
+]
+
+[project.scripts]
+lw = "libwalk_pipeline.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.10,<0.10"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+libwalk-core = { path = "../core", editable = true }
+# On Linux torch comes from the CUDA 12.6 index: driver 550 supports CUDA <= 12.4 (12.x minor-version compatibility),
+# and PyPI's default build needs CUDA 13. Elsewhere (a Mac) from PyPI.
+torch = { index = "pytorch-cu126", marker = "sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cu126", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

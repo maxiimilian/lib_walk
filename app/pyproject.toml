@@ -1,0 +1,33 @@
+[project]
+name = "libwalk-app"
+version = "0.1.0"
+description = "LibWalk's app: the browser UI's server and the MCP server, on the bundle the pipeline publishes"
+requires-python = ">=3.12"
+dependencies = [
+    "libwalk-core",
+    "flask>=3.1.3",
+    "httpx>=0.29.0",
+    "mcp>=2.3.0",
+    "numpy>=2.5.5",
+    "scikit-learn>=1.9.1",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.14.1,<2.15",  # the version the pipeline runs
+]
+
+[project.scripts]
+libwalk-server = "libwalk_app.server:main"
+libwalk-mcp = "libwalk_app.mcp_server:main"
+
+[build-system]
+requires = ["uv_build>=0.9.10,<0.10"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+libwalk-core = { path = "../core", editable = true }
+# The app embeds one short query at a time, on the CPU: torch's CPU build, not the CUDA one (several GB)
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

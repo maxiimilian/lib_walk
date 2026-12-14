@@ -1,0 +1,57 @@
+import importlib
+import os
+
+import pytest
+
+from libwalk_core import config
+
+
+def reload(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("ZC_CONFIG", raising=False)
+    else:
+        monkeypatch.setenv("ZC_CONFIG", value)
+    return importlib.reload(config)
+
+
+def test_profiles_override_defaults(monkeypatch):
+    c = reload(monkeypatch, "vps")
+    assert c.cfg.llm.chat == "openrouter" and c.cfg.llm.openrouter.concurrency == 8
+    assert c.cfg.embed.model == "BAAI/bge-m3"  # kept from default.toml
+    assert c.cfg.server.host == "127.0.0.1"
+    c = reload(monkeypatch, "laptop")
+    assert c.cfg.docling.mode == "local" and c.cfg.paths.pdfs.startswith("~/Zotero")
+
+
+def test_extends_and_paths(monkeypatch, tmp_path):
+    f = tmp_path / "mine.toml"
+    f.write_text('extends = "docker"\n[server]\nport = 9999\n')
+    c = reload(monkeypatch, str(f))
+    assert c.cfg.server.port == 9999 and c.cfg.server.host == "0.0.0.0"  # docker over vps
+    assert c.cfg.llm.chat == "openrouter"  # from vps, which docker extends
+    assert c.DATA_DIR == c.ROOT / "data" and c.SUMMARY_DIR == c.DATA_DIR / "4_summaries"
+    assert c.BUNDLE_DIR == c.ROOT / "data" / "bundle" and c.TOPIC_TREE_PATH == c.ROOT / "curated" / "topic_tree.yaml"
+
+
+def test_root_from_the_environment(monkeypatch, tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "default.toml").write_text((config.CONFIG_DIR / "default.toml").read_text())
+    monkeypatch.setenv("LIBWALK_ROOT", str(tmp_path))
+    c = reload(monkeypatch, None)
+    assert c.ROOT == tmp_path and c.CURATED_DIR == tmp_path / "curated"
+
+
+def test_unknown_profile(monkeypatch):
+    with pytest.raises(SystemExit):
+        reload(monkeypatch, "no-such-profile")
+
+
+def test_secret(monkeypatch):
+    monkeypatch.setenv("ZC_TEST_SECRET", "x")
+    assert config.secret("ZC_TEST_SECRET") == "x" and config.secret("") == ""
+
+
+def teardown_module():
+    os.environ.pop("ZC_CONFIG", None)
+    os.environ.pop("LIBWALK_ROOT", None)
+    importlib.reload(config)

@@ -1,0 +1,13 @@
+# A laptop that runs the pipeline: docling in the step's own process (no docling-serve), the PDFs from the local
+# Zotero's storage (synced from the WebDAV server; Zotero must download files at sync time, not as needed), the LLM
+# steps on OpenRouter (export OPENROUTER_API_KEY; llm.openrouter.model: an id with structured outputs), and the hub
+# for what the machines share. Use it from config/local.toml: `extends = "laptop"` and [hub] host.
+[paths]
+pdfs = "~/Zotero/storage/*/*.pdf"
+
+[llm]
+steps = "openrouter"
+chat = "openrouter"
+
+[docling]
+mode = "local"

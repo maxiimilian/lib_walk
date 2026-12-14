@@ -1,0 +1,15 @@
+[project]
+name = "libwalk-core"
+version = "0.1.0"
+description = "LibWalk's shared parts: the config, the facets and labels, the hand-kept lists, the bundle's format, the LLM client"
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=3.60.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "pyzotero>=1.18",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.10,<0.10"]
+build-backend = "uv_build"

@@ -2,7 +2,7 @@
   "mcpServers": {
     "libwalk": {
       "command": "uv",
-      "args": ["run", "python", "mcp_server.py"],
+      "args": ["run", "--project", "app", "libwalk-mcp"],
       "env": { "CUDA_VISIBLE_DEVICES": "" }
     }
   }

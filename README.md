@@ -9,88 +9,119 @@ papers you select with Cmd/Ctrl+click); an MCP server offers the same tools to o
 
 Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 
-## Setup on a new machine
+## Layout
+
+| Directory | What | Runs on |
+|---|---|---|
+| `pipeline/` | The ingestion pipeline (`lw`): PDFs to summaries, labels, embeddings, and the bundle the app reads | a laptop or a GPU workstation, on demand |
+| `app/` | The web app's server (`libwalk-server`, UI in `app/web/`) and the MCP server (`libwalk-mcp`) | the server (VPS), in Docker or with uv |
+| `core/` | What both share: the config, facets and labels, the hand-kept lists, the bundle's format, the LLM client | — |
+| `curated/` | The hand-kept lists: `topic_tree.yaml`, `components.yaml`, `renames.json`, `not_duplicates.yaml` | edited on the server, committed |
+| `config/` | Settings per machine (`default.toml` and profiles; `local.toml` per checkout, not committed) | — |
+
+`pipeline/` and `app/` are separate uv projects, each with its own environment: the app installs no docling, UMAP or
+CUDA, and torch only in its CPU build.
+
+How the data moves: the server is the hub. A pipeline run (`lw run`) locks the hub, pulls the hand-kept lists and the
+pipeline's working state from it (summaries, labels, the papers' text, embeddings; ~260 MB, only what changed), runs
+the steps on new papers, builds the bundle (~30 MB: papers, labels, embeddings, vocabulary, pipeline status) and
+publishes it to `data/bundles/<time>/` on the server, then points `data/bundle` there. The app reloads within seconds,
+without a restart, and so it does when a hand-kept list is edited. PDFs and converted documents never travel: each
+machine reads its own copy of the Zotero storage.
+
+## Setup
 
 The repository is public. Secrets (API keys, the UI password) live only in environment variables, never in a file of
-the repository: export them in your shell, or put them in a `.env` file next to `docker-compose.yml` for Docker
-(gitignored). After cloning, enable the pre-commit hook, which refuses commits that contain a secret's value, an
-API-key-like string, `.env`, `config/local.toml` or the library's data:
+the repository: export them in your shell, or put them in `app/.env` for Docker (gitignored). After cloning, enable
+the pre-commit hook, which refuses commits that contain a secret's value, an API-key-like string, `.env`,
+`config/local.toml` or the library's data:
 
 ```bash
 git clone git@github.com:maxiimilian/lib_walk.git && cd lib_walk
 git config core.hooksPath .githooks
 ```
 
-1. **Python** (3.12+, [uv](https://docs.astral.sh/uv/)): `uv sync`. torch comes from PyTorch's CUDA 12.6 index; on a
-   machine without a GPU it runs on the CPU as well, or use Docker (below), whose image has the CPU build.
-2. **Web app** (Node 24): `cd web && npm install && npm run build`.
-3. **Data**: the papers' files, matched by the glob `paths.pdfs` in the config: a copy of Zotero's WebDAV storage
-   (`data/1_lib/*.zip`, the default) or the storage folder of a local Zotero (`~/Zotero/storage/*/*.pdf`). Titles,
-   authors and years come from the Zotero web API (step 0, `ZOTERO_API_KEY`; set `zotero.library_id` to your user
-   id), or from a `zotero.sqlite` with `zotero.metadata = "sqlite"`. Outputs go to `data/`. The hand-kept
-   `data/topic_tree.yaml` and `data/components.yaml` (YAML lists of names and definitions, edited by hand) are the only files of `data/` in the repository.
-4. **Config**: create `config/local.toml` (not committed) with the settings that differ on this machine, usually by
-   extending a profile:
+Every machine gets a `config/local.toml` (not committed) with what differs there, usually by extending a profile.
+`uv run --project core python -m libwalk_core.config` shows the merged settings.
 
-   ```toml
-   extends = "vps"            # or "workstation", "docker"; see config/*.toml
+### The server (app)
 
-   [llm.openrouter]
-   model = "qwen/..."         # an OpenRouter model with structured outputs
-   chat_model = "..."         # the assistant's model, one with tool calls
-   ```
-
-   `uv run python config.py` shows the merged settings. Secrets are environment variables named in the config
-   (`OPENROUTER_API_KEY`, `CLUSTER_UI_PASSWORD`, `ZOTERO_API_KEY`).
-5. **LLM**: a local server (`[llm.local]`, e.g. `./start_vllm_qwen.sh`, settings in `[vllm]`, needs a GPU with ~40 GB),
-   OpenRouter (`[llm.openrouter]`, one key in `OPENROUTER_API_KEY`), or both. `[llm]` picks one for the pipeline
-   (`steps`) and the assistant's default (`chat`); in the app the assistant can switch between them (⚙), and the map's
-   group names use the assistant's choice. Every LLM call goes through the server; the browser never sees a key.
-
-## Running
+```toml
+# config/local.toml
+extends = "docker"            # or "vps" without Docker
+[llm.openrouter]
+chat_model = "..."            # the assistant's model, one with tool calls
+[mcp]
+allowed_hosts = ["vps"]       # the names MCP clients use for this server (Tailscale)
+```
 
 ```bash
-uv run python pipeline.py              # steps 0-4 and 6 on new papers; each skips what it has done
-uv run python step_5_cluster_ui.py     # the web app on [server] host:port (default http://127.0.0.1:8050)
-uv run python mcp_server.py --http     # MCP for LLM clients outside the app on [mcp] host:port/mcp (stdio without --http)
+cat > app/.env <<'EOF'
+ZC_CONFIG=local
+UI_BIND=127.0.0.1             # where your reverse proxy reaches the UI (port 8050)
+MCP_BIND=100.x.y.z            # this server's Tailscale address: MCP only there (port 8060)
+HOST_UID=1000
+HOST_GID=1000
+OPENROUTER_API_KEY=...
+ZOTERO_API_KEY=...            # the Project menu
+EOF
+docker compose -f app/compose.yml up -d --build
+```
+
+Without Docker: `cd app && uv sync && (cd web && npm ci && npm run build)`, then `uv run libwalk-server` and
+`uv run libwalk-mcp --http`, with `extends = "vps"` and `mcp.host` set to the Tailscale address. `CLUSTER_UI_PASSWORD`
+makes the app ask for a password (user `zotero`), if your proxy does not.
+
+The app shows nothing until the first bundle arrives. Edit the topic tree and the component list in `curated/` here and
+commit them; the app shows an edit on the next page load, and the next pipeline run uses it.
+
+### A pipeline machine
+
+```toml
+# config/local.toml
+extends = "laptop"            # or "workstation" (Qwen on its GPU)
+[hub]
+host = "max@vps"              # ssh to the server (Tailscale)
+[llm.openrouter]
+model = "..."                 # an OpenRouter model with structured outputs (laptop profile)
+```
+
+```bash
+cd pipeline && uv sync
+export OPENROUTER_API_KEY=... ZOTERO_API_KEY=...
+uv run lw run                 # pull, steps 0-4 and 6 on new papers, bundle, publish
+```
+
+The laptop profile converts PDFs with docling in-process and reads them from the local Zotero's storage
+(`~/Zotero/storage/*/*.pdf`; Zotero must download files at sync time). The workstation's runs `./scripts/start_vllm_qwen.sh`
+for Qwen and `./scripts/start_docling.sh` with `./scripts/start_vllm.sh` for docling-serve. Summaries written by
+another LLM word things differently, so keep one model for the library's steps.
+
+## The pipeline
+
+```bash
+lw run [--from 3 | --only 3c 3d] [--local]   # with the hub around it (--local: without)
+lw step 3 --limit 20                         # one step with its options (lw step 3 --help)
+lw bundle | lw pull | lw publish             # the parts of a run on their own
+lw hub | lw unlock                           # the hub's bundles and lock; clear a lock a broken run left
 ```
 
 | Step | What it does |
 |---|---|
-| 0 `step_0_zotero_sync.py` | Copies the library's metadata from the Zotero web API; later runs fetch only the changes |
-| 1 `step_1_pdf_to_md.py` | PDFs to DoclingDocument JSON: docling-serve with a VLM on GPUs, or docling in-process on a CPU (`docling.mode`) |
-| 2 `step_2_build_vocab.py` | Terms per paper and a controlled vocabulary, so summaries name concepts the same way |
-| 3 `step_3_summarize.py` | Facet summaries |
-| 3b `step_3b_contribution.py` | New method or not, kind of knowledge, method roles |
-| 3c `step_3c_topics.py` | Topic and subtopic from `data/topic_tree.yaml` (`--draft` proposes a first tree) |
-| 3d `step_3d_components.py` | Model components from `data/components.yaml` |
-| 4 `step_4_embed.py` | bge-m3 embeddings (cached), consensus clustering trees and 2-D layouts per facet |
-| 6 `step_6_zotero_collections.py` | The topic tree and the model components as Zotero collections, "Topic tree (auto)" and "Model components (auto)", kept up to date through the web API (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside these collections. |
-| 5 `step_5_cluster_ui.py` | The web app and its API |
-
-Restart the web app and the MCP server after steps 3c, 3d or 4, so they read the new data. Start the web app with
-`ZOTERO_API_KEY` set to use the "Project" menu: it highlights the papers of one of your paper projects (the
-collections under `zotero.projects_root`) and adds papers to it. On a public server set
-`CLUSTER_UI_PASSWORD`: the app then asks for it (user `zotero`, `[server] user`).
-
-## Docker (optional)
-
-One CPU image serves the web app, the MCP server and the pipeline; the data directory, the topic tree, the component
-list and the Hugging Face model cache come from the host, settings from `config/docker.toml` (or `ZC_CONFIG`).
-
-```bash
-HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d ui                        # web app on :8050 (UI_PORT)
-HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose --profile mcp up -d mcp         # MCP server on :8060/mcp
-HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose --profile pipeline run --rm pipeline --from 3
-docker compose --profile gpu up -d vllm                                  # Qwen in a container (CUDA 13 driver)
-```
-
-The LLM steps need an LLM the containers can reach: the `vllm` service, a vLLM on the host
-(`llm.local.base_url = "http://host.docker.internal:8001/v1"` and `vllm.host = "0.0.0.0"`), or OpenRouter. The app's
-assistant runs in the `ui` container and needs no MCP server; the `mcp` profile is for LLM clients outside the app.
+| 0 | Copies the library's metadata from the Zotero web API; later runs fetch only the changes |
+| 1 | PDFs to DoclingDocument JSON (docling-serve with a VLM on GPUs, or docling in-process, `docling.mode`) and each paper's text, which later steps read |
+| 2 | Terms per paper and a controlled vocabulary, so summaries name concepts the same way |
+| 3 | Facet summaries |
+| 3b | New method or not, kind of knowledge, method roles |
+| 3c | Topic and subtopic from `curated/topic_tree.yaml` (`--draft` proposes a first tree) |
+| 3d | Model components from `curated/components.yaml` |
+| 4 | bge-m3 embeddings (cached), consensus clustering trees and 2-D layouts per facet |
+| 6 | The topic tree and the model components as Zotero collections, "Topic tree (auto)" and "Model components (auto)" (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside these collections. |
 
 ## Tests
 
 ```bash
-uv run --with pytest pytest -q tests
+(cd core && uv run --with pytest pytest -q tests)
+(cd pipeline && uv run --with pytest pytest -q tests)
+(cd app && uv run --with pytest pytest -q tests)
 ```

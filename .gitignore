@@ -9,11 +9,8 @@ wheels/
 # Virtual environments
 .venv
 
-# Pipeline inputs and outputs (PDF library, converted documents, vocabulary); the hand-kept lists are versioned
-data/*
-!data/topic_tree.yaml
-!data/components.yaml
-!data/not_duplicates.yaml
+# The pipeline's data, the bundle and the app's state; the hand-kept lists are in curated/
+data/
 
 # Machine settings and secrets of this checkout (see config.py; secrets go in environment variables, e.g. from .env)
 config/local.toml

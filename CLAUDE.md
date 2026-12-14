@@ -38,11 +38,11 @@ only, one facet at a time, tuned by hand in an interactive UI.
   full text. The prompt judges by what a paper delivers, not by its verbs: classic papers present
   new schemes as "testing" or "a simulation of" a data set. Asking for contributed datasets in the
   same prompt made the method answers worse, so datasets are left out for now.
-- Topic tree: two levels of research subjects (`data/topic_tree.yaml`, kept by hand; Qwen drafted it from the
+- Topic tree: two levels of research subjects (`curated/topic_tree.yaml`, kept by hand; Qwen drafted it from the
   goal clusters). It gives the drill-down named top levels that do not move when papers are added.
   Subjects only: how a paper works (measurement, modelling, ML) and what it contributes are separate
   axes, so 'boundary layer > modelling' is topic > subtopic plus a contribution level, in any order.
-- Model components: a second hand-kept axis (`data/components.yaml`, step 3d): which part of a model a paper develops,
+- Model components: a second hand-kept axis (`curated/components.yaml`, step 3d): which part of a model a paper develops,
   modifies, evaluates or compares (turbulence scheme, microphysics, radiation, land surface, dynamical core, ..., and
   two optical ones: Cn2 parameterizations and propagation codes), a main one or none plus up to two more. Not a third
   tree level: in 'NWP Model Development' 42 of 92 papers name two or more components, and the same component (e.g.
@@ -51,8 +51,9 @@ only, one facet at a time, tuned by hand in an interactive UI.
   Papers that study a process without a model's representation of it, measure it, or analyse engineering systems with
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
-- The two hand-kept lists, `data/topic_tree.yaml` and `data/components.yaml`, sit in `data/` next to the vocabulary,
-  the other knowledge about the library, and are the only files there in git (`.gitignore`), so edits show as diffs.
+- The hand-kept lists live in `curated/`, in git, so edits show as diffs: `topic_tree.yaml`, `components.yaml`,
+  `renames.json` and `not_duplicates.yaml`. They are edited on the server, where the app runs, and committed there; a
+  pipeline run pulls them from the server (until December 2026 they sat in `data/` next to the pipeline's outputs).
   YAML (`yaml_io.py`): a list of entries with `name` and `definition` (topics also `subtopics`), definitions written as
   folded blocks (`>-`), where colons, quotes and '#' need no escaping. They were Markdown outlines (`## Topic`,
   `- Name: definition`) until December 2026; the tree's hash still reads that outline (`_hash_text`), so the move kept
@@ -63,29 +64,53 @@ only, one facet at a time, tuned by hand in an interactive UI.
   desktop, and is the fallback while there is no copy. The PDFs do not come through the API (WebDAV files cannot be
   downloaded through it): `paths.pdfs` is a pathlib glob for them, `data/1_lib/*.zip` for a copy of the WebDAV
   storage or `~/Zotero/storage/*/*.pdf` for a local Zotero's live files (uncompressed, one folder per attachment).
+- Layout (December 2026): three uv projects. `app/` (the UI server, the MCP server, the web UI) runs in production on
+  the user's VPS, behind the user's own reverse proxy, with the MCP server on the Tailscale address only. `pipeline/`
+  (steps 0-6, the `lw` command) runs on demand on the laptop or the GPU workstation. `core/` holds what both import
+  (config, facets and labels, the hand-kept lists, the bundle's format, the LLM client). Separate projects rather than a
+  uv workspace, so the app's environment has no docling, UMAP or CUDA: torch comes from the CPU index there (image
+  1.3 GB) and from the cu126 one for the pipeline.
+- The bundle (`core/src/libwalk_core/bundle.py`) is the only thing the app reads of the pipeline: papers.json, step 3c
+  and 3d labels as stored (topics.json, components.json), the vocabulary, the facet and contribution embeddings, the
+  pipeline's status for the status page, and a manifest (~30 MB). Labels are named at load time with the current
+  curated lists, so an edit there shows without a pipeline run.
+- The VPS is the hub (`pipeline/src/libwalk_pipeline/publish.py`, over SSH): `lw run` takes a lock there
+  (`data/lock`), pulls `curated/` (the hub's copy always wins) and the pipeline's working state (`data/work`: Zotero
+  metadata, the papers' text, vocabulary, summaries, labels, embeddings with their cache; ~260 MB, rsync `--update`,
+  newest wins, nothing deleted), runs the steps, builds the bundle and publishes it to `data/bundles/<UTC time>/`
+  (hard links to the previous bundle for unchanged files), then moves the link `data/bundle` (`ln -sfn` and `mv -T`,
+  atomic) and keeps `hub.keep` bundles. If a step fails the working state is still pushed but the bundle is not. The app
+  watches the manifest and the curated files every 5 s and reloads (`mcp_server.watch`, `server.sync`), no restart.
+  PDFs never travel (each machine has its own copy of the Zotero storage; on the laptop Zotero syncs them from the
+  WebDAV storage on the VPS), nor do converted documents: step 1 also saves each paper's text (markdown and a title
+  guess, `data/2_text`, 183 MB for the library against 2.7 GB of DoclingDocument JSON), and every later step reads only
+  that. Checked when it was introduced: steps 3-4 and the status page gave identical results from it.
 
 ## Pipeline
 
-Each step is a standalone script with the settings that define its results as constants at the top; settings
-that depend on the machine (paths, LLM, devices, hosts) are in the config (see Configuration). Steps skip work
-whose output already exists, so they can be stopped and rerun; `pipeline.py` runs steps 1-4 in order (`--from 3`,
-`--only 3c 3d`), each in its own process, and stops early if the LLM does not answer.
+Each step is a module of `pipeline/src/libwalk_pipeline/` (`step_<n>_<name>.py`) with the settings that define its
+results as constants at the top; settings that depend on the machine (paths, LLM, devices, hosts) are in the config
+(see Configuration). Steps skip work whose output already exists, so they can be stopped and rerun. `lw run` runs
+steps 0-4 and 6 in order (`--from 3`, `--only 3c 3d`), each in its own process, stops early if the LLM does not
+answer, and builds the bundle (with a hub, around a pull and a publish); `lw step 3 --limit 20` runs one step with its
+options. Paths below are under `paths.data_dir` (`data/`) unless they start with `curated/`.
 
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
-| 0 | `step_0_zotero_sync.py [--full]` | Zotero web API → `data/zotero_metadata.json` (top-level items and attachments, incremental by library version) | `ZOTERO_API_KEY` |
-| 1 | `step_1_pdf_to_md.py [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `data/2_lib_json/<key>.json` (DoclingDocument) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
-| 2 | `step_2_build_vocab.py [--rebuild]` | docling JSON → `data/3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
-| 3 | `step_3_summarize.py [--limit N]` | docling JSON + vocabulary → `data/4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
-| 3b | `step_3b_contribution.py [--limit N]` | docling JSON → `data/4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
-| 3c | `step_3c_topics.py [--draft] [--limit N]` | `data/topic_tree.yaml` + summaries → `data/4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
-| 3d | `step_3d_components.py [--limit N]` | `data/components.yaml` + summaries + contributions → `data/4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
-| 4 | `step_4_embed.py` | summaries + contributions + topics + Zotero metadata → `data/5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
-| 6 | `step_6_zotero_collections.py [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
-| 5 | `step_5_cluster_ui.py` + `web/` | embeddings → browser UI on :8050, saves `data/6_clusters/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
+| 0 | `lw step 0 [--full]` | Zotero web API → `zotero_metadata.json` (top-level items and attachments, incremental by library version) | `ZOTERO_API_KEY` |
+| 1 | `lw step 1 [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `2_lib_json/<key>.json` (DoclingDocument, stays on this machine) and `2_text/<key>.json` (markdown and title guess, what later steps read) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
+| 2 | `lw step 2 [--rebuild]` | text → `3_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
+| 3 | `lw step 3 [--limit N]` | text + vocabulary → `4_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
+| 3b | `lw step 3b [--limit N]` | text → `4_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
+| 3c | `lw step 3c [--draft] [--limit N]` | `curated/topic_tree.yaml` + summaries → `4_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
+| 3d | `lw step 3d [--limit N]` | `curated/components.yaml` + summaries + contributions → `4_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
+| 4 | `lw step 4` | summaries + contributions + topics + Zotero metadata → `5_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
+| 6 | `lw step 6 [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
+| — | `lw bundle`, `lw publish` | the outputs above → `bundle/` (bundle.py), on the hub `data/bundles/<time>/` behind the link `data/bundle` | the hub over SSH |
+| app | `libwalk-server` + `app/web/` | the bundle → browser UI on :8050, saves `data/app/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
 - LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config sets up
-  two, each optional: `[llm.local]` (any OpenAI-style server at `base_url`, e.g. `start_vllm_qwen.sh`) and
+  two, each optional: `[llm.local]` (any OpenAI-style server at `base_url`, e.g. `pipeline/scripts/start_vllm_qwen.sh`) and
   `[llm.openrouter]` (one key, in the variable `api_key_env` names; `model` for the steps and names, `chat_model` for
   the assistant). `[llm]` picks one for the steps (`steps`) and the assistant's default (`chat`): "local", "openrouter"
   or "" for off (the `vps` profile: OpenRouter for both). Group names use the LLM the assistant has chosen in the app. `concurrency` caps requests in flight.
@@ -123,10 +148,10 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
 - Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
-- Step 3c: edit the tree in `topic_tree.yaml` on the server, by hand (the app's tree editor, `/tree`, was dropped in
+- Step 3c: edit the tree in `curated/topic_tree.yaml` on the server, by hand (the app's tree editor, `/tree`, was dropped in
   December 2026). A topic or subtopic can have a `short:` name, shown on the app's tags (the full name on hover); it is
   display only: labels, step 3c's prompt, Zotero and the tree's hash use the full names, so changing one reassigns
-  nothing. Assignments store full 'Topic › Subtopic' names; `data/4_topics/renames.json` (per assignment tree version,
+  nothing. Assignments store full 'Topic › Subtopic' names; `curated/renames.json` (per assignment tree version,
   `{old label: new label}`, written by the former editor) keeps listing papers under renamed or moved subtopics until
   step 3c reassigns them. `--draft` writes a first `topic_tree.yaml` from step 4's goal clusters (40 clusters' terms
   and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
@@ -134,8 +159,8 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
   stale ones. A 'fit' of partial or poor marks papers the tree serves badly.
 - Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
-  for the library on GPU 2). Like step 3c, any edit to `components.yaml` makes every label stale. Step 5 and the MCP
-  server read `data/4_components` directly (no step 4 rerun), so restart them after step 3d.
+  for the library on GPU 2). Like step 3c, any edit to `components.yaml` makes every label stale. The bundle carries
+  step 3c and 3d labels as stored, so a run of either needs no step 4 rerun, only a publish.
 - Step 6 mirrors two things in Zotero through the web API (`zotero_api.py`, pyzotero), each as a top-level collection:
   the topic tree (`zotero.topic_collection`: a subcollection per topic and per subtopic, each paper's parent item under
   its subtopic and, with `include_secondary` (on), its secondary ones; current names, as in the app) and the model
@@ -177,9 +202,10 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   tree over k-means instead of ward cuts, and spectral clustering of the consensus, score like the distance cut
   (0.81-0.93 / 0.64-0.80), better on one facet and size and worse on another. The consensus over layouts brings the
   stability, not the algorithm, so the tree stays: it is the one that cuts instantly in the browser at any distance.
-- Step 5: `step_5_cluster_ui.py` is a Flask API (`/api/data` sends step 4's consensus trees with the paper
-  data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/chat*`, `/api/cluster-labels`) and serves the app in `web/`
-  (React + TypeScript + Vite, state in zustand; `web/src/lib/model.ts` holds the clustering logic). The
+- The app: `app/src/libwalk_app/server.py` (`libwalk-server`, formerly step 5) is a Flask API (`/api/data` sends step
+  4's consensus trees with the paper data once; `/api/search`, `/api/bridges`, `/api/save`, `/api/chat*`,
+  `/api/cluster-labels`) and serves the app in `app/web/` (React + TypeScript + Vite, state in zustand;
+  `web/src/lib/model.ts` holds the clustering logic; `web/` paths below are under `app/`). The
   browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes, both on the
   same hierarchical clustering (the average-linkage consensus tree; neither is density-based), named in the app after
   how they cut it and in code and URLs `flat` and `drill`. Distance cut (`flat`): the tree cut at one distance, set by a
@@ -275,7 +301,7 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   groups after a dense subgroup: a deep-learning forecasting cluster (25 papers with CNNs, 31 transformers, 17 GNNs)
   became 'GNN weather forecasting architectures', as 7 of its 10 central papers and its top term were GNNs. Mixed
   groups now get broader names; one with diffusion models, neural PDE solvers and PINNs is still named after a part.
-  Names are cached by facet and members in `data/6_clusters/llm_labels.json` (reset when the prompt changes); a group within
+  Names are cached by facet and members in `data/app/llm_labels.json` (`paths.state_dir`) (reset when the prompt changes); a group within
   Jaccard 0.8 of a named one keeps its name. A second after the groups stop changing the browser asks the cache only;
   the LLM runs only from the "Group names" section of the cluster list's Adjust panel: "Name N groups" names those the
   cache has none for, "Redo all" (second click to confirm) empties the whole cache (`DELETE /api/cluster-labels`, every
@@ -340,13 +366,15 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   search); answers link papers as `paper:<id>`, which open the pop-up. Each reply copies as Markdown (paper links
   become URLs of this server; the Clipboard API needs https, so over plain http it falls back to `execCommand`) and
   shows its tokens (and OpenRouter's cost). The local Qwen needs vLLM's tool-call parser (`--enable-auto-tool-choice
-  --tool-call-parser qwen3_coder` in `start_vllm_qwen.sh`). Before this, the browser called the providers itself
+  --tool-call-parser qwen3_coder` in `pipeline/scripts/start_vllm_qwen.sh`). Before this, the browser called the providers itself
   with keys in localStorage; the app deletes such stored settings.
-- Topics in the UI come from `data/4_topics` with `renames.json` applied (not from papers.json): when
-  `topic_tree.yaml` or `renames.json` changed, the server rebuilds its payload on the next `/api/data`, so a reload of
-  the page shows the edit without a restart (the assistant's tools see it too).
-- Status page (Map | Topics | Status, `/status`, `web/src/components/StatusView.tsx`, `library_status.py`,
-  `/api/status`, ~1 s, cached 30 s): counts (Zotero items, with a PDF, PDFs, files found, on the map); possible
+- Topics in the UI come from the bundle's step 3c assignments with `curated/renames.json` applied (not from
+  papers.json): when the bundle, `topic_tree.yaml`, `components.yaml` or `renames.json` changes, the server reloads the
+  library within 5 s and rebuilds its payload, so a reload of the page shows the edit without a restart (the
+  assistant's tools see it too).
+- Status page (Map | Topics | Status, `/status`, `web/src/components/StatusView.tsx`, `/api/status`, cached 30 s): the
+  pipeline's part is computed where the pipeline runs (`pipeline/.../status.py`, needs the text files) and published in
+  the bundle (`status.json`, as of the last run); the app adds the duplicates (`app/.../status.py`). Counts (Zotero items, with a PDF, PDFs, files found, on the map); possible
   duplicates; every PDF attachment of a Zotero item (step 0's copy) under the first step it still lacks (file under
   `paths.pdfs` unless already converted, step 1, enough text, step 2 terms, 3, 3b, 3c for the current tree, 3d for the
   current list, step 4), with what to do; items without a PDF (web pages, software, datasets apart); files whose
@@ -356,80 +384,90 @@ whose output already exists, so they can be stopped and rerun; `pipeline.py` run
   with goal summaries >= 0.9 alike (book chapters and supplements stay below 0.87). Summaries alone are no signal: the
   same paper summarized twice reaches only 0.92-0.96, and look-alike titles of different papers fail one of the two
   (*Deep Learning with Python* / *PyTorch*: 0.90 and 0.70). 24 groups at first, nearly all real; the exceptions
-  (editions of a book, yearly IFS documentation) go to `data/not_duplicates.yaml` with the page's "Not duplicates"
+  (editions of a book, yearly IFS documentation) go to `curated/not_duplicates.yaml` with the page's "Not duplicates"
   (versioned like the other hand-kept lists). Each group lists the version worth keeping first (published, newer,
   with a DOI). First run: 120 PDFs in Zotero had no file in the WebDAV copy, 5 were reference lists only.
 
-`mcp_server.py` serves the same data read-only to LLM clients outside the app over MCP (the app's assistant runs the
-tools in the UI server; stdio by default; `.mcp.json`
-registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
+`app/src/libwalk_app/mcp_server.py` (`libwalk-mcp`) serves the same data read-only to LLM clients outside the app over
+MCP (the app's assistant runs the tools in the UI server, which loads the library through this module; stdio by
+default; `.mcp.json` registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
 headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
-`library.py` (papers.json with current topic names and components), so they show the same topics.
+`core/.../library.py` (papers.json with current topic names and components), so they show the same topics.
 Tools: `library_overview` (topic tree with counts, label counts, model components), `search_papers` (semantic, per facet,
 contribution or all, with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
 titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
 `compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to
-read) and `get_embeddings` (raw vectors, also of given texts). It loads papers.json and the
-embeddings at startup, so restart it after steps 3c, 3d or 4; bge-m3 runs on CPU.
+read) and `get_embeddings` (raw vectors, also of given texts). It loads the bundle at startup and again when a new one
+is published; bge-m3 runs on CPU.
 
 Paper ids are Zotero attachment keys (the zip names, or the storage folders). `zotero_db.py` maps them to the parent
 item's key, title, authors, year, venue, DOI and item type. Authors are the item's authors (editors only when it has
 none: before, 36 chapters were listed under their book's editors); items in Zotero's trash are left out. When an
-item is missing from the database, or there is no database, step 4 guesses the title from the docling JSON.
+item is missing from the database, or there is no database, step 4 takes the title step 1 guessed from the document.
 
-Code shared by the steps and servers: `config.py` (settings and every data path), `paper_text.py` (a paper's text for
-the LLM), `vocabulary.py` (step 2's vocabulary lookup), `library.py` (facets, facet texts, current topics, the
-library as the servers see it), `llm.py`, `topic_tree.py`, `components.py`, `yaml_io.py`, `library_status.py`, `zotero_db.py`, `acronyms.py`. Steps no
-longer import each other. `tests/` checks the pure logic: `uv run --with pytest pytest` (not a project dependency,
-since `uv add` once broke the venv).
+Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py`; `library.py`: facets, facet texts,
+labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
+tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `publish.py`: bundle and hub,
+`paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
+`mcp_server.py`, `chat.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
+other, and the app imports nothing of the pipeline. Each project has its own `tests/` for the pure logic: `uv run
+--with pytest pytest -q tests` in each (pytest is not a dependency, since `uv add` once broke the venv).
 
 ## Configuration
 
 The repository is public (github.com/maxiimilian/lib_walk). Secrets live only in environment variables (`*_env`
 settings name them; `.env` for Docker, gitignored). `.githooks/pre-commit` (enable per clone with `git config
 core.hooksPath .githooks`) refuses staged changes that contain the value of any variable a `*_env` setting names,
-API-key-like strings, `.env`, `config/local.toml`, `zotero.sqlite` or pipeline outputs in `data/`. Checked when the
+API-key-like strings, `.env`, `config/local.toml`, `zotero.sqlite` or anything in `data/`. Checked when the
 repository went public: no secret in any of the first 60 commits (the Zotero key matched by value, key formats by
 pattern). Public but not secret: the workstation's Tailscale address, the Zotero user id and the projects collection's
 path in the config. Nothing is pushed from here; the user pushes.
 
 `config.py` reads `config/default.toml`, then the profile `ZC_CONFIG` names (`ZC_CONFIG=vps` or a path), or else
 `config/local.toml` (gitignored; here one line, `extends = "workstation"`). Later files override key by key; a file can
-`extends` a profile. Profiles: `workstation` (GPU 2 only, the UI on the Tailscale address), `vps` (no GPU, OpenRouter,
-local docling, password), `docker` (paths in the containers). Sections: `paths`, `devices` (CUDA_VISIBLE_DEVICES for
+`extends` a profile. It finds `config/` above its package or the working directory (`LIBWALK_ROOT` names it in the
+container); relative paths are relative to that directory. Profiles: `workstation` (GPU 2 only, the UI on the Tailscale
+address), `laptop` (the pipeline with docling in-process, PDFs from the local Zotero, OpenRouter), `vps` (the app on
+the server: no GPU, OpenRouter, the UI on localhost for the reverse proxy), `docker` (`vps` inside the app's
+container, listening on all its interfaces). Sections: `paths` (`curated_dir`, `data_dir`, `bundle_dir`, `state_dir`,
+`pdfs`, `zotero_db`), `hub` (ssh host, the checkout's directory there, bundles kept), `devices` (CUDA_VISIBLE_DEVICES for
 torch; an explicit environment variable wins), `llm` (which LLM each use takes, `llm.local`, `llm.openrouter`), `embed`,
-`docling`, `docling_serve` and `vllm` (read by the start scripts through `config.py shell <section>`), `server` (host,
+`docling`, `docling_serve` and `vllm` (read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
 collection names, include_secondary, projects_root). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
-variables. `uv run python config.py` prints the merged settings.
+variables. `uv run --project core python -m libwalk_core.config` prints the merged settings.
 
-Docker (optional, `docker-compose.yml`, `docker/Dockerfile`): one CPU image (3 GB) for the UI (`ui`), the MCP server
-(profile `mcp`) and the pipeline (profile `pipeline`, `docker compose run --rm pipeline --from 3`); a `vllm` service
-(profile `gpu`). The image installs the uv.lock export with `--no-deps` and torch from the CPU index; resolving again
-pulled PyTorch's CUDA build from PyPI (7 GB). The data directory (with the topic tree and components) and the Hugging
-Face cache are mounted from the host; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in bash and zsh).
+Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
+(1.3 GB, torch from the CPU index through app/uv.lock) for `ui` and `mcp`, published on `UI_BIND` and `MCP_BIND` from
+`app/.env`. The checkout's `curated/`, `data/` and `config/` and the Hugging Face cache are mounted, so the containers
+see a published bundle and an edited list at once; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in
+bash and zsh). The pipeline has no container any more (it ran in one, with a vLLM service, until December 2026): it
+runs on machines with uv.
 
 ## Running
 
 ```bash
-./start_vllm_qwen.sh                                              # Qwen on [vllm] gpus (here GPU 2), port 8001
-uv run python pipeline.py                                         # steps 0-4 and 6 on new papers
-uv run python step_0_zotero_sync.py                               # the Zotero metadata (ZOTERO_API_KEY)
-uv run python step_3_summarize.py --limit 20                      # or one step on its own
-ZC_CONFIG=vps uv run python step_3_summarize.py                   # with another profile (OpenRouter)
-uv run python step_3c_topics.py [--draft]                         # topic tree, then assignments
-uv run python step_3d_components.py                               # model components from components.yaml
-ZOTERO_API_KEY=... uv run python step_6_zotero_collections.py [--dry-run]  # the topic tree as a Zotero collection
-CUDA_VISIBLE_DEVICES="" uv run python step_4_embed.py             # on CPU while Qwen fills GPU 2
+# in pipeline/
+./scripts/start_vllm_qwen.sh                                      # Qwen on [vllm] gpus (here GPU 2), port 8001
+uv run lw run                                                     # pull, steps 0-4 and 6 on new papers, bundle, publish
+uv run lw run --local --from 3                                    # without the hub
+uv run lw step 3 --limit 20                                       # one step on its own
+ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (OpenRouter)
+uv run lw step 3c --draft                                         # a first topic tree
+ZOTERO_API_KEY=... uv run lw step 6 --dry-run                     # the topic tree as a Zotero collection
+CUDA_VISIBLE_DEVICES="" uv run lw step 4                          # on CPU while Qwen fills GPU 2
+uv run lw bundle                                                  # the bundle for a local app
+# in app/
 (cd web && npm install && npm run build)                          # UI, after every change in web/
-uv run python step_5_cluster_ui.py                                # UI on [server] host:port
+uv run libwalk-server                                             # UI on [server] host:port
 (cd web && npm run dev)                                           # UI with live reload on :5173, API from :8050
-uv run python mcp_server.py --http                                # MCP for other LLMs on [mcp] host:port/mcp
-uv run --with pytest pytest -q tests                              # tests
-docker compose up -d ui                                           # or the containers (README.md)
+uv run libwalk-mcp --http                                         # MCP for other LLMs on [mcp] host:port/mcp
+docker compose -f app/compose.yml up -d --build                   # on the server, from the checkout (README.md)
+# in each of core/, pipeline/, app/
+uv run --with pytest pytest -q tests
 ```
 
-The granite-docling server (`start_vllm.sh`, port 8000) and the Qwen server both claim most of
+The granite-docling server (`scripts/start_vllm.sh`, port 8000) and the Qwen server both claim most of
 each GPU's memory, so they cannot run at the same time.
 
 ## Environment
@@ -438,11 +476,14 @@ each GPU's memory, so they cannot run at the same time.
   users. Use only GPU 2** (the `workstation` profile: `devices.cuda_visible_devices = "2"`, Qwen with one replica on
   GPU 2); GPUs 0 and 1 belong to others. Never touch other users' processes. When Qwen fills GPU 2, run small
   embedding jobs on CPU (`CUDA_VISIBLE_DEVICES=""`).
-- Two uv projects:
-  - Root: Python 3.14, docling, torch from the cu126 index.
-  - `vllm_server/`: Python 3.13, vLLM 0.32 cu129 wheel, torch/torchaudio/torchcodec from the
-    cu129 index. PyPI builds of those need CUDA 13.
-- Node 24 (nvm) for the UI in `web/`; `web/dist` is built locally and not committed.
+- uv projects:
+  - `core/`, `pipeline/`, `app/`: Python 3.14 (`.python-version`; >= 3.12). The pipeline's torch comes from the cu126
+    index on Linux, the app's from the CPU index. Their locks started from the single project's lock, so versions
+    did not move.
+  - `pipeline/vllm_server/`: Python 3.13, vLLM 0.32 cu129 wheel, torch/torchaudio/torchcodec from the
+    cu129 index. PyPI builds of those need CUDA 13. (Moving a venv breaks its scripts' absolute paths: after the
+    move to `pipeline/`, its `.venv/bin` was rewritten with sed rather than reinstalled.)
+- Node 24 (nvm) for the UI in `app/web/`; `app/web/dist` is built locally and not committed.
 - Models: `ibm-granite/granite-docling-258M` (step 1), `Qwen/Qwen3.8-27B-FP8` served as
   `qwen3.8-27b` (steps 2 and 3), `BAAI/bge-m3` (steps 2 and 4).
 
@@ -467,9 +508,9 @@ each GPU's memory, so they cannot run at the same time.
   `--reinstall-package=<pkg>` for every `nvidia-*` package.
 - The steps' thread pools must not import `transformers` concurrently: its lazy imports race ("cannot import name
   'AutoTokenizer'"). `paper_text.tokenizer()` loads it under a lock.
-- Docker: the official vLLM image is built for CUDA 13 (driver >= 580), so on this workstation (driver 550) run
-  `start_vllm_qwen.sh` on the host instead, with `vllm.host = "0.0.0.0"`, and point the containers at
-  `http://host.docker.internal:8001/v1`. numba (UMAP) needs `NUMBA_CACHE_DIR` for the non-root container user.
+- The official vLLM Docker image is built for CUDA 13 (driver >= 580), so on this workstation (driver 550) vLLM runs
+  from `pipeline/vllm_server/` on the host.
+- The MCP server over stdio must print nothing to stdout (it is the protocol): its messages go to stderr.
 - Throughput on GPU 2 alone: step 3 ~5.5 h for the library (bound by long prompts), step 2 ~1.5 h
   (extraction ~1 h, merging and alias check the rest).
 
