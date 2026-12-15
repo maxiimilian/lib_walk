@@ -85,9 +85,13 @@ def link_unchanged(new: Path, previous: Path) -> None:
 
 
 def new_papers(papers: dict, previous: Path | None) -> list[str]:
-    """The papers the previous bundle lacks, which the app marks as new until the next bundle; none without one."""
+    """The papers the app marks as new: those the previous bundle lacks, or, if this one adds none (a duplicate removed,
+    labels redone), those it marked already. None without a previous bundle."""
     before = bundle.read_json(bundle.PAPERS, at=previous) if previous else None
-    return [] if before is None else [i for i in papers if i not in before]
+    if before is None:
+        return []
+    added = [i for i in papers if i not in before]
+    return added or [i for i in bundle.read_json(bundle.NEW, [], previous) if i in papers]
 
 
 def build() -> None:
@@ -127,7 +131,7 @@ def build() -> None:
     tmp.rename(BUNDLES_DIR / stamp)
     switch(stamp)
     size = sum(p.stat().st_size for p in tmp.with_name(stamp).rglob("*") if p.is_file())
-    print(f"Bundle of {manifest['papers']} papers, {len(new)} of them new ({size / 1e6:.0f} MB), in {BUNDLES_DIR / stamp}, now in use")
+    print(f"Bundle of {manifest['papers']} papers, {len(new)} of them marked as new ({size / 1e6:.0f} MB), in {BUNDLES_DIR / stamp}, now in use")
 
 
 def listing() -> list[str]:

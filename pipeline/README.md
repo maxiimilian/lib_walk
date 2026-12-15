@@ -53,8 +53,8 @@ receiver's. PDFs and converted documents (`data/local/`) stay where they are. Th
 papers on two machines at once.
 
 Bundles (`bundles.py`) live in `data/bundles/<UTC time>/` behind the link `data/bundle`, which moves only once a bundle
-is complete; the newest `bundles.keep` stay. Each lists the papers the one before it did not have, which the app marks as
-new until the next bundle.
+is complete; the newest `bundles.keep` stay. Each lists the papers it added, which the app marks as new until a bundle
+adds others; one that adds none (after removing a duplicate: `lw run --only 0 4`) keeps the marks.
 
 ## On the workstation
 

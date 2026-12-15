@@ -54,7 +54,7 @@ type State = {
   // Paper projects (Zotero collections under zotero.projects_root): the list, and the one whose papers are highlighted
   projects: { available: boolean; reason: string; root: string; list: Project[] };
   project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
-  markNew: boolean;  // a star on the map at papers the previous bundle did not have
+  markNew: boolean;  // a star on the map at the papers added most recently
 };
 
 const FOLD_KEY = "folded-panels";
@@ -292,7 +292,7 @@ export function toggleType(key: string) {
   if (s.query.kind === "words") refreshWordSearch(); else runSearch();
   showOpenGroup();
 }
-/** The papers the previous bundle did not have, without hidden item types. */
+/** The papers added most recently, without hidden item types. */
 export const newPapers = (s: State = get()) => Object.keys(s.D?.papers ?? {}).filter(id => s.D!.papers[id].is_new && isShown(id, s));
 export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
 

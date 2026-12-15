@@ -97,7 +97,7 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
   );
 }
 
-/** The papers the previous bundle did not have, hidden item types included. */
+/** The papers added most recently, hidden item types included. */
 function NewPapers() {
   const D = useStore(s => s.D)!;
   const shown = useStore(useShallow(s => newPapers(s)));

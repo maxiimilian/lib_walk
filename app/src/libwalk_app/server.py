@@ -74,7 +74,7 @@ def build_payload() -> dict:
         "facets": facets,
         "topic_tree": load_tree(),
         "components": load_components(),
-        "new": bundle.read_json(bundle.NEW, [], at),  # papers the previous bundle did not have
+        "new": bundle.read_json(bundle.NEW, [], at),  # the papers added most recently
         "papers": {
             i: {
                 "title": p["title"], "byline": byline(p), "authors": p.get("authors") or [],

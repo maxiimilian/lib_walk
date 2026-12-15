@@ -420,12 +420,12 @@ crumbs:
 
 new:
   tag: New
-  title: Added with the latest bundle
+  title: Added most recently
   toggle: New · {n}
-  toggle_title: Mark the papers the latest bundle added
+  toggle_title: Mark the papers added most recently
   only: Only new
   section: New papers
-  section_help: Papers the bundle before this one did not have. The next bundle starts over.
+  section_help: Papers added by the latest bundle that added any. The next one that does starts over.
   show_on_map: Show on map
 
 project:

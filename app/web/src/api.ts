@@ -17,7 +17,7 @@ export type Paper = {
   topic: Topic | null;                // step 3c, for the current topic tree
   component: Component | null;        // step 3d, for the current component list
   datasets: string[];
-  is_new: boolean;                    // added on load: the previous bundle did not have it
+  is_new: boolean;                    // added on load: added most recently (the bundle's new.json)
   type_group: string;                 // added on load: the Zotero item type, or "other" for rare ones
 };
 export type ItemType = { key: string; name: string; count: number };
@@ -45,7 +45,7 @@ export type Data = {
   components: { name: string; definition: string; domain: string }[] | null;  // components.yaml, grouped by domain
   papers: Record<string, Paper>;
   offline: boolean;  // added on load: the copy public/sw.js kept, as the server did not answer
-  new?: string[];  // ids of the papers the previous bundle did not have
+  new?: string[];  // ids of the papers added most recently
   types: ItemType[];  // added on load, most common first
   aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search
   acronyms: Record<string, string>;   // short form -> long form, as the summaries write them

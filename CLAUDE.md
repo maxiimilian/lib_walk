@@ -106,8 +106,8 @@ only, one facet at a time, tuned by hand in an interactive UI.
   directory from before is adopted under its manifest's time. The app watches the manifest and the curated files every
   5 s and reloads (`mcp_server.watch`, `server.sync`), no restart.
 - New papers (December 2026): a bundle lists the papers that the bundle in use when it was built did not have
-  (`new.json`, `bundles.new_papers`), and the app marks them until the next bundle, even one that adds nothing. Kept
-  that simple on purpose instead of storing dates. Marks: a blue star at the paper's upper right on the map ("New · N" next
+  (`new.json`, `bundles.new_papers`), and the app marks them until a bundle adds others. One that adds none (a duplicate
+  removed, labels redone) keeps the marks of the one before. Kept that simple on purpose instead of storing dates. Marks: a blue star at the paper's upper right on the map ("New · N" next
   to the zoom buttons switches them; rings already mean search hits, the project, and the selection, and a dot looked
   like one more paper; in the top bar the button squeezed the search), a
   "New" tag in the Topics list and the paper pop-up, "Only new" on the Topics page (the tree's counts follow it), and a

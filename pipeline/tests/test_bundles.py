@@ -48,6 +48,9 @@ def test_link_unchanged(tmp_path):
 def test_new_papers(tmp_path):
     (tmp_path / "papers.json").write_text('{"A": {}, "B": {}}')
     assert bundles.new_papers({"B": {}, "C": {}}, tmp_path) == ["C"]
-    assert bundles.new_papers({"A": {}}, tmp_path) == []      # nothing added
+    assert bundles.new_papers({"A": {}}, tmp_path) == []      # nothing added, nothing marked before
+    (tmp_path / "new.json").write_text('["A", "B"]')
+    assert bundles.new_papers({"A": {}}, tmp_path) == ["A"]   # nothing added: the marks stay, without removed papers
+    assert bundles.new_papers({"A": {}, "C": {}}, tmp_path) == ["C"]  # a paper added: they start over
     assert bundles.new_papers({"A": {}}, None) == []          # the first bundle marks nothing
     assert bundles.new_papers({"A": {}}, tmp_path / "gone") == []
