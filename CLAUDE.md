@@ -153,7 +153,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 | 3c | `lw step 3c [--draft] [--limit N]` | `data/curated/topic_tree.yaml` + summaries + contributions → `3c_topics/<key>.json` (primary subtopic, up to 3 tags at any level, time, fit, a missing subtopic's name, tree hash) | `start_vllm_qwen.sh` |
 | 3d | `lw step 3d [--limit N]` | `data/curated/components.yaml` + summaries + contributions → `3d_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `lw step 4` | summaries + contributions + topics + Zotero metadata → `4_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
-| 6 | `lw step 6 [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
+| 6 | `lw step 6 [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "TOPICS (auto)" and "MODEL COMPONENTS (auto)" (web API) | `ZOTERO_API_KEY` with write access |
 | — | `lw bundle`, `lw pull`, `lw push` | the outputs above → `data/bundles/<UTC time>/` (bundle.py) behind the link `data/bundle`; to and from other checkouts | ssh and rsync |
 | app | `libwalk-server` + `app/web/` | the bundle → browser UI on :8050, saves `data/app/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
@@ -375,7 +375,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
   label took 5 times as long without better names, so the answer is the label alone.
 - Paper projects (`web/src/components/ProjectMenu.tsx`, `/api/projects*`): the collections directly under
-  `zotero.projects_root` (here `Projects/2022_PhD/_Papers_Projects`; matched ignoring case, spaces and underscores) are
+  `zotero.projects_root` (here `PROJECTS`; matched ignoring case, spaces and underscores) are
   your paper projects. The "Project" menu in the top bar highlights one: its papers (the collection and its
   subcollections, read live through the web API, collection list cached for a minute) get an accent ring on the map
   that does not dim the rest, a tag in the topic list with an "Only <project>" switch, and the assistant is told. The

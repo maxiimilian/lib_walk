@@ -103,10 +103,10 @@ zotero:
   library_type: user                # or group
   api_key_env: ZOTERO_API_KEY       # a key from https://www.zotero.org/settings/keys, with write access for step 6
   # Top-level collections step 6 maintains; their contents are overwritten on every run.
-  topic_collection: Topic tree (auto)
-  component_collection: Model components (auto)
+  topic_collection: TOPICS (auto)
+  component_collection: MODEL COMPONENTS (auto)
   include_secondary: true           # also file papers under their tags (step 3c: up to three, at any level)
   # The app's "Project" menu: the subcollections of this collection are your paper projects. Highlights a project's
   # papers and adds papers to it, live through the API (the server needs the key). Path by name; case, spaces and
   # underscores do not matter.
-  projects_root: Projects/2022_PhD/_Papers_Projects
+  projects_root: PROJECTS

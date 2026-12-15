@@ -28,7 +28,7 @@ uv run lw bundles [vps]                        # the bundles here or there
 | 3c | `3c_topics/`: a primary subtopic and up to three tags from `data/curated/topic_tree.yaml` (domains, topics, subtopics) | the LLM |
 | 3d | `3d_components/`: model components from `data/curated/components.yaml` (grouped by domain) | the LLM |
 | 4 | `4_embeddings/`: bge-m3 embeddings, consensus trees, 2-D layouts, `papers.json` | a GPU or MPS helps |
-| 6 | the Zotero collections "Topic tree (auto)" and "Model components (auto)" | `ZOTERO_API_KEY` with write access |
+| 6 | the Zotero collections "TOPICS (auto)" and "MODEL COMPONENTS (auto)" | `ZOTERO_API_KEY` with write access |
 
 Steps 2-3d stop early if the LLM does not answer. Summaries by another model word things differently, so the library
 keeps one model, Qwen3.8: from the workstation's vLLM (`llms.qwen`) or through OpenRouter (`llms.qwen-openrouter`).
