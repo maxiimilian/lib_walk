@@ -5,7 +5,7 @@ import { libraryStatus, markNotDuplicates, type LibraryStatus, type StatusItem }
 import { useShallow } from "zustand/react/shallow";
 import { paperPath } from "../lib/slug";
 import { newPapers, showPaperList, useStore } from "../store";
-import { T, fmt, rich } from "../text";
+import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
 
 const LIST_LIMIT = 8;  // longer lists show this many until unfolded
@@ -97,13 +97,15 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
   );
 }
 
-/** The papers added most recently, hidden item types included. */
+/** The papers of the Zotero inbox collection, hidden item types included. */
 function NewPapers() {
-  const D = useStore(s => s.D)!;
+  const D = useStore(s => s.D)!, inbox = useStore(s => s.inbox);
   const shown = useStore(useShallow(s => newPapers(s)));
-  const rows = Object.entries(D.papers).filter(([, p]) => p.is_new).sort((a, b) => a[1].title.localeCompare(b[1].title));
+  const here = new Set([...inbox.ids].map(id => D.papers[id].zotero_key)), elsewhere = inbox.items.filter(k => !here.has(k)).length;
+  const rows = Object.entries(D.papers).filter(([id]) => inbox.ids.has(id)).sort((a, b) => a[1].title.localeCompare(b[1].title));
   return (
-    <Section title={T.new.section} count={rows.length} help={rich(T.new.section_help)}>
+    <Section title={T.new.section} count={rows.length} help={rich(T.new.section_help, { name: inbox.name })}>
+      {inbox.reason && <p className="sub">{inbox.reason}</p>}
       <Folding rows={rows} render={([id, p]) => (
         <li key={id}>
           <div className="st-body">
@@ -113,7 +115,8 @@ function NewPapers() {
           <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
         </li>
       )} />
-      {shown.length > 0 && <button className="small st-show" onClick={() => showPaperList(shown, T.new.title, true)}>{T.new.show_on_map}</button>}
+      {shown.length > 0 && <button className="small st-show" onClick={() => showPaperList(shown, T.new.section, true)}>{T.new.show_on_map}</button>}
+      {elsewhere > 0 && <p className="sub">{fmt(T.new.elsewhere, { n: elsewhere, items: plural(elsewhere, T.new.items) })}</p>}
     </Section>
   );
 }

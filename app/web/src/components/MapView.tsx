@@ -17,12 +17,12 @@ const DIM_ALPHA = 0.12;
 
 type View = { x: number; y: number; scale: number };
 
-/** How many papers are new in this bundle; switches their stars on the map. Nothing while there are none. */
+/** How many papers are marked as new; switches their stars on the map. Nothing while there are none. */
 function NewToggle() {
-  const s = useStore(useShallow(s => ({ n: newPapers(s).length, on: s.markNew })));
+  const s = useStore(useShallow(s => ({ n: newPapers(s).length, on: s.markNew, name: s.inbox.name })));
   if (!s.n) return null;
   return (
-    <button className={`new-btn${s.on ? " on" : ""}`} aria-pressed={s.on} title={T.new.toggle_title} onClick={() => useStore.setState({ markNew: !s.on })}>
+    <button className={`new-btn${s.on ? " on" : ""}`} aria-pressed={s.on} title={fmt(T.new.title, { name: s.name })} onClick={() => useStore.setState({ markNew: !s.on })}>
       <svg viewBox="-7 -7 14 14" aria-hidden="true"><path d={STAR} /></svg>{fmt(T.new.toggle, { n: s.n })}
     </button>
   );
@@ -32,7 +32,7 @@ export function MapView() {
   const m = useModel();
   const st = useStore(useShallow(s => ({
     D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
-    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project, markNew: s.markNew,
+    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project, markNew: s.markNew, inbox: s.inbox,
     picked: s.picked,
   })));
   const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
@@ -209,12 +209,12 @@ export function MapView() {
         const accent = css("--accent");
         proj.forEach(id => { const i = m.F.row.get(id); if (i !== undefined && m.labels[i] >= -1) ring(i, r + 2, accent, 2.5); });
       }
-      // Papers new in this bundle: a star at the upper right, so it combines with every ring and coloring.
+      // New papers (the Zotero inbox): a star at the upper right, so it combines with every ring and coloring.
       if (st.markNew) {
         ctx.fillStyle = css("--new"); ctx.strokeStyle = bg; ctx.lineWidth = 3; ctx.lineJoin = "round";
         const star = new Path2D(STAR);
         for (const i of visible) {
-          if (!st.D!.papers[m.F.ids[i]].is_new) continue;
+          if (!st.inbox.ids.has(m.F.ids[i])) continue;
           const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
           ctx.save(); ctx.translate(sx + r, sy - r); ctx.stroke(star); ctx.fill(star); ctx.restore();
         }

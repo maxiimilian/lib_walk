@@ -39,7 +39,7 @@ from libwalk_core.components import load_components
 from libwalk_core.library import FACET_NAMES, FACETS, byline, facet_terms, facet_text
 from libwalk_core.topic_tree import load_tree
 
-from . import chat, cluster_labels, mcp_server
+from . import chat, cluster_labels, inbox, mcp_server
 from . import status as library_status
 from .acronyms import expand
 
@@ -74,7 +74,6 @@ def build_payload() -> dict:
         "facets": facets,
         "topic_tree": load_tree(),
         "components": load_components(),
-        "new": bundle.read_json(bundle.NEW, [], at),  # the papers added most recently
         "papers": {
             i: {
                 "title": p["title"], "byline": byline(p), "authors": p.get("authors") or [],
@@ -212,14 +211,22 @@ def cluster_labels_clear():
 
 # ---------- paper projects: collections under zotero.projects_root, live through the Zotero web API ----------
 _collections = {"at": 0.0, "list": []}
+_collections_lock = Lock()
+
+
+def zotero_collections() -> list[dict]:
+    """Every collection of the Zotero library."""
+    from libwalk_core import zotero_api
+    with _collections_lock:  # the page asks for the projects and the inbox at once
+        if time.time() - _collections["at"] > 60:  # a minute is fresh enough; new projects show up after it
+            _collections.update(list=zotero_api.collections(), at=time.time())
+        return _collections["list"]
 
 
 def project_tree() -> tuple[dict | None, list[dict], dict[str, list[str]]]:
     """The root collection, its child collections (the projects) and each project's descendants (itself included)."""
     from libwalk_core import zotero_api
-    if time.time() - _collections["at"] > 60:  # a minute is fresh enough; new projects show up after it
-        _collections.update(at=time.time(), list=zotero_api.collections())
-    colls = _collections["list"]
+    colls = zotero_collections()
     root = zotero_api.find_collection(colls, cfg.zotero.projects_root)
     if not root:
         return None, [], {}
@@ -290,6 +297,18 @@ def project_add(key: str):
         return {"error": f"Zotero refused: {e}"}, 502
     return {"item": library[paper]["zotero_key"], "added": added,
             "message": f"Added to {name}." if added else f"Already in {name}."}
+
+
+@app.get("/api/inbox")
+def inbox_items():
+    """Zotero item keys in zotero.inbox_collection now, whose papers the app marks as new."""
+    name = cfg.zotero.inbox_collection
+    try:
+        return {"available": True, "name": name, "items": inbox.item_keys(zotero_collections)}
+    except inbox.NoInbox as e:
+        return {"available": False, "name": name, "reason": str(e), "items": []}
+    except Exception as e:  # the app keeps the marks it has
+        return {"error": f"Zotero did not answer: {type(e).__name__}"}, 502
 
 
 @app.get("/api/bridges")

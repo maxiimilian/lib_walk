@@ -17,7 +17,6 @@ export type Paper = {
   topic: Topic | null;                // step 3c, for the current topic tree
   component: Component | null;        // step 3d, for the current component list
   datasets: string[];
-  is_new: boolean;                    // added on load: added most recently (the bundle's new.json)
   type_group: string;                 // added on load: the Zotero item type, or "other" for rare ones
 };
 export type ItemType = { key: string; name: string; count: number };
@@ -45,7 +44,6 @@ export type Data = {
   components: { name: string; definition: string; domain: string }[] | null;  // components.yaml, grouped by domain
   papers: Record<string, Paper>;
   offline: boolean;  // added on load: the copy public/sw.js kept, as the server did not answer
-  new?: string[];  // ids of the papers added most recently
   types: ItemType[];  // added on load, most common first
   aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search
   acronyms: Record<string, string>;   // short form -> long form, as the summaries write them
@@ -74,8 +72,6 @@ export async function loadData(): Promise<Data> {
   const D: Data = await r.json();
   D.offline = r.headers.has("X-LibWalk-Offline");
   groupTypes(D);
-  const isNew = new Set(D.new ?? []);
-  for (const [id, p] of Object.entries(D.papers)) p.is_new = isNew.has(id);
   D.acronymsLower = new Map(Object.entries(D.acronyms ?? {}).map(([s, l]) => [s.toLowerCase(), l.toLowerCase()]));
   for (const f of Object.values(D.facets)) {
     f.row = new Map(f.ids.map((id, i) => [id, i]));
@@ -144,6 +140,9 @@ export const listProjects = () =>
   getJson<{ available: boolean; reason?: string; root?: string; projects: Project[] }>("/api/projects");
 /** Zotero item keys of a project's papers (its subcollections included). */
 export const projectItems = (key: string) => getJson<{ items: string[] }>(`/api/projects/${encodeURIComponent(key)}`);
+
+/** The Zotero item keys in zotero.inbox_collection now; their papers are marked as new. */
+export const inboxItems = () => getJson<{ available: boolean; name: string; reason?: string; items: string[] }>("/api/inbox");
 
 export async function addToProject(key: string, paper: string): Promise<{ added: boolean; message: string }> {
   const r = await fetch(`/api/projects/${encodeURIComponent(key)}/add`, {

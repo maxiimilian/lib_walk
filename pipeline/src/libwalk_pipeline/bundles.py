@@ -84,16 +84,6 @@ def link_unchanged(new: Path, previous: Path) -> None:
             os.link(old, f)
 
 
-def new_papers(papers: dict, previous: Path | None) -> list[str]:
-    """The papers the app marks as new: those the previous bundle lacks, or, if this one adds none (a duplicate removed,
-    labels redone), those it marked already. None without a previous bundle."""
-    before = bundle.read_json(bundle.PAPERS, at=previous) if previous else None
-    if before is None:
-        return []
-    added = [i for i in papers if i not in before]
-    return added or [i for i in bundle.read_json(bundle.NEW, [], previous) if i in papers]
-
-
 def build() -> None:
     """The bundle from the pipeline's outputs, as a new bundle in use."""
     if not PAPERS_PATH.exists():
@@ -114,8 +104,6 @@ def build() -> None:
         if src.exists():
             shutil.copy2(src, bundle.embedding_path(target, tmp))
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
-    new = new_papers(papers, BUNDLES_DIR / previous if previous else None)
-    (tmp / bundle.NEW).write_text(json.dumps(new), encoding="utf-8")
     tree, comps = load_tree(), load_components()
     manifest = {
         "created": datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc).isoformat(timespec="seconds"),
@@ -131,7 +119,7 @@ def build() -> None:
     tmp.rename(BUNDLES_DIR / stamp)
     switch(stamp)
     size = sum(p.stat().st_size for p in tmp.with_name(stamp).rglob("*") if p.is_file())
-    print(f"Bundle of {manifest['papers']} papers, {len(new)} of them marked as new ({size / 1e6:.0f} MB), in {BUNDLES_DIR / stamp}, now in use")
+    print(f"Bundle of {manifest['papers']} papers ({size / 1e6:.0f} MB), in {BUNDLES_DIR / stamp}, now in use")
 
 
 def listing() -> list[str]:

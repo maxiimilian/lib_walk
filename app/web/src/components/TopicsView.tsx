@@ -108,6 +108,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
 /** Its primary subtopic, tags, and components are tags. `inNode`: the open node, whose path the tags leave out; `hide`:
  * a node the page already names (the open one); `hideMain`: grouped by primary subtopic. */
 function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: Paper; inNode?: string; hide?: string; hideMain: boolean; on: boolean; hit?: Hit }) {
+  const inbox = useStore(s => s.inbox.ids.has(id) ? s.inbox.name : null);
   const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
@@ -127,7 +128,7 @@ function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: P
           <span className="pl-why">{hit.score !== null && <span className="score" title={T.results.score}>{hit.score.toFixed(2)}</span>}{hit.why.join(" · ")}</span>
         )}
         <span className="pl-tags">
-          {p.is_new && <Label kind="new" title={T.new.title}>{T.new.tag}</Label>}
+          {inbox !== null && <Label kind="new" title={fmt(T.new.title, { name: inbox })}>{T.new.tag}</Label>}
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
           {intent && <Label kind="intent" title={T.topics.intent_tag}>{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
           {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={k.about ? fmt(T.topics.component_about, { about: k.about }) : T.topics.component_tag}>{x}</Label>)}
@@ -305,12 +306,13 @@ function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group
 export function TopicsView() {
   const s = useStore(useShallow(s => ({
     D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project,
-    set: s.topicSet, query: s.topicQuery, hits: s.topicHits, note: s.topicNote, topicK: s.topicK,
+    set: s.topicSet, query: s.topicQuery, hits: s.topicHits, note: s.topicNote, topicK: s.topicK, inbox: s.inbox.ids,
   })));
   const inSet = useMemo(() => (s.set ? new Set(s.set.ids) : null), [s.set]);  // a group of the map: only its papers
   const [onlyProject, setOnlyProject] = useState(false);
-  const [onlyNew, setOnlyNew] = useState(false);
+  const [wantNew, setOnlyNew] = useState(false);
   const anyNew = useStore(s => newPapers(s).length > 0);
+  const onlyNew = wantNew && anyNew;  // the last one can leave the inbox while the list shows only new ones
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
   const list = useRef<HTMLDivElement>(null);
@@ -322,21 +324,21 @@ export function TopicsView() {
 
   // isShown reads the hidden types from the store, so they are a dependency
   const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && (!hitOf || hitOf.has(id))
-    && (!onlyNew || s.D.papers[id].is_new)
-    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf, onlyNew]);
+    && (!onlyNew || s.inbox.has(id))
+    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf, onlyNew, s.inbox]);
   // The node's papers before the chip filters (the chips count within them), then after them.
   const { base, baseAlso, typed } = useMemo(() => {
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
-      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id)) || (onlyNew && !p.is_new)) continue;
+      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id)) || (onlyNew && !s.inbox.has(id))) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
       if (hitOf && !hitOf.has(id)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, hitOf, onlyProject, s.project, onlyNew, inSet]);
+  }, [s.D, s.sel, s.hidden, hitOf, onlyProject, s.project, onlyNew, s.inbox, inSet]);
   const { main, also } = useMemo(() => {
     const cmp = (a: Entry, b: Entry) => sort === "relevance" ? (hitOf?.get(a[0])?.i ?? 0) - (hitOf?.get(b[0])?.i ?? 0) : COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };

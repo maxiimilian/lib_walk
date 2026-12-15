@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
-  addToProject, ApiError, listProjects, projectItems, saveClusters, semanticSearch, unexpectedNeighbours, type Data, type Pair,
+  addToProject, ApiError, inboxItems, listProjects, projectItems, saveClusters, semanticSearch, unexpectedNeighbours, type Data, type Pair,
   type Project,
 } from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
@@ -54,7 +54,9 @@ type State = {
   // Paper projects (Zotero collections under zotero.projects_root): the list, and the one whose papers are highlighted
   projects: { available: boolean; reason: string; root: string; list: Project[] };
   project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
-  markNew: boolean;  // a star on the map at the papers added most recently
+  // Papers of zotero.inbox_collection, marked as new: `ids` papers, `items` Zotero items (some may have no paper here)
+  inbox: { name: string; reason: string; ids: Set<string>; items: string[] };
+  markNew: boolean;  // a star on the map at them
 };
 
 const FOLD_KEY = "folded-panels";
@@ -92,7 +94,7 @@ const initial: State = {
   view: { seq: 0, ids: null },
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, naming: { busy: false, note: "" },
-  projects: { available: false, reason: "", root: "", list: [] }, project: null, markNew: true,
+  projects: { available: false, reason: "", root: "", list: [] }, project: null, inbox: { name: "", reason: "", ids: new Set(), items: [] }, markNew: true,
 };
 
 export const useStore = create<State>(() => initial);
@@ -194,6 +196,7 @@ export function init(D: Data) {
   set(s => ({ D, L: buildLabels(D), facet, threshold: savedCut(facet, null), picked: s.picked.filter(id => D.papers[id]) }));
   showOpenGroup();
   loadProjects();
+  watchInbox();
 }
 
 // ---------- the selection: papers picked with Cmd/Ctrl+click, which go with the next messages to the assistant ----------
@@ -217,6 +220,31 @@ export const showPicked = () => showPapers(get().picked);
 /** A click on a paper in a list or on the map: with Cmd or Ctrl it selects the paper, otherwise opens it. */
 export function clickPaper(e: { metaKey: boolean; ctrlKey: boolean }, id: string, open: () => void) {
   if (e.metaKey || e.ctrlKey) togglePicked(id); else open();
+}
+
+// ---------- new papers: what the Zotero inbox collection holds now ----------
+const INBOX_EVERY = 15_000;  // ms between looks while the page is on screen
+
+async function loadInbox() {
+  const D = get().D;
+  if (!D || document.hidden) return;
+  try {
+    const r = await inboxItems(), now = get().inbox, reason = r.reason ?? "";
+    if (r.name === now.name && reason === now.reason && r.items.join() === now.items.join()) return;  // nothing to redraw
+    const keys = new Set(r.items);
+    const ids = new Set(Object.keys(D.papers).filter(id => keys.has(D.papers[id].zotero_key)));
+    set({ inbox: { name: r.name, reason, ids, items: r.items } });
+  } catch { /* the server or Zotero is out of reach: the marks stay as they were */ }
+}
+let watching = false;
+/** Keeps the marks in step with Zotero: at once when the page comes back on screen, else every few seconds. */
+function watchInbox() {
+  loadInbox();
+  if (watching) return;
+  watching = true;
+  setInterval(loadInbox, INBOX_EVERY);
+  document.addEventListener("visibilitychange", loadInbox);
+  window.addEventListener("focus", loadInbox);
 }
 
 // ---------- paper projects ----------
@@ -292,8 +320,8 @@ export function toggleType(key: string) {
   if (s.query.kind === "words") refreshWordSearch(); else runSearch();
   showOpenGroup();
 }
-/** The papers added most recently, without hidden item types. */
-export const newPapers = (s: State = get()) => Object.keys(s.D?.papers ?? {}).filter(id => s.D!.papers[id].is_new && isShown(id, s));
+/** The papers marked as new, without hidden item types. */
+export const newPapers = (s: State = get()) => [...s.inbox.ids].filter(id => isShown(id, s));
 export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
 
 export function setSetting(patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) {

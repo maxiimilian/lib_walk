@@ -434,12 +434,13 @@ crumbs:
 
 new:
   tag: New
-  title: Added most recently
+  title: In the Zotero collection {name}
   toggle: New · {n}
-  toggle_title: Mark the papers added most recently
   only: Only new
   section: New papers
-  section_help: Papers added by the latest bundle that added any. The next one that does starts over.
+  section_help: "Papers in the Zotero collection **{name}**, read live: take one out there and its mark goes."
+  elsewhere: "{n} more {items} in the collection without a paper on the map."
+  items: {one: item, other: items}
   show_on_map: Show on map
 
 project:

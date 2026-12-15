@@ -53,8 +53,8 @@ receiver's. PDFs and converted documents (`data/local/`) stay where they are. Th
 papers on two machines at once.
 
 Bundles (`bundles.py`) live in `data/bundles/<UTC time>/` behind the link `data/bundle`, which moves only once a bundle
-is complete; the newest `bundles.keep` stay. Each lists the papers it added, which the app marks as new until a bundle
-adds others; one that adds none (after removing a duplicate: `lw run --only 0 4`) keeps the marks.
+is complete; the newest `bundles.keep` stay. After
+removing a duplicate in Zotero, `lw run --only 0 4` is enough for a new one.
 
 ## On the workstation
 

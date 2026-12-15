@@ -16,7 +16,7 @@ const FIT = T.paper.fit;
 export function PaperDialog() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, id: s.selected, partner: s.partner, open: s.dialog, facet: s.facet,
-    hiddenTypes: s.hiddenTypes, project: s.project, picked: s.picked })));
+    hiddenTypes: s.hiddenTypes, project: s.project, picked: s.picked, inbox: s.inbox })));
   const [adding, setAdding] = useState<{ id: string; note: string; err?: boolean } | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -43,7 +43,7 @@ export function PaperDialog() {
             <h2 id="paper-title" tabIndex={-1}>{p.title}</h2>
             <p className="meta">{meta}</p>
             <div className="chips">
-              {p.is_new && <Label kind="new" large title={T.new.title}>{T.new.tag}</Label>}
+              {s.id && s.inbox.ids.has(s.id) && <Label kind="new" large title={fmt(T.new.title, { name: s.inbox.name })}>{T.new.tag}</Label>}
               {intent && (
                 <Label kind="intent" large strong title={fmt(T.paper.intent_title, { definition: intent.definition ?? "" })}>
                   {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}

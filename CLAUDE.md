@@ -97,7 +97,7 @@ only, one facet at a time, tuned by hand in an interactive UI.
   1.3 GB) and from the cu126 one for the pipeline.
 - The bundle (`core/src/libwalk_core/bundle.py`) is the only thing the app reads of the pipeline: papers.json, step 3c
   and 3d labels as stored (topics.json, components.json), the vocabulary, the facet and contribution embeddings, the
-  pipeline's status for the status page, the list of new papers, and a manifest (~30 MB). Labels are named at load time with the current
+  pipeline's status for the status page, and a manifest (~30 MB). Labels are named at load time with the current
   curated lists, so an edit there shows without a pipeline run.
 - Bundles (`pipeline/.../bundles.py`): every machine keeps them alike, `data/bundles/<UTC time>/` behind the link
   `data/bundle`. A new one (`lw bundle`, or one pulled or pushed) is written in full first, then the link moves (a
@@ -105,13 +105,17 @@ only, one facet at a time, tuned by hand in an interactive UI.
   stay; unchanged files are hard links to the previous bundle (three bundles take ~29 MB). A plain `data/bundle`
   directory from before is adopted under its manifest's time. The app watches the manifest and the curated files every
   5 s and reloads (`mcp_server.watch`, `server.sync`), no restart.
-- New papers (December 2026): a bundle lists the papers that the bundle in use when it was built did not have
-  (`new.json`, `bundles.new_papers`), and the app marks them until a bundle adds others. One that adds none (a duplicate
-  removed, labels redone) keeps the marks of the one before. Kept that simple on purpose instead of storing dates. Marks: a blue star at the paper's upper right on the map ("New · N" next
-  to the zoom buttons switches them; rings already mean search hits, the project, and the selection, and a dot looked
-  like one more paper; in the top bar the button squeezed the search), a
-  "New" tag in the Topics list and the paper pop-up, "Only new" on the Topics page (the tree's counts follow it), and a
-  "New papers" section on the status page. Bundles from before have no list and mark nothing.
+- New papers (December 2026): the app marks the papers in a Zotero collection (`zotero.inbox_collection`, here `_INBOX`)
+  as new; taking a paper out there ends its mark. Read live (`app/.../inbox.py`, `/api/inbox`): the browser asks every
+  15 s while on screen and at once when it gets the focus; the server sends one request for the collection's item keys
+  (0.4 s) with the version it has, at most every 10 s. It does not use pyzotero's shared client, which keeps state
+  between calls. When Zotero does not answer, the marks stay as they were; without a key or the collection there are
+  none, and the status page says why. Subcollections do not count. Before, for a day, a bundle listed the papers the one
+  before it lacked (`new.json`), which no one could check off. Marks: a blue star at the paper's upper right on the map
+  ("New · N" next to the zoom buttons switches them; rings already mean search hits, the project, and the selection, and
+  a dot looked like one more paper; in the top bar the button squeezed the search), a "New" tag in the Topics list and
+  the paper pop-up, "Only new" on the Topics page (the tree's counts follow it), and a "New papers" section on the
+  status page, which also counts the collection's items without a paper on the map.
 - Sync (`pipeline/.../sync.py`, December 2026; it replaced a hub on the VPS with a lock for whole runs): `remotes.<name>`
   in the config (an ssh host and the checkout's directory there); `lw pull <remote>` and `lw push <remote>` move any of
   `curated` (`data/curated/`), `work` (`data/work/`: Zotero metadata, the papers' text, vocabulary, summaries, labels,
@@ -508,7 +512,7 @@ Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py
 labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
 tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
 `paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
-`mcp_server.py`, `chat.py`, `literature.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
+`mcp_server.py`, `chat.py`, `literature.py`, `inbox.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
 other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
 the root README.md sets up the machines) and its own `tests/` for the pure logic: `uv run
 --with pytest pytest -q tests` in each (pytest is not a dependency, since `uv add` once broke the venv).
@@ -540,7 +544,7 @@ publishes them on the host's addresses; merged with the former `docker` profile 
 torch; an explicit environment variable wins), `llm` (which LLM each use takes, providers' settings), `llms` (the LLMs by name), `embed`,
 `docling`, `docling_serve` and `vllm` (workstation only, read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
-collection names, include_secondary, projects_root), `literature` (OpenAlex: address, key variable). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
+collection names, include_secondary, projects_root, inbox_collection), `literature` (OpenAlex: address, key variable). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run --project core python -m libwalk_core.config` prints the merged settings.
 
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
