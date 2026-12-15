@@ -112,7 +112,7 @@ if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
 # ---------- where everything is ----------
 # data/ holds everything that is not code:
 #   curated/  the hand-kept lists, in git (always in the checkout, whatever paths.data_dir says)
-#   local/    what stays on this machine: the WebDAV copy, a zotero.sqlite copy, step 1's DoclingDocument JSON
+#   local/    what stays on this machine: the WebDAV copy, a zotero.sqlite copy, step 1's DoclingDocuments
 #   work/     the pipeline's state, folders numbered by the step that writes them; `lw pull`/`lw push` sync it
 #   bundles/  the bundles the app can read (bundle.py), by build time; bundle is a link to the one in use
 #   app/      what the app writes: saved clusters, cached group names
@@ -128,7 +128,7 @@ NOT_DUPLICATES_PATH = CURATED_DIR / "not_duplicates.yaml"
 
 LOCAL_DIR = DATA_DIR / "local"
 ZOTERO_DB = _path(cfg.paths.zotero_db)
-DOCLING_DIR = LOCAL_DIR / "1_docling"           # step 1: DoclingDocument JSON (stays on the machine that converted it)
+DOCLING_DIR = LOCAL_DIR / "1_docling"           # step 1: DoclingDocuments, <key>.json.zst (stay on the converting machine)
 
 WORK_DIR = DATA_DIR / "work"
 ZOTERO_CACHE_PATH = WORK_DIR / "0_zotero.json"  # step 0: the library's items from the Zotero web API

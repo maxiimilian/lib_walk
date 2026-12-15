@@ -13,7 +13,7 @@ def test_pdf_glob_on_zotero_storage(tmp_path, monkeypatch):
     (tmp_path / "storage" / "EFGH5678" / ".zotero-ft-cache").write_text("full text")
     out = tmp_path / "json"
     out.mkdir()
-    (out / "DONE0000.json").write_text("{}")
+    (out / "DONE0000.json.zst").write_bytes(b"")  # converted already
     monkeypatch.setattr(config.cfg.paths, "pdfs", str(tmp_path / "storage" / "*" / "*.pdf"))
     monkeypatch.setattr(step1, "OUTPUT_DIR", out)
     jobs = step1.pending_jobs(None)

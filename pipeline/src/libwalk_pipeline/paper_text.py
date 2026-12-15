@@ -3,8 +3,12 @@
 Step 1 saves each converted document's markdown and a title guess to a text file (config.TEXT_DIR/<key>.json), a
 twentieth of the DoclingDocument's size; steps 2, 3, 3b, 3c and 3d (titles) read only that, so the documents need not
 leave the machine that converted them and every step reads a paper the same way.
+
+The DoclingDocuments themselves are stored zstd-compressed (<key>.json.zst, write_document and read_document): about
+2.3 times smaller; more than half their bytes are embedded page images, already compressed.
 """
 
+from compression import zstd
 import json
 from pathlib import Path
 import re
@@ -44,11 +48,32 @@ def without_references(md: str) -> str:
     return md
 
 
+DOC_SUFFIX = ".json.zst"  # a converted document's file: <key>.json.zst
+ZSTD_LEVEL = 3            # higher levels gain nothing on these files and are slower
+
+
+def doc_key(doc_path: Path) -> str:
+    return doc_path.name.removesuffix(DOC_SUFFIX)
+
+
+def write_document(document: DoclingDocument, doc_path: Path) -> None:
+    """The document as compressed JSON (what save_as_json writes, embedded images included), written atomically."""
+    data = zstd.compress(json.dumps(document.export_to_dict(), ensure_ascii=False).encode("utf-8"), level=ZSTD_LEVEL)
+    tmp = doc_path.with_name(doc_path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(doc_path)
+
+
+def read_document(doc_path: Path) -> DoclingDocument:
+    return DoclingDocument.model_validate_json(zstd.decompress(doc_path.read_bytes()))
+
+
 def save_text(doc_path: Path, text_path: Path) -> None:
     """A converted document's text file: its markdown and a guess at its title."""
-    texts = json.loads(doc_path.read_text(encoding="utf-8"))["texts"]
+    doc = read_document(doc_path)
+    texts = doc.export_to_dict()["texts"]
     # export_to_markdown() excludes page headers/footers (furniture layer) by default
-    record = {"title": _title(texts, doc_path.stem), "markdown": DoclingDocument.load_from_json(doc_path).export_to_markdown()}
+    record = {"title": _title(texts, doc_key(doc_path)), "markdown": doc.export_to_markdown()}
     tmp = text_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     tmp.replace(text_path)

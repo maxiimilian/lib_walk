@@ -12,8 +12,8 @@ Two ways, chosen by docling.mode in the config:
   Needs no server and runs on a CPU: ~1.5 s per page on 2 cores (3 GB of memory), fine for a few new papers.
 Both write the same JSON, so later steps do not care which made it. Later steps read only the text file saved next to it
 (paper_text.save_text: the markdown and a title guess, config.TEXT_DIR), which lw pull and lw push carry with the rest
-of the pipeline's work; the DoclingDocument stays on this machine. Documents converted before the text files existed
-get theirs on the next run.
+of the pipeline's work; the DoclingDocument stays on this machine, zstd-compressed (<key>.json.zst). Documents converted
+before the text files existed get theirs on the next run.
 """
 
 import argparse
@@ -25,7 +25,7 @@ from tqdm import tqdm
 
 from libwalk_core.config import DOCLING_DIR as OUTPUT_DIR, TEXT_DIR, cfg, paper_key, pdf_files
 
-from .paper_text import save_text
+from .paper_text import DOC_SUFFIX, doc_key, save_text, write_document
 
 
 def find_pdf_in_zip(zf: zipfile.ZipFile) -> str | None:
@@ -45,7 +45,7 @@ def pending_jobs(limit: int | None) -> list[Job]:
     jobs, seen = [], set()
     for path in pdf_files():
         key = paper_key(path)
-        if key in seen or (TEXT_DIR / f"{key}.json").exists() or (OUTPUT_DIR / f"{key}.json").exists():
+        if key in seen or (TEXT_DIR / f"{key}.json").exists() or (OUTPUT_DIR / f"{key}{DOC_SUFFIX}").exists():
             continue
         member = None
         if path.suffix.lower() == ".zip":
@@ -98,16 +98,16 @@ def convert_with_server(jobs: list[Job], pipeline: str) -> None:
 
 
 def save(key: str, document) -> None:
-    result_path = OUTPUT_DIR / f"{key}.json"
-    document.save_as_json(result_path)
+    result_path = OUTPUT_DIR / f"{key}{DOC_SUFFIX}"
+    write_document(document, result_path)
     save_text(result_path, TEXT_DIR / f"{key}.json")
 
 
 def save_missing_texts() -> None:
     """Text files for documents converted before they existed (or whose text file was lost)."""
-    missing = [p for p in sorted(OUTPUT_DIR.glob("*.json")) if not (TEXT_DIR / p.name).exists()]
+    missing = [p for p in sorted(OUTPUT_DIR.glob(f"*{DOC_SUFFIX}")) if not (TEXT_DIR / f"{doc_key(p)}.json").exists()]
     for path in tqdm(missing, desc="Saving texts", unit="doc", disable=not missing):
-        save_text(path, TEXT_DIR / path.name)
+        save_text(path, TEXT_DIR / f"{doc_key(path)}.json")
 
 
 def convert_locally(jobs: list[Job]) -> None:
