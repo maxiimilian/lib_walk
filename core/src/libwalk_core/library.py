@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .components import current_components
 from .config import RENAMES_PATH
-from .topic_tree import SEP, labels, load_tree
+from .topic_tree import SEP, labels, load_tree, nodes
 
 # `datasets` is a list of names and empty when a paper names none; those papers are left out of it.
 FACETS = ("goal", "method", "datasets", "data_and_regime", "findings")
@@ -94,15 +94,24 @@ def load_renames() -> dict[str, dict[str, str]]:
 
 
 def current_topics(assignments: dict[str, dict]) -> dict[str, dict]:
-    """Each paper's step 3c assignment under the names of the current tree: renames since step 3c ran are applied, and
-    subtopics the tree no longer has are dropped."""
-    valid, renames, out = set(labels(load_tree() or [])), load_renames(), {}
+    """Each paper's step 3c assignment under the names of the current tree: {domain, topic ('Domain › Topic'), subtopic
+    (its primary, 'Domain › Topic › Subtopic'), tags (nodes at any level), subject, time, fit}. Renames since step 3c ran
+    are applied (renames.json, by assignment tree version, {path then: path now}); a primary the tree no longer has
+    drops the paper (not assigned), a tag it no longer has drops the tag. Assignments from before the tree had domains
+    (no `primary`) are not assigned."""
+    tree = load_tree() or []
+    primaries, valid, renames, out = set(labels(tree)), set(nodes(tree)), load_renames(), {}
     for i, a in assignments.items():
+        if "primary" not in a:
+            continue
         now = renames.get(a["tree"], {})
-        sub = now.get(a["subtopic"], a["subtopic"])
-        if sub in valid:
-            out[i] = {"topic": sub.split(SEP)[0], "subject": a["subject"], "subtopic": sub, "fit": a["fit"],
-                      "secondary": [x for x in (now.get(t, t) for t in a["secondary"]) if x in valid]}
+        primary = now.get(a["primary"], a["primary"])
+        if primary not in primaries:
+            continue
+        domain, topic, _ = primary.split(SEP)
+        tags = [x for x in dict.fromkeys(now.get(t, t) for t in a["tags"]) if x in valid and x != primary]
+        out[i] = {"domain": domain, "topic": domain + SEP + topic, "subtopic": primary, "tags": tags,
+                  "subject": a["subject"], "time": a.get("time", ""), "fit": a["fit"]}
     return out
 
 

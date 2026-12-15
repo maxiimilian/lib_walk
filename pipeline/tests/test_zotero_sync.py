@@ -53,3 +53,12 @@ def test_unknown_labels_are_ignored_and_duplicates_removed():
     colls = [coll("R", T), coll("R2", T), coll("O", "Optics", "R"), coll("O2", "Optics", "R")]
     p = plan([Mirror(T, TOPICS, {"A": {"Nowhere › Else"}})], colls, [item("A")])
     assert {c["key"] for c in p.delete} == {"R2", "O2"} and not p.changes
+
+
+def test_items_can_go_in_inner_collections():
+    # A tag on a domain or topic files the item in that collection itself, next to its primary subtopic.
+    colls = [coll("R", T), coll("O", "Optics", "R"), coll("C", "Cn2", "O"), coll("L", "Links", "O"), coll("A", "ABL", "R"),
+             coll("S", "SBL", "A")]
+    p = plan([Mirror(T, TOPICS, {"X": {"ABL › SBL", "Optics"}})], colls, [item("X", "S")])
+    assert {it["key"]: cols for it, cols in p.changes} == {"X": ["O", "S"]}
+    assert not p.create and not p.delete

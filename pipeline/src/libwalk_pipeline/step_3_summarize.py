@@ -137,7 +137,7 @@ def vocab_block(entries: list[dict]) -> str:
 
 
 def summarize_paper(text_path: Path, vocab: list[dict]) -> PaperSummary:
-    system_prompt = SYSTEM_TEMPLATE.format(field_block=FIELD_BLOCK, vocab_block=vocab_block(vocab))
+    system_prompt = SYSTEM_TEMPLATE.format(field_block=FIELD_BLOCK, vocab_block=vocab_block(vocab)) + "\n\n" + llm.STYLE
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": paper_body(text_path)},

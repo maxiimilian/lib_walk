@@ -24,8 +24,8 @@ uv run lw bundles [vps]                        # the bundles here or there
 | 2 | `2_vocab/`: terms per paper and a frozen vocabulary | the LLM (`llm.steps`) |
 | 3 | `3_summaries/`: facet summaries | the LLM |
 | 3b | `3b_contributions/`: new method or not, kind of knowledge, method roles | the LLM |
-| 3c | `3c_topics/`: topic and subtopic from `data/curated/topic_tree.yaml` | the LLM |
-| 3d | `3d_components/`: model components from `data/curated/components.yaml` | the LLM |
+| 3c | `3c_topics/`: a primary subtopic and up to three tags from `data/curated/topic_tree.yaml` (domains, topics, subtopics) | the LLM |
+| 3d | `3d_components/`: model components from `data/curated/components.yaml` (grouped by domain) | the LLM |
 | 4 | `4_embeddings/`: bge-m3 embeddings, consensus trees, 2-D layouts, `papers.json` | a GPU or MPS helps |
 | 6 | the Zotero collections "Topic tree (auto)" and "Model components (auto)" | `ZOTERO_API_KEY` with write access |
 

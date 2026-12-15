@@ -1,52 +1,73 @@
-// Which papers belong to a node of the topic tree: [] is the whole library, [topic], [topic, subtopic], or
-// [UNASSIGNED] for papers step 3c has not assigned to the current tree.
-import type { Data, Paper, TreeTopic } from "../api";
+// Which papers belong to a node of the topic tree: [] is the whole library, [domain], [domain, topic],
+// [domain, topic, subtopic], or [UNASSIGNED] for papers step 3c has not assigned to the current tree. A paper has one
+// primary subtopic and up to three tags, each a node at any level, like Zotero collections.
+import type { Data, Paper, TreeDomain } from "../api";
 import { intentOf, type Labels } from "./labels";
 import { bySlug, slug } from "./slug";
 
 export const UNASSIGNED = "Not assigned";
-const SEP = " › ";
+export const SEP = " › ";
 
-/** "main" if the node is the paper's own (sub)topic, "also" if it is one of its secondary subtopics. */
+const within = (path: string, node: string) => path === node || path.startsWith(node + SEP);
+
+/** "main" if the node holds the paper's primary subtopic, "also" if it holds one of its tags. */
 export function membership(p: Paper, sel: string[]): "main" | "also" | null {
   const t = p.topic;
   if (!sel.length) return "main";
   if (sel[0] === UNASSIGNED) return t ? null : "main";
   if (!t) return null;
-  if (sel.length === 1) {
-    if (t.topic === sel[0]) return "main";
-    return t.secondary.some(x => x.startsWith(sel[0] + SEP)) ? "also" : null;
-  }
-  const full = sel[0] + SEP + sel[1];
-  return t.subtopic === full ? "main" : t.secondary.includes(full) ? "also" : null;
+  const node = sel.join(SEP);
+  return within(t.subtopic, node) ? "main" : t.tags.some(x => within(x, node)) ? "also" : null;
 }
 
-const tags = new WeakMap<TreeTopic[], Map<string, [string, string]>>();
+const shorts = new WeakMap<TreeDomain[], Map<string, string>>();
 
-/** How a tag names a subtopic ('Topic › Subtopic'): with the short names the tree gives, and without its topic when
- * that is `inTopic` (the page's open topic). Only for display: everything else keeps the full name. */
-export function subtopicTag(tree: TreeTopic[] | null, full: string, inTopic?: string): string {
-  if (!tree) return full;
-  let m = tags.get(tree);
+/** How a tag names a node (a path 'Domain › Topic › Subtopic', or shorter): with the tree's short names, without the
+ * domain (topic names are unique), and without what it shares with `inNode` (the page's open node). A domain is named
+ * by itself. Only for display: everything else keeps the full path. */
+export function nodeTag(tree: TreeDomain[] | null, path: string, inNode?: string): string {
+  const parts = path.split(SEP);
+  if (!tree) return parts.length > 1 ? parts.slice(1).join(SEP) : path;
+  let m = shorts.get(tree);
   if (!m) {
-    m = new Map(tree.flatMap(t => t.subtopics.map(s => [t.name + SEP + s.name, [t.short || t.name, s.short || s.name]] as const)));
-    tags.set(tree, m);
+    m = new Map();
+    for (const d of tree) {
+      m.set(d.name, d.short || d.name);
+      for (const t of d.topics) {
+        m.set(d.name + SEP + t.name, t.short || t.name);
+        for (const st of t.subtopics) m.set([d.name, t.name, st.name].join(SEP), st.short || st.name);
+      }
+    }
+    shorts.set(tree, m);
   }
-  const [topic, sub] = m.get(full) ?? full.split(SEP);
-  return sub === undefined ? full : inTopic && full.startsWith(inTopic + SEP) ? sub : topic + SEP + sub;
+  const named = parts.map((_, i) => m!.get(parts.slice(0, i + 1).join(SEP)) ?? parts[i]);
+  if (parts.length === 1) return named[0];
+  const open = inNode ? inNode.split(SEP) : [];
+  let skip = 1;  // the domain
+  while (skip < parts.length - 1 && open[skip] === parts[skip] && open[0] === parts[0]) skip++;
+  return named.slice(skip).join(SEP);
 }
 
 /** The node named by URL parts (slugs or names); drops the parts the tree no longer has (e.g. from an old link). */
-export function validSelection(tree: TreeTopic[] | null, parts: string[]): string[] {
+export function validSelection(tree: TreeDomain[] | null, parts: string[]): string[] {
   if (!parts.length) return [];
   if (slug(parts[0]) === slug(UNASSIGNED)) return [UNASSIGNED];
-  const t = bySlug(tree ?? [], parts[0], t => t.name);
-  if (!t) return [];
-  const st = parts[1] === undefined ? undefined : bySlug(t.subtopics, parts[1], s => s.name);
-  return st ? [t.name, st.name] : [t.name];
+  const d = bySlug(tree ?? [], parts[0], d => d.name);
+  if (!d) return [];
+  const t = parts[1] === undefined ? undefined : bySlug(d.topics, parts[1], t => t.name);
+  if (!t) return [d.name];
+  const st = parts[2] === undefined ? undefined : bySlug(t.subtopics, parts[2], s => s.name);
+  return st ? [d.name, t.name, st.name] : [d.name, t.name];
 }
 
-/** Papers per node (own topic only), keyed by topic name, full subtopic name, "" (all) and UNASSIGNED. */
+/** The tree's node at a selection, for its definition. */
+export function nodeAt(tree: TreeDomain[] | null, sel: string[]): { name: string; definition: string } | undefined {
+  const d = tree?.find(d => d.name === sel[0]);
+  const t = sel.length > 1 ? d?.topics.find(t => t.name === sel[1]) : undefined;
+  return sel.length === 1 ? d : sel.length === 2 ? t : t?.subtopics.find(s => s.name === sel[2]);
+}
+
+/** Papers per node (by primary subtopic only), keyed by path, "" (all) and UNASSIGNED. */
 export function countPapers(D: Data, shown: (id: string) => boolean): Map<string, number> {
   const n = new Map<string, number>();
   const add = (k: string) => n.set(k, (n.get(k) ?? 0) + 1);
@@ -54,6 +75,7 @@ export function countPapers(D: Data, shown: (id: string) => boolean): Map<string
     if (!shown(id)) continue;
     add("");
     if (!p.topic) { add(UNASSIGNED); continue; }
+    add(p.topic.domain);
     add(p.topic.topic);
     add(p.topic.subtopic);
   }
@@ -103,6 +125,6 @@ export function allValues(D: Data, L: Labels, key: FilterKey): string[] {
 export function groupOf(L: Labels, p: Paper, group: Group): string {
   if (group === "component") return !p.component ? "Not labelled" : p.component.main ?? NO_COMPONENT;
   if (group === "intent") return intentOf(L, p)?.name ?? "Not labelled";
-  if (group === "subtopic") return p.topic?.subtopic.split(SEP)[1] ?? UNASSIGNED;
+  if (group === "subtopic") return p.topic?.subtopic.split(SEP).slice(1).join(SEP) ?? UNASSIGNED;
   return p.year ? `${Math.floor(p.year / 10) * 10}s` : "Year unknown";
 }

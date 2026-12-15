@@ -4,7 +4,9 @@ The topic tree says what a paper studies; this says which part of a model it dev
 compares, e.g. a turbulence scheme, cloud microphysics or the dynamical core. The two are separate axes: half
 of the NWP model development papers touch two or more components, and turbulence schemes also appear under
 the boundary-layer and turbulence topics. Reads the title, the goal and method summaries and step 3b's method
-roles. Editing components.yaml makes all labels stale, so the next run redoes them.
+roles. The list is grouped by the topic tree's domains (a domain may have none yet), and the LLM sees it grouped; it
+also names a component the list lacks, if the work develops one (`missing`, kept for curating the list). Editing
+components.yaml makes all labels stale, so the next run redoes them.
 """
 
 import argparse
@@ -16,7 +18,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 from tqdm import tqdm
 
-from libwalk_core.components import COMPONENTS_PATH, components_hash, load_components
+from libwalk_core.components import COMPONENTS_PATH, components_hash, flat, load_groups
 from libwalk_core.config import COMPONENT_DIR as OUTPUT_DIR, CONTRIBUTION_DIR, SUMMARY_DIR, TEXT_DIR
 from libwalk_core import llm
 from .paper_text import guess_title
@@ -24,42 +26,48 @@ from .zotero_db import load_metadata
 
 NONE = "None"
 MAX_TOKENS = 384
-LLM_CONCURRENCY = 32
+LLM_CONCURRENCY = 96  # capped by the LLM's own concurrency (llm.workers)
 ROLES = {"proposed": "new here", "modified": "modified here", "evaluated": "evaluated", "used": "used as a tool"}
 
 
 def label_model(components: list[dict]) -> type[BaseModel]:
-    Name = Literal[tuple(c["name"] for c in components)]
+    names = [c["name"] for c in components]
+    Name = Literal[tuple(names)] if names else str
 
     class ComponentLabels(BaseModel):
         about: Annotated[str, StringConstraints(max_length=150)] = Field(description=(
             "Which part of a model the work develops, modifies, evaluates or compares, in a few words; "
             "'none' if it works on no model component."))
-        main: Literal[(NONE, *(c["name"] for c in components))] = Field(description=(
+        main: Literal[(NONE, *names)] = Field(description=(
             f"The component the work is mainly about, or '{NONE}' if it works on no model component."))
         secondary: list[Name] = Field(max_length=2, description=(
             "Up to two other components the work also substantially develops, modifies or evaluates; usually none. "
             "Empty if `main` is 'None'."))
+        missing: Annotated[str, StringConstraints(max_length=80)] = Field(description=(
+            "If the work develops, modifies, or evaluates a part of a model that no component above covers, a short "
+            "name for that component; otherwise empty."))
 
     return ComponentLabels
 
 
-def system_prompt(components: list[dict], model: type[BaseModel]) -> str:
-    listing = "\n".join(f"- {c['name']}: {c['definition']}" for c in components)
+def system_prompt(groups: list[dict], model: type[BaseModel]) -> str:
+    listing = "\n".join(f"{g['domain']}:\n" + ("\n".join(f"- {c['name']}: {c['definition']}" for c in g["components"])
+                                                or "  (none yet)") for g in groups)
     return (
-        "You label a scientific work from a research library on atmospheric turbulence, boundary-layer meteorology, "
-        "optical propagation and weather and climate modelling with the model components it works on.\n\n"
-        "A model component is a part of a weather, climate, atmospheric or optical-turbulence model: a "
-        "parameterization or scheme, a submodel, or the model's numerics. A work is about a component when it "
-        "develops, modifies, evaluates, compares or tunes that part of a model, including work that derives a "
-        "formula meant for models from observations (e.g. new stability functions). A work that studies a physical "
-        "process without a model's representation of it (e.g. measurements of boundary-layer turbulence, theory, "
-        "a large-eddy simulation used only to study the physics), measures a quantity with instruments, or designs "
-        "or analyses an engineering system with standard formulas is about no component: answer "
-        f"'{NONE}'. A machine-learned parameterization belongs to the component it replaces.\n\n"
-        f"Components:\n{listing}\n\nThe input is the work's title, summaries of its goal and method, and the "
-        "methods it names with their role in the work.\n\nFill the fields in this order:\n\n"
-        + "\n\n".join(f"`{name}`: {f.description}" for name, f in model.model_fields.items()))
+        "You label a scientific work from a research library on the atmosphere (boundary layer, turbulence, optical "
+        "turbulence, weather, and climate), optics, and space with the model components it works on.\n\n"
+        "A model component is a part of a model: a parameterization or scheme, a submodel, or the model's numerics, "
+        "in a weather, climate, or atmospheric model or another model of the domains below. A work is about a "
+        "component when it develops, modifies, evaluates, compares, or tunes that part of a model, including work "
+        "that derives a formula meant for models from observations (e.g. new stability functions). A work that "
+        "studies a physical process without a model's representation of it (e.g. measurements of boundary-layer "
+        "turbulence, theory, or a large-eddy simulation used only to study the physics), measures a quantity with "
+        "instruments, or designs or analyses an engineering system with standard formulas is about no component: "
+        f"answer '{NONE}'. A machine-learned parameterization belongs to the component it replaces.\n\n"
+        f"Components, grouped by domain:\n{listing}\n\nThe input is the work's title, summaries of its goal and "
+        "method, and the methods it names with their role in the work.\n\nFill the fields in this order:\n\n"
+        + "\n\n".join(f"`{name}`: {f.description}" for name, f in model.model_fields.items())
+        + "\n\n" + llm.STYLE)
 
 
 def paper_text(paper_id: str, summary: dict, metadata: dict) -> str:
@@ -84,12 +92,13 @@ def is_current(path: Path, version: str) -> bool:
 
 
 def main(limit: int | None = None) -> None:
-    components = load_components()
-    if not components:
+    groups = load_groups()
+    if not groups:
         print(f"No {COMPONENTS_PATH.name}; write one first.")
         return
+    components = flat(groups)
     version, model = components_hash(components), label_model(components)
-    system = system_prompt(components, model)
+    system = system_prompt(groups, model)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     pending = [p for p in sorted(SUMMARY_DIR.glob("*.json")) if not is_current(OUTPUT_DIR / p.name, version)]
     pending = pending[:limit]

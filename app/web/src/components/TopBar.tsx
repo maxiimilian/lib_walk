@@ -111,7 +111,7 @@ export function TopBar() {
             </select>
           </label>
           <Help>
-            Colors the points by a label (topic, subtopic, intent, new method, kind of knowledge) or by another facet's
+            Colors the points by a label (domain, topic, subtopic, intent, new method, kind of knowledge) or by another facet's
             clusters, while the shading keeps this facet's clusters. A group with many colors holds papers alike in this
             facet but different in the other: good places to find links between fields. A legend appears on the right.
           </Help>

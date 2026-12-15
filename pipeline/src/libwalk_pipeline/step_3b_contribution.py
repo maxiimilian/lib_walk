@@ -88,7 +88,7 @@ scaling, principles or theory that hold beyond one site, event or setup.
 
 Fill the fields in this order:
 
-""" + "\n\n".join(f"`{name}`: {f.description}" for name, f in Contribution.model_fields.items())
+""" + "\n\n".join(f"`{name}`: {f.description}" for name, f in Contribution.model_fields.items()) + "\n\n" + llm.STYLE
 
 
 def excerpt(text_path: Path) -> str:

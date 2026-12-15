@@ -18,9 +18,9 @@ from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
 from umap import UMAP
 
-from libwalk_core.library import FACETS, contribution_text, facet_text, in_facet
+from libwalk_core.library import FACETS, contribution_text, current_topics, facet_text, in_facet, read_labels
 from .paper_text import guess_title
-from libwalk_core.topic_tree import SEP, load_tree, tree_hash
+from libwalk_core.topic_tree import load_tree
 from .zotero_db import load_metadata, uses_api_copy
 
 # Step 3b asks for 'case' (findings about one site or event) separately, which keeps evaluation
@@ -43,17 +43,6 @@ def load_contribution(paper_id: str) -> dict | None:
     c = json.loads(path.read_text(encoding="utf-8"))
     c["knowledge"] = KNOWLEDGE_ALIASES.get(c["knowledge"], c["knowledge"])
     return c
-
-
-def load_topic(paper_id: str, version: str | None) -> dict | None:
-    """Step 3c's assignment, or None if it is missing or was made for an older topic tree."""
-    path = TOPIC_DIR / f"{paper_id}.json"
-    if version is None or not path.exists():
-        return None
-    a = json.loads(path.read_text(encoding="utf-8"))
-    if a.pop("tree") != version:
-        return None
-    return {"topic": a["subtopic"].split(SEP)[0], **a}
 
 
 def reduce(emb: np.ndarray, dims: int, min_dist: float, seed: int = SEED) -> np.ndarray:
@@ -132,8 +121,8 @@ def main() -> None:
         summary_paths = [p for p in summary_paths if p.stem in metadata]
         if gone:
             print(f"Leaving out {len(gone)} papers no longer in the Zotero library: {gone[:8]}")
-    topics = load_tree()
-    version = tree_hash(topics) if topics else None
+    tree = load_tree()
+    topics = current_topics(read_labels(TOPIC_DIR)) if tree else {}  # step 3c's, for the current tree (as the app reads)
     papers = {}
     for p in summary_paths:
         meta = metadata.get(p.stem, {"zotero_key": p.stem})
@@ -142,10 +131,10 @@ def main() -> None:
             "title": meta.get("title") or guess_title(TEXT_DIR / p.name),
             **json.loads(p.read_text(encoding="utf-8")),
             "contribution": load_contribution(p.stem),
-            "topic": load_topic(p.stem, version),
+            "topic": topics.get(p.stem),
         }
     PAPERS_PATH.write_text(json.dumps(papers, indent=2), encoding="utf-8")
-    if version:
+    if tree:
         n = sum(p["topic"] is not None for p in papers.values())
         print(f"{n} of {len(papers)} papers are assigned to the current topic tree" + ("" if n == len(papers) else "; run step 3c"))
 

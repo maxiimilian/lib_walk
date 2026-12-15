@@ -1,85 +1,78 @@
-# Model components for step 3d: which part of a weather, climate, atmospheric or optical-turbulence model a work
-# develops, modifies, evaluates or compares. Not the subject (the topic tree) nor what the work contributes (step 3b).
-# A list of components, each a name and a definition:
+# Model components for step 3d: which part of a model a work develops, modifies, evaluates, or compares. Not the subject
+# (the topic tree) nor what the work contributes (step 3b). Grouped by the topic tree's domains; a domain may have none:
 #
-# - name: Radiation
-#   definition: >-
-#     Shortwave and longwave radiative transfer schemes ...
+# - name: Atmosphere
+#   components:
+#   - name: Radiation
+#     definition: >-
+#       Shortwave and longwave radiative transfer schemes ...
 #
 # '>-' folds the indented lines below it into one text. The definitions are shown to the model, so say what belongs
-# where. Every edit makes step 3d relabel all papers on its next run.
+# where. Every edit makes step 3d relabel all papers on its next run. Component names are unique across domains.
+#
+# Style: 'and', never '&', and the Oxford comma (a, b, and c).
 
-- name: Turbulence & boundary-layer mixing
-  definition: >-
-    Planetary boundary layer (PBL) schemes and turbulence closures that mix momentum, heat and moisture vertically:
-    K-theory, TKE schemes (Mellor-Yamada, MYNN), nonlocal and eddy-diffusivity mass-flux (EDMF) schemes, boundary-layer
-    height formulations, and subgrid-scale models for large-eddy simulation.
+- name: Atmosphere
+  components:
+  - name: Turbulence and boundary-layer mixing
+    definition: >-
+      Planetary boundary layer (PBL) schemes and turbulence closures that mix momentum, heat, and moisture vertically:
+      K-theory, TKE schemes (Mellor-Yamada, MYNN), nonlocal and eddy-diffusivity mass-flux (EDMF) schemes, boundary-layer
+      height formulations, and subgrid-scale models for large-eddy simulation.
+  - name: Surface layer and surface fluxes
+    definition: >-
+      How a model computes fluxes and profiles between the surface and the lowest model level: Monin-Obukhov similarity,
+      stability functions, roughness lengths, and bulk transfer coefficients.
+  - name: Convection
+    definition: >-
+      Cumulus and convection parameterizations, shallow or deep: mass-flux schemes, entrainment and detrainment,
+      and convective triggers and closures.
+  - name: Clouds and microphysics
+    definition: >-
+      Cloud microphysics schemes (bulk or bin), cloud fraction and cloud macrophysics, fog, precipitation formation,
+      and aerosol-cloud interactions.
+  - name: Radiation
+    definition: >-
+      Shortwave and longwave radiative transfer schemes and their coupling with clouds, aerosols, and the surface.
+  - name: Land surface and soil
+    definition: >-
+      Land surface models with their soil, vegetation, snow, and surface hydrology; the surface energy balance
+      over land.
+  - name: Urban and canopy
+    definition: >-
+      Urban canopy models and representations of buildings or forest canopies in models.
+  - name: Orography and gravity waves
+    definition: >-
+      Terrain in models, orographic and non-orographic gravity-wave drag, and subgrid orography.
+  - name: Ocean, waves, and sea ice
+    definition: >-
+      Coupling with the ocean, the ocean mixed layer, surface waves, and sea ice; air-sea exchange as modelled.
+  - name: Dynamical core and numerics
+    definition: >-
+      The governing equations a model solves and how: discretization, grids and vertical coordinates, time stepping,
+      advection schemes, filters, nesting, and the model code and its performance.
+  - name: Data assimilation and initialization
+    definition: >-
+      Initial conditions: data assimilation methods, observation operators, nudging, and initialization and spin-up.
+  - name: Ensembles and stochastic physics
+    definition: >-
+      Ensemble generation, initial-condition and model perturbations, stochastic parameterizations, and the representation
+      of model uncertainty.
+  - name: Whole model and forecast system
+    definition: >-
+      A complete model or forecasting system with no single component in focus: model descriptions and overviews,
+      configuring or comparing full models, end-to-end machine-learning weather models and emulators, and post-processing
+      of model output.
+  - name: Optical turbulence parameterization
+    definition: >-
+      Formulas and models that derive the refractive index structure parameter (Cn2) or other optical turbulence
+      quantities from meteorological fields, measured or modelled (e.g. from model output or surface-layer data).
+      Not measuring or profiling Cn2 with instruments, and not models of how light propagates through a given
+      turbulence (scintillation and irradiance statistics, phase screens, beam and channel models, and link or
+      telescope analyses): those are about no component.
 
-- name: Surface layer & surface fluxes
-  definition: >-
-    How a model computes fluxes and profiles between the surface and the lowest model level: Monin-Obukhov similarity,
-    stability functions, roughness lengths, bulk transfer coefficients.
+- name: Optics
+  components: []
 
-- name: Convection
-  definition: >-
-    Cumulus and convection parameterizations, shallow or deep: mass-flux schemes, entrainment and detrainment,
-    convective triggers and closures.
-
-- name: Clouds & microphysics
-  definition: >-
-    Cloud microphysics schemes (bulk or bin), cloud fraction and cloud macrophysics, fog, precipitation formation,
-    aerosol-cloud interactions.
-
-- name: Radiation
-  definition: >-
-    Shortwave and longwave radiative transfer schemes and their coupling with clouds, aerosols and the surface.
-
-- name: Land surface & soil
-  definition: >-
-    Land surface models with their soil, vegetation, snow and surface hydrology; the surface energy balance over
-    land.
-
-- name: Urban & canopy
-  definition: >-
-    Urban canopy models and representations of buildings or forest canopies in models.
-
-- name: Orography & gravity waves
-  definition: >-
-    Terrain in models, orographic and non-orographic gravity-wave drag, subgrid orography.
-
-- name: Ocean, waves & sea ice
-  definition: >-
-    Coupling with the ocean, the ocean mixed layer, surface waves and sea ice; air-sea exchange as modelled.
-
-- name: Dynamical core & numerics
-  definition: >-
-    The governing equations a model solves and how: discretization, grids and vertical coordinates, time stepping,
-    advection schemes, filters, nesting, and the model code and its performance.
-
-- name: Data assimilation & initialization
-  definition: >-
-    Initial conditions: data assimilation methods, observation operators, nudging, initialization and spin-up.
-
-- name: Ensembles & stochastic physics
-  definition: >-
-    Ensemble generation, initial-condition and model perturbations, stochastic parameterizations and the representation
-    of model uncertainty.
-
-- name: Whole model & forecast system
-  definition: >-
-    A complete model or forecasting system with no single component in focus: model descriptions and overviews,
-    configuring or comparing full models, end-to-end machine-learning weather models and emulators, post-processing
-    of model output.
-
-- name: Optical turbulence parameterization
-  definition: >-
-    Formulas and models that derive the refractive index structure parameter (Cn2) or other optical turbulence
-    quantities from meteorological fields, measured or modelled (e.g. from model output or surface-layer data).
-    Not measuring or profiling Cn2 with instruments, nor analysing links or telescopes for a given turbulence
-    strength.
-
-- name: Optical propagation models
-  definition: >-
-    Simulations of light propagating through turbulence: phase screens, wave-optics and beam propagation codes,
-    models of scintillation and beam wander developed or evaluated as simulation tools. Not designing or analysing
-    communication, imaging or sensing systems with standard propagation formulas.
+- name: Space
+  components: []

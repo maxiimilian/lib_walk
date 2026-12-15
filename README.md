@@ -1,11 +1,12 @@
 # LibWalk
 
 Browse a Zotero library by research facet. An LLM summarizes every paper per facet (goal, method, datasets, data and
-regime, findings) and labels what it contributes, its topic (from a hand-kept topic tree) and the model components it
-works on. The summaries are embedded and clustered per facet. A web app shows the clusters on a map, the papers by
-topic with filters, a status page (what the pipeline has not done yet, items without a
-PDF, likely duplicates) and an assistant that answers with the library's tools (and about the
-papers you select with Cmd/Ctrl+click); an MCP server offers the same tools to other LLMs.
+regime, findings) and labels what it contributes, its place in a hand-kept topic tree (domains, topics, and
+subtopics: a primary subtopic and up to three tags, like Zotero collections), and the model components it works on.
+The summaries are embedded and clustered per facet. A web app shows the clusters on a map, the papers by topic with
+filters, a status page (what the pipeline has not done yet, items without a PDF, likely duplicates), and an assistant
+that answers with the library's tools (and about the papers you select with Cmd/Ctrl+click); an MCP server offers the
+same tools to other LLMs.
 
 Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 
@@ -24,8 +25,8 @@ UMAP or CUDA, and torch only in its CPU build.
 
 ```
 data/
-  curated/   the hand-kept lists: topic_tree.yaml, components.yaml, renames.json, not_duplicates.yaml (in git)
-  local/     stays on this machine: webdav/ (a copy of the Zotero WebDAV storage), zotero.sqlite, 1_docling/
+  curated/   the hand-kept lists: topic_tree.yaml, components.yaml, not_duplicates.yaml, renames.json (in git)
+  local/     stays on this machine: webdav/ (a copy of the Zotero WebDAV storage), zotero.sqlite, 1_docling/ (compressed)
   work/      the pipeline's state, by step: 0_zotero.json, 1_text/, 2_vocab/, 3_summaries/, ..., 4_embeddings/
   bundles/   what the app reads, by build time; bundle -> bundles/<the one in use>
   app/       what the app writes: saved clusters, cached group names

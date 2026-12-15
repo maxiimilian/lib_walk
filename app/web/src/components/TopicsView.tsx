@@ -7,7 +7,7 @@ import type { Hit } from "../lib/search";
 import { intentOf } from "../lib/labels";
 import { paperPath } from "../lib/slug";
 import {
-  countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, passes, selectionName, subtopicTag, UNASSIGNED, valuesOf,
+  countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, nodeAt, nodeTag, passes, selectionName, SEP, UNASSIGNED, valuesOf,
   type FilterKey, type Group,
 } from "../lib/topics";
 import {
@@ -29,17 +29,28 @@ type Entry = [string, Paper];
 /** On a phone the tree is a drawer over the list; it stays open while you pick, and `listed` names what closing shows. */
 function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; listed: number; onClose: () => void }) {
   const s = useStore(useShallow(s => ({ tree: s.D!.topic_tree ?? [], sel: s.topicSel })));
-  const [open, setOpen] = useState<Set<string>>(() => new Set(s.sel.slice(0, 1)));
-  useEffect(() => { if (s.sel[0]) setOpen(o => o.has(s.sel[0]) ? o : new Set(o).add(s.sel[0])); }, [s.sel]);
+  // unfolded nodes by path; picking a node unfolds it and the nodes above it
+  const [open, setOpen] = useState<Set<string>>(() => new Set(s.sel.map((_, i) => s.sel.slice(0, i + 1).join(SEP))));
+  useEffect(() => {
+    const paths = s.sel.slice(0, 2).map((_, i) => s.sel.slice(0, i + 1).join(SEP));
+    if (s.sel[0] !== UNASSIGNED) setOpen(o => paths.every(x => o.has(x)) ? o : new Set([...o, ...paths]));
+  }, [s.sel]);
 
   const toggle = (t: string) => setOpen(o => { const n = new Set(o); if (n.has(t)) n.delete(t); else n.add(t); return n; });
   const pick = (sel: string[]) => showTopics(sel);  // picking a topic also unfolds it (the effect above)
   const on = (sel: string[]) => sel.length === s.sel.length && sel.every((x, i) => x === s.sel[i]);
-  const all = s.tree.length > 0 && open.size >= s.tree.length;
+  const everything = s.tree.flatMap(d => [d.name, ...d.topics.map(t => d.name + SEP + t.name)]);
+  const all = everything.length > 0 && everything.every(x => open.has(x));
   const Node = ({ sel, label, n, sub }: { sel: string[]; label: string; n: number; sub?: boolean }) => (
     <button className={`node${sub ? " sub" : ""}${on(sel) ? " on" : ""}${n ? "" : " empty"}`} aria-current={on(sel) ? "true" : undefined}
       onClick={() => pick(sel)}>
       <span className="node-name">{label}</span><span className="n">{n}</span>
+    </button>
+  );
+  const Twisty = ({ path, name }: { path: string; name: string }) => (
+    <button className={`twisty${open.has(path) ? " open" : ""}`} aria-expanded={open.has(path)}
+      aria-label={`${open.has(path) ? "Fold" : "Unfold"} ${name}`} onClick={() => toggle(path)}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
     </button>
   );
 
@@ -48,37 +59,49 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
       <div className="panel-head">
         <h2>Topics</h2>
         <Help>
-          Your topic tree: what the papers study, two levels deep, assigned by step 3c. Click a topic or subtopic to
-          list its papers; the arrow folds it. The counts follow the filters above the list. Papers whose assignment is stale (the tree changed since step 3c ran)
-          are under “{UNASSIGNED}”. The tree is edited in topic_tree.yaml on the server; step 3c then reassigns the papers.
+          Your topic tree: what the papers study, in domains, topics, and subtopics, assigned by step 3c. Each paper
+          has one primary subtopic, what it advances, and up to three tags elsewhere in the tree, like Zotero
+          collections. Click a node to list its papers (its tagged papers come after them); the arrow folds it. The
+          counts are of primary subtopics and follow the filters above the list. Papers whose assignment is stale
+          (the tree changed since step 3c ran) are under “{UNASSIGNED}”. The tree is edited in topic_tree.yaml where
+          the app runs; step 3c then reassigns the papers.
         </Help>
         <span className="grow" />
-        <button className="link" onClick={() => setOpen(all ? new Set() : new Set(s.tree.map(t => t.name)))}>{all ? "Fold all" : "Unfold all"}</button>
+        <button className="link" onClick={() => setOpen(all ? new Set() : new Set(everything))}>{all ? "Fold all" : "Unfold all"}</button>
         <button className="icon" aria-label="Hide the topic tree" title="Hide" onClick={onClose}>×</button>
       </div>
       <ul className="tree" role="list">
         <li><Node sel={[]} label="All papers" n={counts.get("") ?? 0} /></li>
-        {s.tree.map(t => {
-          const isOpen = open.has(t.name);
-          return (
-            <li key={t.name}>
-              <div className="node-row">
-                <button className={`twisty${isOpen ? " open" : ""}`} aria-expanded={isOpen}
-                  aria-label={`${isOpen ? "Fold" : "Unfold"} ${t.name}`} onClick={() => toggle(t.name)}>
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
-                </button>
-                <Node sel={[t.name]} label={t.name} n={counts.get(t.name) ?? 0} />
-              </div>
-              {isOpen && (
-                <ul role="list">
-                  {t.subtopics.map(st => (
-                    <li key={st.name}><Node sub sel={[t.name, st.name]} label={st.name} n={counts.get(`${t.name} › ${st.name}`) ?? 0} /></li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          );
-        })}
+        {s.tree.map(d => (
+          <li key={d.name}>
+            <div className="node-row">
+              <Twisty path={d.name} name={d.name} />
+              <Node sel={[d.name]} label={d.name} n={counts.get(d.name) ?? 0} />
+            </div>
+            {open.has(d.name) && (
+              <ul role="list">
+                {d.topics.map(t => {
+                  const path = d.name + SEP + t.name;
+                  return (
+                    <li key={t.name}>
+                      <div className="node-row">
+                        <Twisty path={path} name={t.name} />
+                        <Node sel={[d.name, t.name]} label={t.name} n={counts.get(path) ?? 0} />
+                      </div>
+                      {open.has(path) && (
+                        <ul role="list">
+                          {t.subtopics.map(st => (
+                            <li key={st.name}><Node sub sel={[d.name, t.name, st.name]} label={st.name} n={counts.get(path + SEP + st.name) ?? 0} /></li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </li>
+        ))}
         {(counts.get(UNASSIGNED) ?? 0) > 0 && <li><Node sel={[UNASSIGNED]} label={UNASSIGNED} n={counts.get(UNASSIGNED)!} /></li>}
       </ul>
       <div className="drawer-foot">
@@ -88,9 +111,9 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
   );
 }
 
-/** Its subtopics and components are tags, main and secondary alike. `inTopic`: the open topic, whose subtopics are
- * named without it; `hide`: a subtopic the page already names (the open one); `hideMain`: grouped by main subtopic. */
-function PaperRow({ id, p, inTopic, hide, hideMain, on, hit }: { id: string; p: Paper; inTopic?: string; hide?: string; hideMain: boolean; on: boolean; hit?: Hit }) {
+/** Its primary subtopic, tags, and components are tags. `inNode`: the open node, whose path the tags leave out; `hide`:
+ * a node the page already names (the open one); `hideMain`: grouped by primary subtopic. */
+function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: Paper; inNode?: string; hide?: string; hideMain: boolean; on: boolean; hit?: Hit }) {
   const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
@@ -113,8 +136,8 @@ function PaperRow({ id, p, inTopic, hide, hideMain, on, hit }: { id: string; p: 
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
           {intent && <Label kind="intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
           {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>{x}</Label>)}
-          {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.secondary].filter(x => x !== hide).map(x =>
-            <Label key={x} kind="topic" title={`Subtopic: ${x}`}>{subtopicTag(tree, x, inTopic)}</Label>)}
+          {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.tags].filter(x => x !== hide).map(x =>
+            <Label key={x} kind="topic" title={`${x === p.topic!.subtopic ? "Primary subtopic" : "Tag"}: ${x}`}>{nodeTag(tree, x, inNode)}</Label>)}
         </span>
       </a>
     </li>
@@ -342,15 +365,13 @@ export function TopicsView() {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  const tree = s.D.topic_tree ?? [];
-  const topic = tree.find(t => t.name === s.sel[0]);
-  const definition = s.sel.length === 2 ? topic?.subtopics.find(x => x.name === s.sel[1])?.definition : topic?.definition;
+  const definition = nodeAt(s.D.topic_tree, s.sel)?.definition;
   const crumbs = [[], ...s.sel.map((_, i) => s.sel.slice(0, i + 1))];
-  const inTopic = s.sel[0], open = s.sel.length === 2 ? s.sel.join(" › ") : undefined;
+  const inNode = s.sel[0] === UNASSIGNED ? undefined : s.sel.join(SEP) || undefined;
   const hiddenNames = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
   const chipped = base.length - main.length;
   const row = (hideMain: boolean) => ([id, p]: Entry) =>
-    <PaperRow key={id} id={id} p={p} inTopic={inTopic} hide={open} hideMain={hideMain} on={id === s.selected} hit={hitOf?.get(id)?.h} />;
+    <PaperRow key={id} id={id} p={p} inNode={inNode} hide={inNode} hideMain={hideMain} on={id === s.selected} hit={hitOf?.get(id)?.h} />;
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
@@ -389,7 +410,7 @@ export function TopicsView() {
           <div className="list-tools">
             <span className="list-count">
               {main.length} {main.length === 1 ? "paper" : "papers"}
-              {also.length > 0 && <>, {also.length} more as a secondary subject</>}
+              {also.length > 0 && <>, {also.length} more tagged here</>}
               {(chipped > 0 || typed > 0) && <span className="faint"> ({chipped + typed} filtered out)</span>}
               {searching && <span className="faint"> · {s.note || (s.hits ? `${s.query.kind === "words" ? "matching" : "closest to"} “${s.query.q.trim()}”` : "")}</span>}
               {searching && <button className="link" onClick={() => setTopicQuery({ q: "" })}>Clear search</button>}
@@ -404,7 +425,7 @@ export function TopicsView() {
               </select>
             )}
             <select value={s.group} onChange={e => setTopicGroup(e.target.value as Group)} aria-label="Group by">
-              {(Object.keys(GROUPS) as Group[]).filter(g => g !== "subtopic" || s.sel.length < 2).map(g => (
+              {(Object.keys(GROUPS) as Group[]).filter(g => g !== "subtopic" || s.sel.length < 3).map(g => (
                 <option key={g} value={g}>{g ? `Group by ${GROUPS[g].toLowerCase()}` : GROUPS[g]}</option>
               ))}
             </select>
@@ -426,7 +447,7 @@ export function TopicsView() {
         {also.length > 0 && (
           <>
             <h3 className="list-sub">
-              Also about this <span className="faint">· {s.sel.length === 2 ? "a secondary subtopic" : "secondary subtopics here, main subject elsewhere"}</span>
+              Tagged here <span className="faint">· primary subtopic elsewhere</span>
             </h3>
             <ul className="papers">{also.map(row(false))}</ul>
           </>

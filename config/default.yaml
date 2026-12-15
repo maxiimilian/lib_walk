@@ -105,7 +105,7 @@ zotero:
   # Top-level collections step 6 maintains; their contents are overwritten on every run.
   topic_collection: Topic tree (auto)
   component_collection: Model components (auto)
-  include_secondary: true           # also file papers under their secondary subtopics
+  include_secondary: true           # also file papers under their tags (step 3c: up to three, at any level)
   # The app's "Project" menu: the subcollections of this collection are your paper projects. Highlights a project's
   # papers and adds papers to it, live through the API (the server needs the key). Path by name; case, spaces and
   # underscores do not matter.

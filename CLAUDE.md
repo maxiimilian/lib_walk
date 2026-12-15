@@ -38,13 +38,33 @@ only, one facet at a time, tuned by hand in an interactive UI.
   full text. The prompt judges by what a paper delivers, not by its verbs: classic papers present
   new schemes as "testing" or "a simulation of" a data set. Asking for contributed datasets in the
   same prompt made the method answers worse, so datasets are left out for now.
-- Topic tree: two levels of research subjects (`data/curated/topic_tree.yaml`, kept by hand; Qwen drafted it from the
-  goal clusters). It gives the drill-down named top levels that do not move when papers are added.
-  Subjects only: how a paper works (measurement, modelling, ML) and what it contributes are separate
-  axes, so 'boundary layer > modelling' is topic > subtopic plus a contribution level, in any order.
+- Topic tree: three levels of research subjects (`data/curated/topic_tree.yaml`, kept by hand): domains (Atmosphere,
+  Optics, Space, Methods, Other; Ocean maybe later), their topics, and the topics' subtopics. It gives the drill-down
+  named top levels that do not move when papers are added. Subjects only: how a paper works (measurement, modelling,
+  ML) and what it contributes are separate axes, so 'boundary layer > modelling' is topic > subtopic plus a
+  contribution level, in any order. Like Zotero collections, a paper can be in several places: one primary subtopic
+  and up to three tags (more got messy), each a domain, topic, or subtopic. The primary is what the paper advances,
+  not where it applies: a new Cn2 parameterization for the atmosphere advances knowledge of atmospheric turbulence
+  (primary under Atmosphere, Optics a tag); optical propagation theory that names the atmosphere only as an
+  application goes under Optics. Methods holds work whose subject is a method itself (Attention Is All You Need,
+  PINNs, circular statistics); ML applied to weather goes under Atmosphere. Forecasting means a model that itself
+  advances time; mapping inputs to a quantity at the same time is estimation (regression), whatever the paper calls it,
+  and Cn2 computed from a weather model's run is estimation, even for an operational forecast (MOSE, Meso-NH and WRF
+  forecasts at observatories), so the optical turbulence topic splits Cn2 profile estimation, near-surface Cn2
+  estimation, and Cn2 forecasting. Two levels until December 2026: 220 papers sat in 'Other', 198 with a poor fit,
+  two thirds of them general methods.
+- Rework of the tree (December 2026), tried on every paper before building it (`data/drafts/`, scratch prompts and
+  results): run 1 979 good, 152 partial, 17 poor fits, and its `missing` answers named the gaps (non-ML S2S, forecast
+  post-processing and verification, climate change and extremes, dynamics and predictability, remote sensing, optical
+  turbulence physics, atmospheric transmission and refraction); run 2 with those 1077 good, 67 partial, 4 poor, 'Other'
+  43. Qwen followed titles ('forecast') until a `time` field (forecast, estimation, neither) was asked before the
+  primary.
 - Model components: a second hand-kept axis (`data/curated/components.yaml`, step 3d): which part of a model a paper develops,
   modifies, evaluates or compares (turbulence scheme, microphysics, radiation, land surface, dynamical core, ..., and
-  two optical ones: Cn2 parameterizations and propagation codes), a main one or none plus up to two more. Not a third
+  optical turbulence parameterizations), a main one or none plus up to two more. Grouped by the tree's domains;
+  for now only Atmosphere has any. 'Optical propagation models' was dropped in December 2026: it repeated the Optics ›
+  Optical Propagation topic (all ten papers with Propagation Simulation as primary had it), and the parameterization's
+  definition now rules out propagation, scintillation, and channel models (otherwise half of those papers moved there). Not a third
   tree level: in 'NWP Model Development' 42 of 92 papers name two or more components, and the same component (e.g.
   turbulence schemes) sits under several topics. Not from what exists already: vocabulary terms name single schemes
   (MYNN, YSU, WSM6) without their family, and method-facet clusters of the subtopic mix components and are unnamed.
@@ -55,10 +75,9 @@ only, one facet at a time, tuned by hand in an interactive UI.
   `components.yaml`, `renames.json` and `not_duplicates.yaml`. They are edited where the app runs and committed there;
   `lw pull`/`lw push` carry them between machines, the newer file winning. (Before December 2026 they sat first in
   `data/` with the pipeline's outputs, then in `curated/` at the top of the repository.)
-  YAML (`yaml_io.py`): a list of entries with `name` and `definition` (topics also `subtopics`), definitions written as
-  folded blocks (`>-`), where colons, quotes and '#' need no escaping. They were Markdown outlines (`## Topic`,
-  `- Name: definition`) until December 2026; the tree's hash still reads that outline (`_hash_text`), so the move kept
-  every step 3c and 3d label current (checked: tree 34fb9418d556, components ffafec406e8a).
+  YAML (`yaml_io.py`): lists of entries with `name` and `definition` (domains with `topics`, topics with `subtopics`;
+  components grouped under domains), definitions written as folded blocks (`>-`), where colons, quotes, and '#' need no
+  escaping. They were Markdown outlines (`## Topic`, `- Name: definition`) until December 2026.
 - Zotero metadata comes from the live library through the web API: step 0 keeps a copy (`data/work/0_zotero.json`)
   that `zotero_db.load_metadata()` reads (`zotero.metadata = "api"`). A copied zotero.sqlite fell behind within days
   (one paper and its PDF missing after five days); `"sqlite"` (`paths.zotero_db`) remains for a machine with Zotero
@@ -93,14 +112,17 @@ only, one facet at a time, tuned by hand in an interactive UI.
   newest-wins both ways, pruning, hard links, adoption.
   PDFs never travel (each machine has its own copy of the Zotero storage; on the laptop Zotero syncs them from the
   WebDAV storage on the VPS), nor do converted documents: step 1 also saves each paper's text (markdown and a title
-  guess, `data/work/1_text`, 183 MB for the library against 2.7 GB of DoclingDocument JSON), and every later step reads only
+  guess, `data/work/1_text`, 183 MB for the library against 2.7 GB of DoclingDocument JSON, 1.1 GB compressed), and every later step reads only
   that. Checked when it was introduced: steps 3-4 and the status page gave identical results from it.
 
 ## Conventions
 
 - Write 'and', never '&': in names (topics, subtopics, short names, components, facets, group names) and in text (docs,
-  UI, prompts, commits). Step 3c's draft prompt asks for it, and group names from the LLM are rewritten
-  (`cluster_labels.no_ampersand`), cached ones included.
+  UI, prompts, commits). Group names from the LLM are rewritten (`cluster_labels.no_ampersand`), cached ones included.
+- Use the Oxford comma in lists of three or more ('a, b, and c'), in the same places.
+- Both rules go to the LLM as `llm.STYLE`, appended to the system prompts of steps 3, 3b, 3c (assignment and draft), 3d,
+  and the assistant. Not to step 2's prompts, which key its caches, nor the group names' prompt, whose change would
+  reset the name cache.
 
 ## Pipeline
 
@@ -113,17 +135,17 @@ options. Paths below are under `data/work/` unless they start with `data/`.
 
 `data/` (`paths.data_dir`, config.py; reorganised in December 2026, when the folders were renumbered by the step that
 writes them): `data/curated/` (the hand-kept lists, in git; always in the checkout), `local/` (stays on this machine:
-`webdav/` the WebDAV copy's zips, `zotero.sqlite`, `1_docling/` step 1's DoclingDocument JSON), `work/` (the pipeline's
+`webdav/` the WebDAV copy's zips, `zotero.sqlite`, `1_docling/` step 1's DoclingDocuments, zstd-compressed), `work/` (the pipeline's
 state, what machines share), `bundle/` (what the app reads), `app/` (what the app writes).
 
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
 | 0 | `lw step 0 [--full]` | Zotero web API → `0_zotero.json` (top-level items and attachments, incremental by library version) | `ZOTERO_API_KEY` |
-| 1 | `lw step 1 [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `data/local/1_docling/<key>.json` (DoclingDocument, stays on this machine) and `1_text/<key>.json` (markdown and title guess, what later steps read) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
+| 1 | `lw step 1 [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `data/local/1_docling/<key>.json.zst` (DoclingDocument, stays on this machine) and `1_text/<key>.json` (markdown and title guess, what later steps read) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `lw step 2 [--rebuild]` | text → `2_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `lw step 3 [--limit N]` | text + vocabulary → `3_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `lw step 3b [--limit N]` | text → `3b_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
-| 3c | `lw step 3c [--draft] [--limit N]` | `data/curated/topic_tree.yaml` + summaries → `3c_topics/<key>.json` (subtopic, up to 2 secondary ones, fit, tree hash) | `start_vllm_qwen.sh` |
+| 3c | `lw step 3c [--draft] [--limit N]` | `data/curated/topic_tree.yaml` + summaries + contributions → `3c_topics/<key>.json` (primary subtopic, up to 3 tags at any level, time, fit, a missing subtopic's name, tree hash) | `start_vllm_qwen.sh` |
 | 3d | `lw step 3d [--limit N]` | `data/curated/components.yaml` + summaries + contributions → `3d_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `lw step 4` | summaries + contributions + topics + Zotero metadata → `4_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
 | 6 | `lw step 6 [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
@@ -150,6 +172,10 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   version (`since`, trashed items included so that trashing shows up; `deleted` for removed ones) and take seconds.
   With the copy in use, step 4 leaves out papers whose attachment is no longer in the library (trashed or deleted),
   e.g. an old PDF of a paper whose current one has another key.
+- Step 1 stores each DoclingDocument zstd-compressed (`<key>.json.zst`, Python 3.14's `compression.zstd`, level 3;
+  `paper_text.write_document` and `read_document`): 2.7 GB became 1.1 GB in December 2026, when the existing files were
+  compressed as they were (each checked by decompressing it) and no reader of plain JSON was kept. Only 2.3x: more than
+  half the bytes are embedded page images (base64 PNG); the rest compresses to 8%, and higher levels gain nothing.
 - Step 1: the key of a file `paths.pdfs` matches is the zip's name, or else the PDF's folder; the first file per key
   is converted. `docling.mode = "server"`: granite-docling VLM pipeline; docling-serve renders pages, a vLLM server runs
   the VLM. `"local"`: docling's standard pipeline in the step's own process (CPU: ~1.5 s per page on 2 cores, 3 GB),
@@ -176,21 +202,27 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
 - Step 3c: edit the tree in `data/curated/topic_tree.yaml` where the app runs, by hand (the app's tree editor, `/tree`, was dropped in
-  December 2026). A topic or subtopic can have a `short:` name, shown on the app's tags (the full name on hover); it is
-  display only: labels, step 3c's prompt, Zotero and the tree's hash use the full names, so changing one reassigns
-  nothing. Assignments store full 'Topic › Subtopic' names; `data/curated/renames.json` (per assignment tree version,
-  `{old label: new label}`, written by the former editor) keeps listing papers under renamed or moved subtopics until
-  step 3c reassigns them. `--draft` writes a first `topic_tree.yaml` from step 4's goal clusters (40 clusters' terms
-  and sample titles) and refuses to overwrite one. Assignment reads the title and the goal, method and
-  data/regime summaries. Every output stores a hash of the tree; any edit to names or definitions
-  makes all assignments stale, so the next run redoes the library (~6 min on one GPU), and step 4 drops
-  stale ones. A 'fit' of partial or poor marks papers the tree serves badly.
+  December 2026). Any node can have a `short:` name, shown on the app's tags (the full name on hover); it is
+  display only: labels, step 3c's prompt, Zotero, and the tree's hash use the full names, so changing one reassigns
+  nothing. Assignments store full paths ('Domain › Topic › Subtopic'; tags also 'Domain' or 'Domain › Topic');
+  topic names are unique across domains. A `data/curated/renames.json` (per assignment tree version,
+  `{old path: new path}`, by hand) keeps listing papers under renamed or moved nodes until step 3c reassigns them.
+  `--draft` writes a first `topic_tree.yaml` (domains, topics, subtopics) from step 4's goal clusters (40 clusters'
+  terms and sample titles) and refuses to overwrite one. Assignment reads the title and item type, the goal, method,
+  and data/regime summaries, and step 3b's new method and kind of knowledge (what a paper advances is close to what it
+  contributes); it answers `subject`, `advances`, `time`, `primary`, `tags`, `fit`, and `missing` (a name for the
+  subtopic that would fit, when the fit is not good: how the gaps of the first draft were found). Every output stores
+  a hash of the tree; any edit to names or definitions makes all assignments stale, so the next run redoes the library
+  (~8 min on three A6000s, ~20 on one), and labels from before the domains count as not assigned.
 - Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
-  for the library on GPU 2). Like step 3c, any edit to `components.yaml` makes every label stale. The bundle carries
+  for the library on GPU 2), and sees the list grouped by domain; it also names a component the list lacks, if the
+  work develops one (`missing`; in December 2026 only two, neither worth adding). Like step 3c, any edit to
+  `components.yaml` makes every label stale. The bundle carries
   step 3c and 3d labels as stored, so a run of either needs no step 4 rerun, only a publish.
 - Step 6 mirrors two things in Zotero through the web API (`zotero_api.py`, pyzotero), each as a top-level collection:
-  the topic tree (`zotero.topic_collection`: a subcollection per topic and per subtopic, each paper's parent item under
-  its subtopic and, with `include_secondary` (on), its secondary ones; current names, as in the app) and the model
+  the topic tree (`zotero.topic_collection`: a subcollection per domain, topic, and subtopic, each paper's parent item
+  under its primary subtopic and, with `include_secondary` (on), its tags, which can be a domain's or a topic's
+  collection itself; current names, as in the app) and the model
   components (`zotero.component_collection`: one subcollection per component of `components.yaml`, papers under their
   main and secondary components, not split by intent; papers on no component are not filed). The collections belong
   to the pipeline: each run makes them match (creates and deletes subcollections inside them, moves items between
@@ -199,8 +231,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   update the same items twice with stale versions. Writes are batched 50 items per request as partial updates (key, version, collections);
   items changed in Zotero meanwhile are refused by the API and left for the next run. Collections are deleted one at a
   time, since pyzotero's multi-delete sends an object's version where the API wants the library's. The planning
-  (`plan()`) is pure and tested; a rerun without changes writes nothing. Topic tree: 36 collections, 1013 items;
-  components: 16 collections, 445 items. The user id comes from the local zotero.sqlite when `zotero.library_id` is empty.
+  (`plan()`) is pure and tested; a rerun without changes writes nothing. Two-level tree (until December 2026): 36
+  collections, 1013 items; components: 16 collections, 445 items. The user id comes from the local zotero.sqlite when `zotero.library_id` is empty.
 - Step 4 caches embeddings by model and text (`data/work/4_embeddings/embedding_cache.npz`) and recomputes a facet only
   when its papers or summaries changed (a hash in the npz): a run without new papers takes seconds; embedding the
   library takes ~4 min on this machine's CPUs and ~30 min on 2 cores.
@@ -244,7 +276,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   level by level and opens any group into the next level. Esc or the path above the map goes back up in both;
   switching modes closes the open groups. The levels are
   chosen in order (none by default, so the facet's own tree splits from the top; until December 2026 topic, subtopic,
-  intent): labels (topic and subtopic from step 3c; from step
+  intent): labels (domain, topic, and subtopic from step 3c's primary; from step
   3b intent, new method main/besides/none, or kind of knowledge) and other facets' largest clusters
   among the open group's papers (e.g. goal, then the method tree inside each goal group); below them
   this facet's own tree splits further (named 2, 2.3, 2.3.1, ...). Intent is one verb per paper derived
@@ -299,7 +331,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   query; a paper's single best target let one target with a long tail take over (data and regime held 4-9 of the top
   10 for 'stochastic Cn2 model' and 'LES of the stable boundary layer'), and z-scores did the same.
 - Topics page (Map | Topics in the top bar, `web/src/components/TopicsView.tsx`): the topic tree as a folding sidebar
-  (topics, subtopics, paper counts, "Not assigned" for stale assignments;
+  (domains, topics, subtopics, counts of primary subtopics, "Not assigned" for stale assignments;
   on a phone a drawer that stays open while you pick, closed by "Show N papers")
   and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, or
   best match while searching; the top bar's search). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
@@ -307,10 +339,12 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Labels are shaded by kind, not by value, everywhere through one component
   (`web/src/components/Label.tsx`: the filter chips, the paper list's tags, the paper pop-up; the table's headers use
-  the same `--k-*` shades): a paper's subtopics and components are tags, one label each, main and secondary alike
-  (1-n, like Zotero collections; in a topic its subtopics drop the topic's name, the open subtopic is not repeated); intent teal, model component green, subtopic orchid, map group, terms and datasets grey.
+  the same `--k-*` shades): a paper's primary subtopic, its tags, and its components are tags, one label each
+  (`lib/topics.ts` `nodeTag`: short names, no domain, and nothing the open node already says; the open node is not
+  repeated); intent teal, model component green, subtopic orchid, map group, terms and datasets grey.
   The hues avoid the contribution roles' (`--role-*`: new here red-orange, modified here amber, evaluated steel blue),
-  the selection's orange and the accent purple. Per-value colors stay for coloring the map. Filters and grouping are in the URL. A subtopic also lists the papers that have it as a secondary subtopic, apart.
+  the selection's orange and the accent purple. Per-value colors stay for coloring the map. Filters and grouping are in the URL. A node lists the papers whose primary is in it, then those tagged with it or a
+  node below it, apart.
   "Paper list" on the map (a selected group of a distance cut, under its terms next to Split; the open group in the path
   bar) opens this page limited to that group's papers (`?set=<name>&papers=<ids>`, a banner with Back to the map and ×):
   the tree's counts then show how the group spreads over the topics. Clicking a paper opens the same
@@ -349,7 +383,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History
   API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,...>`
   (a slider move replaces the history entry instead of adding one),
-  `/topics[/<topic>[/<subtopic>]]`, and
+  `/topics[/<domain>[/<topic>[/<subtopic>]]]`, and
   `/paper/<attachment key>` for a paper's details. Every part is a lowercase slug (`web/src/lib/slug.ts`: 'Cn2 Profiling and
   Forecasting' -> `cn2-profiling-and-forecasting`; labels by name, e.g. `color=new-method`; facets by key, `data-and-regime`) and is
   found again by comparing slugs, so links with plain names or upper-case keys still work. Open groups are named by their short names and found
@@ -420,7 +454,7 @@ MCP (the app's assistant runs the tools in the UI server, which loads the librar
 default; `.mcp.json` registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
 headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
 `core/.../library.py` (papers.json with current topic names and components), so they show the same topics.
-Tools: `library_overview` (topic tree with counts, label counts, model components), `search_papers` (semantic, per facet,
+Tools: `library_overview` (topic tree with counts of primaries and of tags, label counts, model components by domain), `search_papers` (semantic, per facet,
 contribution or all, with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
 titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
 `compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to

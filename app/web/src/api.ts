@@ -5,7 +5,10 @@ export type Contribution = {
   evidence: string; new_method: string; method_is_main: boolean; knowledge: string; methods: MethodRole[];
 };
 export type Component = { main: string | null; secondary: string[]; about: string };  // step 3d; main null: no component
-export type Topic = { topic: string; subject: string; subtopic: string; secondary: string[]; fit: "good" | "partial" | "poor" };
+// step 3c: domain, topic ('Domain › Topic'), primary subtopic ('Domain › Topic › Subtopic'), up to three tags (paths at
+// any level), what the paper studies, whether its model forecasts or estimates, and how well the primary fits
+export type Topic = { domain: string; topic: string; subtopic: string; tags: string[]; subject: string;
+  time: "forecast" | "estimation" | "neither" | ""; fit: "good" | "partial" | "poor" };
 export type Paper = {
   title: string; byline: string; authors: string[]; year: number | null; venue: string | null; item_type: string | null;
   zotero_key: string; doi: string | null; facets: Record<string, string>; terms: string[];
@@ -19,6 +22,7 @@ export type ItemType = { key: string; name: string; count: number };
 // `short`: an optional name for tags (display only; '' or absent for none)
 export type TreeNode = { name: string; short?: string; definition: string };
 export type TreeTopic = TreeNode & { subtopics: TreeNode[] };
+export type TreeDomain = TreeNode & { topics: TreeTopic[] };
 
 export type Facet = {
   ids: string[];
@@ -35,8 +39,8 @@ export type Data = {
   facet_order: string[];
   facet_names: Record<string, string>;
   facets: Record<string, Facet>;
-  topic_tree: TreeTopic[] | null;
-  components: { name: string; definition: string }[] | null;  // components.yaml
+  topic_tree: TreeDomain[] | null;
+  components: { name: string; definition: string; domain: string }[] | null;  // components.yaml, grouped by domain
   papers: Record<string, Paper>;
   types: ItemType[];  // added on load, most common first
   aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search

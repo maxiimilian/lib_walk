@@ -29,7 +29,7 @@ import numpy as np
 from libwalk_core import bundle
 from libwalk_core.components import load_components
 from libwalk_core.library import FACETS, contribution_text, facet_text, load_library
-from libwalk_core.topic_tree import load_tree
+from libwalk_core.topic_tree import SEP, load_tree
 
 from .acronyms import build_acronyms, expand
 
@@ -56,7 +56,8 @@ INSTRUCTIONS = """\
 A personal Zotero library of ~1150 papers and books on atmospheric turbulence, boundary-layer \
 meteorology, optical propagation and machine learning for weather and climate. Each paper has an \
 LLM-written summary per facet (goal, method, datasets, data_and_regime, findings), a bge-m3 embedding \
-of each facet summary, a topic and subtopic from a hand-kept topic tree, and a contribution label: \
+of each facet summary, a place in a hand-kept topic tree of domains, topics, and subtopics (a primary \
+subtopic, what the paper advances, and up to three tags, like Zotero collections), and a contribution label: \
 whether it proposes a new method (as main contribution, besides other results, or none), the kind of \
 knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used); what a \
 paper contributes is embedded too. A \
@@ -163,6 +164,8 @@ def brief(paper_id: str, score: float | None = None, facet: str | None = None) -
         out["score"] = round(float(score), 3)
     if t:
         out["subtopic"] = t["subtopic"]
+        if t["tags"]:
+            out["tags"] = t["tags"]
     if (k := p.get("component")) and k["main"]:
         out["component"] = k["main"] + "".join(f"; also {x}" for x in k["secondary"])
     if c:
@@ -194,7 +197,7 @@ def keep(p: dict, topic: str | None, new_method: NewMethod | None, knowledge: Kn
             return False
     if topic:
         t = p.get("topic")
-        if not t or topic.lower() not in t["subtopic"].lower():
+        if not t or not any(topic.lower() in x.lower() for x in [t["subtopic"], *t["tags"]]):
             return False
     if new_method:
         label = new_method_label(p)
@@ -256,26 +259,32 @@ def ranked(target: str, query: np.ndarray, top_k: int, filters: dict, exclude: s
 # ---------- tools ----------
 @mcp.tool(annotations=READ_ONLY)
 def library_overview() -> dict:
-    """The library at a glance: facets, the topic tree with definitions and paper counts, the counts of
-    each contribution label, and the model components with paper counts. Call this first to learn the
-    topic and component names used as filters."""
-    sub = Counter(p["topic"]["subtopic"] for p in papers.values() if p.get("topic"))
+    """The library at a glance: facets, the topic tree (domains, topics, subtopics) with definitions and
+    paper counts ('papers': primary subtopic there or below; 'tagged': tagged with that very node), the
+    counts of each contribution label, and the model components (grouped by domain) with paper counts. Call
+    this first to learn the topic and component names used as filters."""
+    primary = Counter(p["topic"]["subtopic"] for p in papers.values() if p.get("topic"))
+    tagged = Counter(x for p in papers.values() if p.get("topic") for x in p["topic"]["tags"])
     tree = load_tree() or []
+    under = lambda path: sum(n for k, n in primary.items() if k == path or k.startswith(path + SEP))
     return {
         "papers": len(papers),
         "item_types": dict(Counter(p.get("item_type") for p in papers.values()).most_common()),
         "facets": {f: {"description": FACET_INFO[f], "papers": len(ids[f])} for f in FACETS if f in emb},
         "contribution_index": {"description": CONTRIBUTION_INFO, "papers": len(ids.get("contribution", []))},
         "topic_tree": [{
-            "topic": t["name"], "definition": t["definition"],
-            "papers": sum(sub[t["name"] + " › " + s["name"]] for s in t["subtopics"]),
-            "subtopics": [{"subtopic": t["name"] + " › " + s["name"], "definition": s["definition"],
-                           "papers": sub[t["name"] + " › " + s["name"]]} for s in t["subtopics"]],
-        } for t in tree],
+            "domain": d["name"], "definition": d["definition"], "papers": under(d["name"]), "tagged": tagged[d["name"]],
+            "topics": [{
+                "topic": (tp := d["name"] + SEP + t["name"]), "definition": t["definition"], "papers": under(tp),
+                "tagged": tagged[tp],
+                "subtopics": [{"subtopic": (sp := tp + SEP + s["name"]), "definition": s["definition"],
+                               "papers": primary[sp], "tagged": tagged[sp]} for s in t["subtopics"]],
+            } for t in d["topics"]],
+        } for d in tree],
         "new_method": dict(Counter(new_method_label(p) for p in papers.values() if p.get("contribution"))),
         "knowledge": dict(Counter(p["contribution"]["knowledge"] for p in papers.values() if p.get("contribution"))),
         "model_components": [{
-            "component": k["name"], "definition": k["definition"],
+            "component": k["name"], "domain": k["domain"], "definition": k["definition"],
             "papers_main": sum((p.get("component") or {}).get("main") == k["name"] for p in papers.values()),
             "papers_any": sum(k["name"] in [(p.get("component") or {}).get("main"), *(p.get("component") or {}).get("secondary", [])]
                               for p in papers.values()),
@@ -294,7 +303,8 @@ def search_papers(query: str, facet: Target = "goal", top_k: int = 10, expand_ac
     it. 'all' ranks each paper by its best facet or contribution (named in 'matched'). Each result has its
     score, its percentile among all paper pairs of the facet (above ~99 is very close) and the facet summary.
 
-    Filters: topic matches any part of 'Topic › Subtopic' (case-insensitive); component matches any
+    Filters: topic matches any part of a paper's primary subtopic or tags ('Domain › Topic › Subtopic',
+    case-insensitive); component matches any
     part of a model component's name, main or secondary (e.g. 'microphysics', 'turbulence'); new_method
     'main', 'besides', 'none' or 'any' (main or besides); knowledge; publication years.
     With expand_acronyms, acronyms in the query are written out as the summaries do ('LES' ->
@@ -344,8 +354,8 @@ def find_papers(text: str = "", topic: str | None = None, new_method: NewMethod 
 @mcp.tool(annotations=READ_ONLY)
 def get_paper(paper_id: str) -> dict:
     """One paper's full record: Zotero metadata, the summary of every facet, named datasets, its
-    vocabulary terms, topic (subtopic, secondary subtopics, how well it fits, its subject in a few
-    words), model component (main, up to two more, what part of a model it works on) and contribution (new
+    vocabulary terms, topic (domain, topic, primary subtopic, up to three tags anywhere in the tree,
+    how well the primary fits, its subject in a few words, whether its model forecasts or estimates), model component (main, up to two more, what part of a model it works on) and contribution (new
     method, whether it is the main contribution, kind of knowledge, role of each main method, and the
     sentence the label rests on). paper_id is an attachment key or a
     Zotero item key."""

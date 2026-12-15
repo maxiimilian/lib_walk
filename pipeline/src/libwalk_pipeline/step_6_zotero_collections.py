@@ -1,8 +1,9 @@
 """Step 6: Mirror the topic tree and the model components as collections in Zotero, through the web API (zotero_api.py).
 
-- zotero.topic_collection: a subcollection per topic and, inside it, one per subtopic, holding each paper's parent
-  item under its subtopic (step 3c, current names as in the app) and, with zotero.include_secondary, its secondary
-  subtopics as well.
+- zotero.topic_collection: the topic tree as collections, a subcollection per domain, inside it one per topic, and
+  inside that one per subtopic, holding each paper's parent item under its primary subtopic (step 3c, current names
+  as in the app) and, with zotero.include_secondary, under its tags as well, which can be a domain's or a topic's
+  collection.
 - zotero.component_collection: a subcollection per model component (components.yaml), holding the papers that work on
   it (step 3d, main and secondary component). Papers on no component are not filed.
 
@@ -28,8 +29,8 @@ from libwalk_core.topic_tree import SEP, load_tree
 
 @dataclass
 class Mirror:
-    """A managed top-level collection: its name, the tree of collections inside it ({name, children}; items go in the
-    leaves), and each item's leaves as paths below it ('Topic › Subtopic')."""
+    """A managed top-level collection: its name, the tree of collections inside it ({name, children}), and each item's
+    collections as paths below it ('Domain', 'Domain › Topic', 'Domain › Topic › Subtopic'; items can go anywhere)."""
     name: str
     tree: list[dict]
     wanted: dict[str, set[str]]
@@ -83,8 +84,7 @@ def plan(mirrors: list[Mirror], colls: list[dict], items: list[dict]) -> Plan:
         while stack:
             path, n = stack.pop()
             here = path + SEP + n["name"]
-            if not n["children"]:
-                labels.add(here)
+            labels.add(here)
             stack += [(here, c) for c in n["children"]]
         for item, labs in m.wanted.items():
             wanted.setdefault(item, set()).update(m.name + SEP + lab for lab in labs)
@@ -107,20 +107,22 @@ def plan(mirrors: list[Mirror], colls: list[dict], items: list[dict]) -> Plan:
 
 
 def mirrors() -> list[Mirror]:
-    """The topic tree and the model components, with each parent item's leaves (chapters of one book may differ)."""
+    """The topic tree and the model components, with each parent item's collections (chapters of one book may differ)."""
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
     parent = {i: p["zotero_key"] for i, p in papers.items() if p.get("item_type")}  # others are not in the database
     topics, components = {}, {}
     for i, t in current_topics(read_labels(TOPIC_DIR)).items():
         if i in parent:
-            topics.setdefault(parent[i], set()).update({t["subtopic"], *(t["secondary"] if cfg.zotero.include_secondary else [])})
+            topics.setdefault(parent[i], set()).update({t["subtopic"], *(t["tags"] if cfg.zotero.include_secondary else [])})
     for i, k in current_components(read_labels(COMPONENT_DIR)).items():
         if i in parent and k["main"]:
             components.setdefault(parent[i], set()).update([k["main"], *k["secondary"]])
     out = []
     if tree := load_tree():
+        leaf = lambda x: {"name": x["name"], "children": []}
         out.append(Mirror(cfg.zotero.topic_collection,
-                          [{"name": t["name"], "children": [{"name": s["name"], "children": []} for s in t["subtopics"]]} for t in tree],
+                          [{"name": d["name"], "children": [{"name": t["name"], "children": [leaf(s) for s in t["subtopics"]]}
+                                                             for t in d["topics"]]} for d in tree],
                           topics))
     if comps := load_components():
         out.append(Mirror(cfg.zotero.component_collection, [{"name": c["name"], "children": []} for c in comps], components))

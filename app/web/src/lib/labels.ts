@@ -37,19 +37,27 @@ const KNOWLEDGE = ["methods", "understanding", "data", "review", "documentation"
 export function buildLabels(D: Pick<Data, "topic_tree" | "components">): Labels {
   const L: Labels = {}, tree = D.topic_tree;
   if (tree) {
-    const subs = tree.flatMap(t => t.subtopics.map(s => ({ t, s })));
-    const full = subs.map(({ t, s }) => `${t.name} › ${s.name}`);
+    const topics = tree.flatMap(d => d.topics.map(t => ({ d, t })));
+    const subs = topics.flatMap(({ d, t }) => t.subtopics.map(s => ({ d, t, s })));
+    const topicPaths = topics.map(({ d, t }) => `${d.name} › ${t.name}`);
+    const subPaths = subs.map(({ d, t, s }) => `${d.name} › ${t.name} › ${s.name}`);
+    L["@domain"] = {
+      name: "Domain",
+      help: "The top level of your topic tree (Atmosphere, Optics, Space, Methods, ...), from each paper's primary subtopic. Assigned by step 3c.",
+      cats: tree.map((d, j) => cat(d.name, color(j), d.definition, d.short || d.name)),
+      of: p => (p.topic ? tree.findIndex(d => d.name === p.topic!.domain) : -1),
+    };
     L["@topic"] = {
       name: "Topic",
-      help: "The top level of your topic tree: what a paper studies. Assigned by step 3c.",
-      cats: tree.map((t, j) => cat(t.name, color(j), t.definition)),
-      of: p => (p.topic ? tree.findIndex(t => t.name === p.topic!.topic) : -1),
+      help: "The second level of your topic tree, from each paper's primary subtopic: what a paper studies. Assigned by step 3c.",
+      cats: topics.map(({ t }, j) => cat(t.name, color(j), t.definition, t.short || t.name)),
+      of: p => (p.topic ? topicPaths.indexOf(p.topic.topic) : -1),
     };
     L["@subtopic"] = {
       name: "Subtopic",
-      help: "The second level of your topic tree. Each paper has one main subtopic.",
-      cats: subs.map(({ s }, j) => cat(full[j], color(j), s.definition, s.name)),
-      of: p => (p.topic ? full.indexOf(p.topic.subtopic) : -1),
+      help: "The third level of your topic tree. Each paper has one primary subtopic, what it advances; its tags are not used here.",
+      cats: subs.map(({ t, s }, j) => cat(`${t.name} › ${s.name}`, color(j), s.definition, s.short || s.name)),
+      of: p => (p.topic ? subPaths.indexOf(p.topic.subtopic) : -1),
     };
   }
   if (D.components) {

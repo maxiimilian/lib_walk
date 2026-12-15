@@ -27,6 +27,9 @@ from pydantic import BaseModel
 from .config import SETTINGS, cfg, secret
 
 PROVIDERS = ("local", "openrouter")
+# The house style (CLAUDE.md, Conventions), for every prompt whose answer people read. Not in step 2's prompts (they key
+# its caches) nor the group names' (its cache would reset).
+STYLE = "Style of everything you write: 'and', never '&', and the Oxford comma in lists of three or more (a, b, and c)."
 REASONING_HEADROOM = 8192
 PROBE_TTL = 30  # seconds an answer to "is the server up?" is kept
 

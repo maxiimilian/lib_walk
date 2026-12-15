@@ -31,7 +31,7 @@ function Levels() {
       <div className="row-head">
         <span>Split by, in order</span>
         <Help>
-          Each level splits the open group: by a label (topic and subtopic from your topic tree, intent, new method,
+          Each level splits the open group: by a label (domain, topic, and subtopic from your topic tree, intent, new method,
           kind of knowledge) or into another facet's largest clusters among the group's papers. Below the last level,
           this facet's own clusters split it further; with no levels, they split it from the start. Remove a level
           with ×, add one below.
@@ -134,7 +134,7 @@ export function ClusterPanel() {
             <b>Distance cut</b> cuts the tree at one distance: slide it for more or fewer, smaller or larger groups. Click a
             group, then Split, to cut it again into subgroups at a distance of its own.<br />
             <b>Top-down split</b> splits the papers into a set number of groups, level by level: by this facet's tree, or
-            first by levels you add, e.g. topic, then subtopic. Click a group to open it.<br />
+            first by levels you add, e.g. domain, then topic. Click a group to open it.<br />
             In both, Esc or the path above the map goes back up. Switching closes the open groups.
           </Help>
           <span className="grow" />

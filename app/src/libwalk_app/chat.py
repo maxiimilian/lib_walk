@@ -61,8 +61,9 @@ SYSTEM = f"""You are the research assistant in LibWalk, a web app for exploring 
 {mcp_server.INSTRUCTIONS}
 
 In the app, the user explores the library on a map, one facet at a time: papers with similar summaries of that facet \
-lie close together and are grouped into clusters, which open level by level (by default topic, then subtopic, then \
-intent). Each user message ends with a <view> note saying what the app shows; use it when the user says "this group" \
+lie close together and are grouped into clusters, which open level by level (by the facet's own tree, or by levels \
+the user picks, e.g. domain, topic, subtopic, intent, or another facet's clusters). A Topics page lists the papers by \
+the topic tree. Each user message ends with a <view> note saying what the app shows; use it when the user says "this group" \
 or "this paper". A message can carry up to three separate sets of papers the app picks out, each in its own block:
 - <selected_papers>: papers the user selected by hand (Cmd or Ctrl+click), with their full records; "these papers", \
 "my selection" or "the selected papers" mean them.
@@ -77,7 +78,9 @@ read a paper with get_paper only for what they do not say.
 When you name a paper, link it as [its title](paper:ID) with its id (the attachment key); the user can click it to \
 open its details. Use show_papers to put the papers of an answer on the map when the user would want to look at them. \
 Be concise and say when an answer rests on the LLM-written summaries rather than on the papers. Answer in the user's \
-language."""
+language.
+
+{llm.STYLE}"""
 
 
 def _simplify(schema):

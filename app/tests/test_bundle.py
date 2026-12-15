@@ -13,8 +13,8 @@ def write_bundle(at, created: str):
     paper = {"title": "Fog", "authors": [], "terms": {"goals": [], "methods": [], "data_regimes": []},
              "goal": "Radiation fog (RF) onset.", "contribution": None}
     (at / bundle.PAPERS).write_text(json.dumps({"A": paper, "B": {**paper, "title": "Mist"}}))
-    (at / bundle.TOPICS).write_text(json.dumps({"A": {"tree": "t", "subtopic": "Fog › Radiation fog", "subject": "",
-                                                       "fit": "good", "secondary": []}}))
+    (at / bundle.TOPICS).write_text(json.dumps({"A": {"tree": "t", "primary": "Air › Fog › Radiation fog", "subject": "",
+                                                       "fit": "good", "tags": [], "time": "neither"}}))
     (at / bundle.COMPONENTS).write_text("{}")
     np.savez(bundle.embedding_path("goal", at), ids=np.array(["A", "B"]), embedding=np.eye(2, dtype=np.float32))
     (at / bundle.MANIFEST).write_text(json.dumps({"created": created}))
@@ -22,7 +22,7 @@ def write_bundle(at, created: str):
 
 def test_load_and_reload(monkeypatch, tmp_path):
     tree = tmp_path / "topic_tree.yaml"
-    tree.write_text("- name: Fog\n  subtopics:\n  - name: Radiation fog\n    definition: x\n")
+    tree.write_text("- name: Air\n  topics:\n  - name: Fog\n    subtopics:\n    - name: Radiation fog\n      definition: x\n")
     for module, name in [(topic_tree, "TREE_PATH"), (mcp_server, "TOPIC_TREE_PATH")]:
         monkeypatch.setattr(module, name, tree)
     for module, name, path in [(components, "COMPONENTS_PATH", "none.yaml"), (library, "RENAMES_PATH", "none.json"),
@@ -35,7 +35,7 @@ def test_load_and_reload(monkeypatch, tmp_path):
     monkeypatch.setattr(bundle, "BUNDLE_DIR", link)
 
     mcp_server.load()
-    assert set(mcp_server.papers) == {"A", "B"} and mcp_server.papers["A"]["topic"]["subtopic"] == "Fog › Radiation fog"
+    assert set(mcp_server.papers) == {"A", "B"} and mcp_server.papers["A"]["topic"]["subtopic"] == "Air › Fog › Radiation fog"
     assert mcp_server.papers["B"]["topic"] is None and mcp_server.row["goal"] == {"A": 0, "B": 1}
     assert mcp_server.acronyms.get("RF") == "Radiation fog"
     loaded = mcp_server.version

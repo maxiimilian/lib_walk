@@ -3,10 +3,9 @@
 //   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,..>]
 //                             mode: flat (distance cut) or drill (top-down split); cut: a distance cut's distance per
 //                             level, the whole map's first (empty: the one last set there in this browser, else the default)
-//   /topics[/<topic>[/<subtopic>]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
+//   /topics[/<domain>[/<topic>[/<subtopic>]]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
 //                    [&set=<name>&papers=<id,id,..>]  only these papers (a group of the map, "Paper list")
-//   /tree                     the editor of the topic tree
 //   /status                   the library's status: the pipeline's progress, missing PDFs, likely duplicates
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key

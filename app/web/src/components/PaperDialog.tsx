@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel } from "../lib/clusterNames";
 import { intentOf } from "../lib/labels";
-import { subtopicTag } from "../lib/topics";
+import { nodeTag } from "../lib/topics";
 import { closePaper } from "../router";
 import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
 import { Help } from "./Help";
@@ -47,8 +47,10 @@ export function PaperDialog() {
                   {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}
                 </Label>
               )}
-              {t && [t.subtopic, ...t.secondary].map((x, i) => (
-                <Label key={x} kind="topic" large title={`Subtopic: ${x}`}>{subtopicTag(s.D!.topic_tree, x)}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}</Label>
+              {t && [t.subtopic, ...t.tags].map((x, i) => (
+                <Label key={x} kind="topic" large title={`${i ? "Tag" : "Primary subtopic, what it advances"}: ${x}`}>
+                  {nodeTag(s.D!.topic_tree, x)}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}
+                </Label>
               ))}
               {p.component?.main && [p.component.main, ...p.component.secondary].map(x => (
                 <Label key={x} kind="comp" large title={`Model component: ${p.component!.about}`}>{x}</Label>
