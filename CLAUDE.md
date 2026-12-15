@@ -431,7 +431,8 @@ labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm
 tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
 `paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
 `mcp_server.py`, `chat.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
-other, and the app imports nothing of the pipeline. Each project has its own `tests/` for the pure logic: `uv run
+other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
+the root README.md sets up the machines) and its own `tests/` for the pure logic: `uv run
 --with pytest pytest -q tests` in each (pytest is not a dependency, since `uv add` once broke the venv).
 
 ## Configuration

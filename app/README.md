@@ -1,0 +1,49 @@
+# libwalk-app
+
+The web app and the MCP server. Both read the bundle the pipeline builds (`data/bundle`) and the hand-kept lists
+(`data/curated/`), and reload within seconds when either changes. No GPU needed; torch comes in its CPU build.
+
+- `libwalk-server` (`server.py`): the UI and its API on `server.host:port` (8050). Map of each facet's clusters, topic
+  tree with filters, status page, and an assistant (`chat.py`) that uses the MCP tools with the LLM picked in its
+  panel (any under `llms` in the config). Writes only to `data/app/` (saved clusters, cached group names) and, when
+  asked, to `data/curated/not_duplicates.yaml` and Zotero collections.
+- `libwalk-mcp` (`mcp_server.py`): the library's search tools for other LLM clients, over stdio (`.mcp.json` registers
+  it for Claude Code) or `--http` on `mcp.host:port` (8060).
+- `web/`: the UI, React + TypeScript + Vite; build it after every change.
+
+```bash
+uv sync
+(cd web && npm ci && npm run build)            # the UI into web/dist
+uv run libwalk-server
+uv run libwalk-mcp --http
+(cd web && npm run dev)                        # the UI with live reload on :5173, API from :8050
+```
+
+Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `ZOTERO_API_KEY` (the Project menu, adding papers to a
+project), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`).
+
+## On a server, in Docker
+
+`compose.yml` and `Dockerfile` (built from the repository's root; the image builds the UI itself) run both servers
+with the `vps` profile. The checkout's `data/` and `config/` are mounted, so a bundle `lw push` sends shows at once.
+Settings in `app/.env` (not committed):
+
+```bash
+UI_BIND=127.0.0.1                 # where a reverse proxy reaches the UI
+MCP_BIND=100.x.y.z                # the server's Tailscale address
+HOST_UID=1000
+HOST_GID=1000
+OPENROUTER_API_KEY=...
+ZOTERO_API_KEY=...
+ZC_CONFIG=local                   # optional: a config/local.yaml with `extends: vps` and your own settings
+```
+
+```bash
+docker compose -f app/compose.yml up -d --build
+```
+
+## Tests
+
+```bash
+uv run --with pytest pytest -q tests
+```
