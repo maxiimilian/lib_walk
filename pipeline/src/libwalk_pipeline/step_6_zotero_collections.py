@@ -26,6 +26,8 @@ from libwalk_core.config import COMPONENT_DIR, PAPERS_PATH, TOPIC_DIR, cfg
 from libwalk_core.library import current_topics, read_labels
 from libwalk_core.topic_tree import SEP, load_tree
 
+from .ignored import ignored
+
 
 @dataclass
 class Mirror:
@@ -109,7 +111,9 @@ def plan(mirrors: list[Mirror], colls: list[dict], items: list[dict]) -> Plan:
 def mirrors() -> list[Mirror]:
     """The topic tree and the model components, with each parent item's collections (chapters of one book may differ)."""
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
-    parent = {i: p["zotero_key"] for i, p in papers.items() if p.get("item_type")}  # others are not in the database
+    skip = ignored()
+    # papers without an item type are not in the database
+    parent = {i: p["zotero_key"] for i, p in papers.items() if p.get("item_type") and i not in skip}
     topics, components = {}, {}
     for i, t in current_topics(read_labels(TOPIC_DIR)).items():
         if i in parent:

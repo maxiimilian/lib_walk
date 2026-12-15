@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from tqdm import tqdm
 
 from libwalk_core import llm
+from .ignored import papers_in
 from .paper_text import TooLittleText, cut_tokens, paper_body
 
 # Of the (already truncated) paper, keep this many tokens from the start and from the end. The full
@@ -103,7 +104,7 @@ def label_paper(text_path: Path) -> Contribution:
 
 def main(limit: int | None = None) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    pending = [p for p in sorted(INPUT_DIR.glob("*.json")) if not (OUTPUT_DIR / f"{p.stem}.json").exists()]
+    pending = [p for p in papers_in(INPUT_DIR) if not (OUTPUT_DIR / f"{p.stem}.json").exists()]
     pending = pending[:limit]
     if not pending:
         print("No new papers to label.")

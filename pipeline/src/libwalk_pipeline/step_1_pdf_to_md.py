@@ -27,6 +27,7 @@ from tqdm import tqdm
 
 from libwalk_core.config import DOCLING_DIR as OUTPUT_DIR, TEXT_DIR, cfg, paper_key, pdf_files
 
+from .ignored import ignored
 from .paper_text import DOC_SUFFIX, doc_key, save_text, write_document
 from .zotero_db import load_metadata
 
@@ -44,8 +45,8 @@ Job = tuple[str, Path, str | None]  # (attachment key, file, PDF member of a zip
 
 def pending_jobs(limit: int | None) -> list[Job]:
     """Every file paths.pdfs matches whose key has neither a text file (converted here or elsewhere) nor a converted
-    document; the first file of each key."""
-    jobs, seen = [], set()
+    document; the first file of each key. Without the ignored ones (data/curated/ignore.txt)."""
+    jobs, seen = [], ignored()
     for path in pdf_files():
         key = paper_key(path)
         if key in seen or (TEXT_DIR / f"{key}.json").exists() or (OUTPUT_DIR / f"{key}{DOC_SUFFIX}").exists():
@@ -108,8 +109,9 @@ def save(key: str, document) -> None:
 
 def missing_texts() -> list[Path]:
     """Documents converted before the text files existed (or whose text file was lost)."""
+    skip = ignored()
     return [p for p in sorted(OUTPUT_DIR.glob(f"*{DOC_SUFFIX}"))
-            if not (TEXT_DIR / f"{doc_key(p)}.json").exists()]
+            if doc_key(p) not in skip and not (TEXT_DIR / f"{doc_key(p)}.json").exists()]
 
 
 def save_missing_texts() -> None:

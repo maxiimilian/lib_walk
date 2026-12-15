@@ -25,7 +25,8 @@ UMAP or CUDA, and torch only in its CPU build.
 
 ```
 data/
-  curated/   the hand-kept lists: topic_tree.yaml, components.yaml, not_duplicates.yaml, renames.json (in git)
+  curated/   the hand-kept lists: topic_tree.yaml, components.yaml, not_duplicates.yaml, renames.json,
+             ignore.txt (in git)
   local/     stays on this machine: webdav/ (a copy of the Zotero WebDAV storage), zotero.sqlite, 1_docling/ (compressed)
   work/      the pipeline's state, by step: 0_zotero.json, 1_text/, 2_vocab/, 3_summaries/, ..., 4_embeddings/
   bundles/   what the app reads, by build time; bundle -> bundles/<the one in use>

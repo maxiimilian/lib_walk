@@ -19,6 +19,7 @@ from scipy.spatial.distance import squareform
 from umap import UMAP
 
 from libwalk_core.library import FACETS, contribution_text, current_topics, facet_text, in_facet, read_labels
+from .ignored import papers_in
 from .paper_text import guess_title
 from libwalk_core.topic_tree import load_tree
 from .zotero_db import load_metadata, uses_api_copy
@@ -110,7 +111,7 @@ def inputs_hash(ids: list[str], emb: np.ndarray) -> str:
 
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    summary_paths = sorted(INPUT_DIR.glob("*.json"))
+    summary_paths = papers_in(INPUT_DIR)
     if len(summary_paths) <= CLUSTER_DIMS + 1:
         print(f"Only {len(summary_paths)} summaries, too few for UMAP. Run step 3 first.")
         return

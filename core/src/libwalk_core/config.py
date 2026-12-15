@@ -139,13 +139,14 @@ if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
 #   app/      what the app writes: saved clusters, cached group names
 DATA_DIR = _path(cfg.paths.data_dir)
 
-# Kept by hand: the topic tree (step 3c), the model components (step 3d), subtopic renames since step 3c ran, and groups
-# the status page marked as not duplicates.
+# Kept by hand: the topic tree (step 3c), the model components (step 3d), subtopic renames since step 3c ran, groups
+# the status page marked as not duplicates, and the PDFs every step leaves out.
 CURATED_DIR = ROOT / "data" / "curated"
 TOPIC_TREE_PATH = CURATED_DIR / "topic_tree.yaml"
 COMPONENTS_PATH = CURATED_DIR / "components.yaml"
 RENAMES_PATH = CURATED_DIR / "renames.json"
 NOT_DUPLICATES_PATH = CURATED_DIR / "not_duplicates.yaml"
+IGNORE_PATH = CURATED_DIR / "ignore.txt"
 
 LOCAL_DIR = DATA_DIR / "local"
 ZOTERO_DB = _path(cfg.paths.zotero_db)

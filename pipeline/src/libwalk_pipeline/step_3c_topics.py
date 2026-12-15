@@ -30,6 +30,7 @@ from tqdm import tqdm
 
 from libwalk_core.config import CONTRIBUTION_DIR, EMBED_DIR, PAPERS_PATH, SUMMARY_DIR, TEXT_DIR, TOPIC_DIR as OUTPUT_DIR
 from libwalk_core import llm
+from .ignored import papers_in
 from .paper_text import guess_title
 from libwalk_core.topic_tree import SEP, TREE_HEADER, TREE_PATH, format_tree, labels, load_tree, nodes, tree_hash
 from .zotero_db import load_metadata
@@ -226,7 +227,7 @@ def main(draft: bool, limit: int | None = None) -> None:
     version, model = tree_hash(domains), assignment_model(domains)
     system = system_prompt(domains, model)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    pending = [p for p in sorted(SUMMARY_DIR.glob("*.json")) if not is_current(OUTPUT_DIR / p.name, version)]
+    pending = [p for p in papers_in(SUMMARY_DIR) if not is_current(OUTPUT_DIR / p.name, version)]
     pending = pending[:limit]
     if not pending:
         print("All papers are assigned to the current tree.")

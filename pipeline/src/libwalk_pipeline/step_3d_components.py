@@ -21,6 +21,7 @@ from tqdm import tqdm
 from libwalk_core.components import COMPONENTS_PATH, components_hash, flat, load_groups
 from libwalk_core.config import COMPONENT_DIR as OUTPUT_DIR, CONTRIBUTION_DIR, SUMMARY_DIR, TEXT_DIR
 from libwalk_core import llm
+from .ignored import papers_in
 from .paper_text import guess_title
 from .zotero_db import load_metadata
 
@@ -100,7 +101,7 @@ def main(limit: int | None = None) -> None:
     version, model = components_hash(components), label_model(components)
     system = system_prompt(groups, model)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    pending = [p for p in sorted(SUMMARY_DIR.glob("*.json")) if not is_current(OUTPUT_DIR / p.name, version)]
+    pending = [p for p in papers_in(SUMMARY_DIR) if not is_current(OUTPUT_DIR / p.name, version)]
     pending = pending[:limit]
     if not pending:
         print("All papers are labelled with the current components.")

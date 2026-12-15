@@ -72,12 +72,16 @@ only, one facet at a time, tuned by hand in an interactive UI.
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
 - The hand-kept lists live in `data/curated/`, in git (only they of `data/`), so edits show as diffs: `topic_tree.yaml`,
-  `components.yaml`, `renames.json` and `not_duplicates.yaml`. They are edited where the app runs and committed there;
+  `components.yaml`, `renames.json`, `not_duplicates.yaml`, and `ignore.txt`. They are edited where the app runs and committed there;
   `lw pull`/`lw push` carry them between machines, the newer file winning. (Before December 2026 they sat first in
   `data/` with the pipeline's outputs, then in `curated/` at the top of the repository.)
   YAML (`yaml_io.py`): lists of entries with `name` and `definition` (domains with `topics`, topics with `subtopics`;
   components grouped under domains), definitions written as folded blocks (`>-`), where colons, quotes, and '#' need no
   escaping. They were Markdown outlines (`## Topic`, `- Name: definition`) until December 2026.
+- `data/curated/ignore.txt` (`pipeline/.../ignored.py`): attachment keys every step leaves out, one per line, comments
+  after `#`. Steps list their papers with `papers_in()`; step 1, step 6, and the status check `ignored()`. A line that is
+  not one key stops the step. Existing outputs stay in `data/work/`, so removing a line brings the paper back; the app
+  follows after step 4 and a bundle. Plain text rather than YAML, where a key like `2345E678` would read as a number.
 - Zotero metadata comes from the live library through the web API: step 0 keeps a copy (`data/work/0_zotero.json`)
   that `zotero_db.load_metadata()` reads (`zotero.metadata = "api"`). A copied zotero.sqlite fell behind within days
   (one paper and its PDF missing after five days); `"sqlite"` (`paths.zotero_db`) remains for a machine with Zotero
@@ -527,11 +531,11 @@ uv run lw run                                                     # steps 0-4 an
 uv run lw run --from 3 --pull workstation --push vps              # with a pull before and a push after
 uv run lw pull workstation [curated work bundle]                  # from a remote (all three by default); lw push alike
 uv run lw bundles [vps]                                           # the bundles here or there, the one in use marked
+uv run lw step 1 --dry-run                                        # the new PDFs a run would convert
 uv run lw step 3 --limit 20                                       # one step on its own
 ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (Qwen on OpenRouter)
 uv run lw step 3c --draft                                         # a first topic tree
 uv run lw step 6 --dry-run                                        # the topic tree as a Zotero collection
-uv run lw step 1 --dry-run                                        # the new PDFs a run would convert
 CUDA_VISIBLE_DEVICES="" uv run lw step 4                          # on CPU while Qwen fills GPU 2
 uv run lw bundle                                                  # the bundle for a local app
 # in app/

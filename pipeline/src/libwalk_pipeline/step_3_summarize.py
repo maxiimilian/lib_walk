@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from tqdm import tqdm
 
 from libwalk_core import llm
+from .ignored import papers_in
 from .paper_text import TooLittleText, paper_body
 from .vocabulary import entry_lookup
 
@@ -149,7 +150,7 @@ def main(limit: int | None = None) -> None:
     paper_vocab = load_paper_vocab()
 
     pending = []
-    for p in sorted(INPUT_DIR.glob("*.json")):
+    for p in papers_in(INPUT_DIR):
         if (OUTPUT_DIR / f"{p.stem}.json").exists():
             continue
         if p.stem not in paper_vocab:

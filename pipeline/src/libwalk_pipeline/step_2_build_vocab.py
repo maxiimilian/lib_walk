@@ -21,6 +21,7 @@ from sklearn.cluster import AgglomerativeClustering
 from tqdm import tqdm
 
 from libwalk_core import llm
+from .ignored import ignored, papers_in
 from .paper_text import markdown
 from .vocabulary import entry_lookup, norm, spelling_key
 
@@ -358,7 +359,7 @@ def main(rebuild: bool = False) -> None:
         json.loads(CANON_CACHE_PATH.read_text(encoding="utf-8")) if CANON_CACHE_PATH.exists() else {}
     )
 
-    pending = [p for p in sorted(INPUT_DIR.glob("*.json")) if p.stem not in cache]
+    pending = [p for p in papers_in(INPUT_DIR) if p.stem not in cache]
     new = []
     if pending:
         with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
@@ -375,6 +376,8 @@ def main(rebuild: bool = False) -> None:
                     save_json(CACHE_PATH, cache)
         save_json(CACHE_PATH, cache)
 
+    skip = ignored()  # their terms stay in the file, but not in the vocabulary
+    cache = {k: v for k, v in cache.items() if k not in skip}
     if VOCAB_PATH.exists() and not rebuild:
         lookup = entry_lookup(json.loads(VOCAB_PATH.read_text(encoding="utf-8"))["entries"])
         library = coverage(list(cache.values()), lookup)

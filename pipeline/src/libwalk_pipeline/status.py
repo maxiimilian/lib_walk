@@ -5,7 +5,7 @@ bundle (status.json); the app adds the duplicates.
 Every PDF attachment of a Zotero item (step 0's copy of the library) is listed under the first step it still lacks:
 its file (paths.pdfs), the converted document (step 1), enough text, the vocabulary terms (step 2), the summary (step 3),
 the contribution (3b), the topic (3c, for the current tree), the model component (3d, for the current list), and a
-place on the map (step 4).
+place on the map (step 4). PDFs in data/curated/ignore.txt are left out.
 """
 
 from collections import defaultdict
@@ -17,6 +17,7 @@ from libwalk_core.config import (COMPONENT_DIR, CONTRIBUTION_DIR, PAPERS_PATH, S
                                  TOPIC_DIR, ZOTERO_CACHE_PATH, paper_key, pdf_files)
 from libwalk_core.library import current_topics, read_labels
 
+from .ignored import ignored
 from .paper_text import MIN_CHARS, is_reference_list, markdown, without_references
 
 # Item types that seldom come with a PDF; listed apart among the items without one
@@ -71,6 +72,9 @@ def pipeline_status() -> dict:
     parents = {k: v for k, v in items.items() if v["type"] not in ("attachment", "note") and not v["trashed"]}
     pdfs = {k: v for k, v in items.items() if v["type"] == "attachment" and not v["trashed"] and v.get("parent") in parents
             and (v.get("content_type") == "application/pdf" or (v.get("file") or "").lower().endswith(".pdf"))}
+    with_pdf = {a["parent"] for a in pdfs.values()}  # also items whose PDF is ignored
+    skip = ignored()
+    pdfs = {k: v for k, v in pdfs.items() if k not in skip}
     files = {}
     for path in pdf_files():
         files.setdefault(paper_key(path), path)
@@ -100,7 +104,6 @@ def pipeline_status() -> dict:
                 break
             reached[stage] += 1
 
-    with_pdf = {a["parent"] for a in pdfs.values()}
     no_pdf = [{**_item(k, v, items), "other": sorted({(items[a].get("content_type") or "file").split("/")[-1]
                                                        for a in items if items[a].get("parent") == k
                                                        and items[a]["type"] == "attachment" and not items[a]["trashed"]})}
@@ -114,7 +117,8 @@ def pipeline_status() -> dict:
             return "in Zotero's trash"
         return ""
 
-    orphans = [{"id": k, "file": p.name, "why": why} for k, p in sorted(files.items()) if (why := gone(k))]
+    orphans = [{"id": k, "file": p.name, "why": why} for k, p in sorted(files.items())
+               if k not in skip and (why := gone(k))]
     return {
         "available": True,
         "synced": ZOTERO_CACHE_PATH.stat().st_mtime,

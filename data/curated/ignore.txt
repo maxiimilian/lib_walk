@@ -1,0 +1,12 @@
+# PDFs every pipeline step leaves out: one id per line (the Zotero attachment key, as in the steps' messages and the
+# app's /paper/<id> links), with a comment after '#' if you like:
+#
+#   ABCD2345  # only the book's reference list
+#
+# Takes effect on the next run; a paper already in the app leaves it with step 4 and the next bundle.
+
+BRP3NEY5  # bibliography of Statistical Orbit Determination
+IGRXFXAY  # references of Sub-Seasonal to Seasonal Prediction
+ITENQZXG  # references of Statistical Analysis of Spherical Data
+MHSX6PQH  # references of Orbital Mechanics for Engineering Students
+KNNR24AJ  # reading list, misfiled under Beljaars 1982

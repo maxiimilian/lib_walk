@@ -33,6 +33,17 @@ uv run lw bundles [vps]                        # the bundles here or there
 Steps 2-3d stop early if the LLM does not answer. Summaries by another model word things differently, so the library
 keeps one model, Qwen3.8: from the workstation's vLLM (`llms.qwen`) or through OpenRouter (`llms.qwen-openrouter`).
 
+## Leaving out PDFs
+
+`data/curated/ignore.txt` lists PDFs every step skips, one attachment key per line, with a comment after `#`:
+
+```
+ABCD2345  # only the book's reference list
+```
+
+A paper already in the app leaves it with step 4 and the next bundle (`lw run --only 4`). What the steps wrote for it
+stays in `data/work/`, so removing the line brings it back without new LLM calls.
+
 ## Moving data
 
 `lw pull` and `lw push` (`sync.py`) exchange with a checkout on another machine, named under `remotes` in the config,
