@@ -364,7 +364,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 - Group names (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`) for every group without a
   name of its own: the clusters of a flat cut and, in drill-down, the groups split by a clustering tree (another facet's
   clusters or the facet's own levels 2, 2.3, ...), not those split by a label. A group is named from the facet whose
-  tree made it, and an opened group's name shows in the path above the map. The LLM the assistant has chosen (⚙ in its
+  tree made it, and an opened group's name (else its terms) shows in the path above the map; opened groups are looked
+  up and named like those on screen. The LLM the assistant has chosen (⚙ in its
   panel: the local Qwen, or any OpenRouter model with structured outputs, e.g. DeepSeek V4.1 Flash, ~0.9 s for a group;
   sent with each request) names a group in 2-5 words through `llm.py`. Without a choice the app takes the configured
   default if it answers, else the first LLM that does, so names still work while Qwen is off. It sees the facet summaries of 10 papers spread over the group (the member nearest each of 10 k-means centres,
@@ -376,8 +377,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   groups now get broader names; one with diffusion models, neural PDE solvers and PINNs is still named after a part.
   Names are cached by facet and members in `data/app/llm_labels.json` (reset when the prompt changes); a group within
   Jaccard 0.8 of a named one keeps its name. A second after the groups stop changing the browser asks the cache only;
-  the LLM runs only from the "Group names" section of the cluster list's Adjust panel: "Name N groups" names those the
-  cache has none for, "Redo all" (second click to confirm) empties the whole cache (`DELETE /api/cluster-labels`, every
+  the LLM runs only on request: "Name N groups" next to "Save clusters" below the cluster list names those the
+  cache has none for, "Redo all" in the Adjust panel (second click to confirm) empties the whole cache (`DELETE /api/cluster-labels`, every
   facet and view) and names all groups on screen anew, e.g. with a better model. With Qwen about 0.8 s per new group on
   one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
   label took 5 times as long without better names, so the answer is the label alone.

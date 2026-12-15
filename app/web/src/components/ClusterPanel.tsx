@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadOptions, useChat } from "../assistant/chat";
-import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, unnamed } from "../lib/clusterNames";
+import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, openedGroups, unnamed } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
 import {
   openCluster, save, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
@@ -52,16 +52,31 @@ function Levels() {
   );
 }
 
-/** In the Adjust panel: the assistant's LLM names the groups that have none, or, after forgetting every cached name,
- * all groups on screen. */
-function GroupNames() {
+/** Next to Save: the assistant's LLM names the groups that have no name yet. */
+function NameGroups() {
   const m = useModel();
-  const s = useStore(useShallow(s => ({ D: s.D, naming: s.naming, names: s.llmNames, none: s.llmUnnamed })));
+  const s = useStore(useShallow(s => ({ naming: s.naming, names: s.llmNames, none: s.llmUnnamed })));
   const llm = useChat(st => namerOf(st)?.name ?? "");  // a string: a new object per call would re-render forever
-  const [armed, setArmed] = useState(false);  // Redo all waits for a second click
   useEffect(() => { loadOptions(); }, []);
   if (!m) return null;
-  const n = unnamed(m).length, all = m.clusters.filter(nameable).length, waiting = notLookedUp(m);
+  const n = unnamed(m).length;
+  if (!n && !m.clusters.some(nameable)) return null;
+  return (
+    <button className={n || s.naming.busy ? "primary name-groups" : "name-groups"} disabled={!llm || !n || s.naming.busy} onClick={() => nameClustersWithLlm()}
+      title={llm ? T.names.by + llm : T.names.no_llm}>
+      {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.names.naming}</> : n ? fmt(T.names.name_n, { n, groups: plural(n, T.word.group) }) : notLookedUp(m) ? T.names.looking_up : T.names.all_named}
+    </button>
+  );
+}
+
+/** In the Adjust panel: which LLM names groups, and naming all on screen anew after forgetting every cached name. */
+function GroupNames() {
+  const m = useModel();
+  const s = useStore(useShallow(s => ({ D: s.D, naming: s.naming })));
+  const llm = useChat(st => namerOf(st)?.name ?? "");
+  const [armed, setArmed] = useState(false);  // Redo all waits for a second click
+  if (!m) return null;
+  const all = m.clusters.filter(nameable).length + openedGroups().filter(Boolean).length;
   const facet = s.D!.facet_names[m.clusters.find(nameable)!.facet].toLowerCase();
   return (
     <div className="group-names">
@@ -71,9 +86,6 @@ function GroupNames() {
       </div>
       <p className="gn-llm">{llm ? <>{T.names.by}<b>{llm}</b></> : T.names.no_llm}</p>
       <div className="gn-buttons">
-        <button className="primary" disabled={!llm || !n || s.naming.busy} onClick={() => nameClustersWithLlm()}>
-          {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.names.naming}</> : n ? fmt(T.names.name_n, { n, groups: plural(n, T.word.group) }) : waiting ? T.names.looking_up : T.names.all_named}
-        </button>
         <button className={armed ? "danger armed" : ""} disabled={!llm || s.naming.busy} onBlur={() => setArmed(false)}
           title={T.names.redo_title}
           onClick={() => { if (armed) { setArmed(false); nameClustersWithLlm(true); } else setArmed(true); }}>
@@ -141,12 +153,6 @@ export function ClusterPanel() {
         <p className="summary">
           {fmt(T.clusters.summary, { clustered, shown, groups: m.clusters.length })}{shown - clustered ? fmt(T.clusters.unclustered, { n: shown - clustered }) : ""}.
         </p>
-        {(s.naming.busy || s.naming.note || unnamed(m).length > 0) && m.clusters.some(nameable) && (
-          <p className="summary names">
-            {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.clusters.naming}</>
-              : s.naming.note || <>{fmt(T.clusters.unnamed, { n: unnamed(m).length })}<button className="link" onClick={() => setAdjust(true)}>{T.clusters.adjust}</button> {T.clusters.unnamed_action}</>}
-          </p>
-        )}
       </div>
 
       <ul className="clusters" onMouseLeave={() => setHoverCluster(-1)}>
@@ -187,7 +193,9 @@ export function ClusterPanel() {
       <footer className="panel-foot">
         <button onClick={save}>{T.clusters.save}</button>
         <Help>{rich(T.clusters.save_help)}</Help>
-        <span className="note">{s.saveNote}</span>
+        <span className="grow" />
+        <NameGroups />
+        {(s.naming.note || s.saveNote) && <span className="note">{[s.naming.note, s.saveNote].filter(Boolean).join(" ")}</span>}
       </footer>
     </Panel>
   );

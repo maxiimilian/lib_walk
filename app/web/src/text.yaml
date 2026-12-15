@@ -80,9 +80,6 @@ clusters:
   gravity_help: Moves points toward their group's center. 0 is the UMAP layout.
   summary: "{clustered} of {shown} papers in {groups} groups"
   unclustered: ", {n} unclustered"
-  naming: Naming…
-  unnamed: "{n} unnamed: "
-  unnamed_action: to name them.
   spread: "{n} categories (effective {eff}): "
   split: Split
   split_title: Cut this group at its own distance
@@ -96,7 +93,7 @@ clusters:
 names:
   title: Group names
   help: >-
-    The assistant's LLM names groups made by a clustering tree from the {facet} summaries of 10 spread members. Cached
+    Name groups (below the list): the assistant's LLM names groups made by a clustering tree from the {facet} summaries of 10 spread members. Cached
     by members (Jaccard 0.8). Redo all clears the cache for every facet and view.
   by: "by "
   no_llm: "No LLM answers: pick one under ⚙ in the assistant."
@@ -414,7 +411,7 @@ map:
 
 crumbs:
   label: Open group
-  all: All {n}
+  all: All
   paper_list: Paper list
   paper_list_title: List on the Topics page
   paper_set: "{facet} group {group}"
