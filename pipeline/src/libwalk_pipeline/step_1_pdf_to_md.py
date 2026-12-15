@@ -11,9 +11,9 @@ Two ways, chosen by docling.mode in the config:
 - "local": docling in this process, the standard pipeline (layout and table models, OCR only if docling.ocr).
   Needs no server and runs on a CPU: ~1.5 s per page on 2 cores (3 GB of memory), fine for a few new papers.
 Both write the same JSON, so later steps do not care which made it. Later steps read only the text file saved next to it
-(paper_text.save_text: the markdown and a title guess, config.TEXT_DIR), which goes to the hub with the rest of the
-pipeline's work; the DoclingDocument stays on this machine. Documents converted before the text files existed get
-theirs on the next run.
+(paper_text.save_text: the markdown and a title guess, config.TEXT_DIR), which lw pull and lw push carry with the rest
+of the pipeline's work; the DoclingDocument stays on this machine. Documents converted before the text files existed
+get theirs on the next run.
 """
 
 import argparse

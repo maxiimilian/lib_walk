@@ -51,9 +51,10 @@ only, one facet at a time, tuned by hand in an interactive UI.
   Papers that study a process without a model's representation of it, measure it, or analyse engineering systems with
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
-- The hand-kept lists live in `data/curated/` (`data/curated/` until December 2026), in git, so edits show as diffs: `topic_tree.yaml`, `components.yaml`,
-  `renames.json` and `not_duplicates.yaml`. They are edited on the server, where the app runs, and committed there; a
-  pipeline run pulls them from the server (until December 2026 they sat in `data/` next to the pipeline's outputs).
+- The hand-kept lists live in `data/curated/`, in git (only they of `data/`), so edits show as diffs: `topic_tree.yaml`,
+  `components.yaml`, `renames.json` and `not_duplicates.yaml`. They are edited where the app runs and committed there;
+  `lw pull`/`lw push` carry them between machines, the newer file winning. (Before December 2026 they sat first in
+  `data/` with the pipeline's outputs, then in `curated/` at the top of the repository.)
   YAML (`yaml_io.py`): a list of entries with `name` and `definition` (topics also `subtopics`), definitions written as
   folded blocks (`>-`), where colons, quotes and '#' need no escaping. They were Markdown outlines (`## Topic`,
   `- Name: definition`) until December 2026; the tree's hash still reads that outline (`_hash_text`), so the move kept
@@ -64,9 +65,10 @@ only, one facet at a time, tuned by hand in an interactive UI.
   desktop, and is the fallback while there is no copy. The PDFs do not come through the API (WebDAV files cannot be
   downloaded through it): `paths.pdfs` is a pathlib glob for them, `data/local/webdav/*.zip` for a copy of the WebDAV
   storage or `~/Zotero/storage/*/*.pdf` for a local Zotero's live files (uncompressed, one folder per attachment).
-- Layout (December 2026): three uv projects. `app/` (the UI server, the MCP server, the web UI) runs in production on
-  the user's VPS, behind the user's own reverse proxy, with the MCP server on the Tailscale address only. `pipeline/`
-  (steps 0-6, the `lw` command) runs on demand on the laptop or the GPU workstation. `core/` holds what both import
+- Layout (December 2026): three uv projects. `app/` (the UI server, the MCP server, the web UI) runs on the user's laptop
+  (a Mac) for now; later again on the user's VPS, in Docker behind the user's own reverse proxy, with the MCP server on
+  the Tailscale address only (the VPS was too full in December 2026). `pipeline/` (steps 0-6, the `lw` command) runs on
+  demand on the laptop (a few new papers: docling in-process, Qwen through OpenRouter) or the GPU workstation. `core/` holds what both import
   (config, facets and labels, the hand-kept lists, the bundle's format, the LLM client). Separate projects rather than a
   uv workspace, so the app's environment has no docling, UMAP or CUDA: torch comes from the CPU index there (image
   1.3 GB) and from the cu126 one for the pipeline.
@@ -74,13 +76,21 @@ only, one facet at a time, tuned by hand in an interactive UI.
   and 3d labels as stored (topics.json, components.json), the vocabulary, the facet and contribution embeddings, the
   pipeline's status for the status page, and a manifest (~30 MB). Labels are named at load time with the current
   curated lists, so an edit there shows without a pipeline run.
-- The VPS is the hub (`pipeline/src/libwalk_pipeline/publish.py`, over SSH): `lw run` takes a lock there
-  (`data/lock`), pulls `data/curated/` (the hub's copy always wins) and the pipeline's working state (`data/work`: Zotero
-  metadata, the papers' text, vocabulary, summaries, labels, embeddings with their cache; ~260 MB, rsync `--update`,
-  newest wins, nothing deleted), runs the steps, builds the bundle and publishes it to `data/bundles/<UTC time>/`
-  (hard links to the previous bundle for unchanged files), then moves the link `data/bundle` (`ln -sfn` and `mv -T`,
-  atomic) and keeps `hub.keep` bundles. If a step fails the working state is still pushed but the bundle is not. The app
-  watches the manifest and the curated files every 5 s and reloads (`mcp_server.watch`, `server.sync`), no restart.
+- Bundles (`pipeline/.../bundles.py`): every machine keeps them alike, `data/bundles/<UTC time>/` behind the link
+  `data/bundle`. A new one (`lw bundle`, or one pulled or pushed) is written in full first, then the link moves (a
+  rename: atomic; `ln -sfn` and perl's `rename` on a remote, as BSD mv has no `-T`), and the newest `bundles.keep`
+  stay; unchanged files are hard links to the previous bundle (three bundles take ~29 MB). A plain `data/bundle`
+  directory from before is adopted under its manifest's time. The app watches the manifest and the curated files every
+  5 s and reloads (`mcp_server.watch`, `server.sync`), no restart.
+- Sync (`pipeline/.../sync.py`, December 2026; it replaced a hub on the VPS with a lock for whole runs): `remotes.<name>`
+  in the config (an ssh host and the checkout's directory there); `lw pull <remote>` and `lw push <remote>` move any of
+  `curated` (`data/curated/`), `work` (`data/work/`: Zotero metadata, the papers' text, vocabulary, summaries, labels,
+  embeddings with their cache; ~260 MB) and `bundle`, all three by default, only in the direction asked for. curated
+  and work go with rsync `--update` (per file the newer copy wins, nothing is deleted), the bundle only if newer than the
+  receiver's. No lock: two machines must not run the same papers at once. `lw run --pull X --push Y` wraps a run; if a
+  step fails it still pushes curated and work, but not the bundle. Needs rsync with `--itemize-changes` on both ends (on
+  a Mac Homebrew's, not the system's openrsync). Tested through a stand-in ssh against a scratch remote: push, pull,
+  newest-wins both ways, pruning, hard links, adoption.
   PDFs never travel (each machine has its own copy of the Zotero storage; on the laptop Zotero syncs them from the
   WebDAV storage on the VPS), nor do converted documents: step 1 also saves each paper's text (markdown and a title
   guess, `data/work/1_text`, 183 MB for the library against 2.7 GB of DoclingDocument JSON), and every later step reads only
@@ -92,7 +102,7 @@ Each step is a module of `pipeline/src/libwalk_pipeline/` (`step_<n>_<name>.py`)
 results as constants at the top; settings that depend on the machine (paths, LLM, devices, hosts) are in the config
 (see Configuration). Steps skip work whose output already exists, so they can be stopped and rerun. `lw run` runs
 steps 0-4 and 6 in order (`--from 3`, `--only 3c 3d`), each in its own process, stops early if the LLM does not
-answer, and builds the bundle (with a hub, around a pull and a publish); `lw step 3 --limit 20` runs one step with its
+answer, and builds the bundle (with `--pull`/`--push` around it); `lw step 3 --limit 20` runs one step with its
 options. Paths below are under `data/work/` unless they start with `data/`.
 
 `data/` (`paths.data_dir`, config.py; reorganised in December 2026, when the folders were renumbered by the step that
@@ -111,7 +121,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 | 3d | `lw step 3d [--limit N]` | `data/curated/components.yaml` + summaries + contributions → `3d_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `lw step 4` | summaries + contributions + topics + Zotero metadata → `4_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
 | 6 | `lw step 6 [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "Topic tree (auto)" and "Model components (auto)" (web API) | `ZOTERO_API_KEY` with write access |
-| — | `lw bundle`, `lw publish` | the outputs above → `data/bundle/` (bundle.py), on the hub `data/bundles/<time>/` behind the link `data/bundle` | the hub over SSH |
+| — | `lw bundle`, `lw pull`, `lw push` | the outputs above → `data/bundles/<UTC time>/` (bundle.py) behind the link `data/bundle`; to and from other checkouts | ssh and rsync |
 | app | `libwalk-server` + `app/web/` | the bundle → browser UI on :8050, saves `data/app/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
 - LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config names
@@ -159,7 +169,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 - Step 3b: ~2 h for the library on one GPU (prompt-bound). Step 4 merges its 'case' (one site or
   event) into 'understanding'; the prompt asks for it separately because that keeps evaluation papers
   out of 'understanding', but hand labels did not distinguish the two.
-- Step 3c: edit the tree in `data/curated/topic_tree.yaml` on the server, by hand (the app's tree editor, `/tree`, was dropped in
+- Step 3c: edit the tree in `data/curated/topic_tree.yaml` where the app runs, by hand (the app's tree editor, `/tree`, was dropped in
   December 2026). A topic or subtopic can have a `short:` name, shown on the app's tags (the full name on hover); it is
   display only: labels, step 3c's prompt, Zotero and the tree's hash use the full names, so changing one reassigns
   nothing. Assignments store full 'Topic › Subtopic' names; `data/curated/renames.json` (per assignment tree version,
@@ -418,7 +428,7 @@ item is missing from the database, or there is no database, step 4 takes the tit
 
 Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py`; `library.py`: facets, facet texts,
 labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
-tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `publish.py`: bundle and hub,
+tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
 `paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
 `mcp_server.py`, `chat.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
 other, and the app imports nothing of the pipeline. Each project has its own `tests/` for the pure logic: `uv run
@@ -445,7 +455,7 @@ on docling-serve, the local Qwen, `vllm` and `docling_serve` for the start scrip
 `laptop` (the defaults: docling in-process and the local Zotero's files and database; the LLM on OpenRouter), `vps` (the
 app in its Docker container: no GPU, the assistant on OpenRouter, listening on all the container's interfaces; compose
 publishes them on the host's addresses; merged with the former `docker` profile in December 2026). Sections: `paths` (`data_dir`,
-`pdfs`, `zotero_db`), `hub` (ssh host, the checkout's directory there, bundles kept), `devices` (CUDA_VISIBLE_DEVICES for
+`pdfs`, `zotero_db`), `remotes` (by name: ssh host, the checkout's directory there), `bundles` (keep), `devices` (CUDA_VISIBLE_DEVICES for
 torch; an explicit environment variable wins), `llm` (which LLM each use takes, providers' settings), `llms` (the LLMs by name), `embed`,
 `docling`, `docling_serve` and `vllm` (workstation only, read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
@@ -455,7 +465,7 @@ variables. `uv run --project core python -m libwalk_core.config` prints the merg
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
 (1.3 GB, torch from the CPU index through app/uv.lock) for `ui` and `mcp`, published on `UI_BIND` and `MCP_BIND` from
 `app/.env`. The checkout's `data/` (with `data/curated/`) and `config/` and the Hugging Face cache are mounted, so the containers
-see a published bundle and an edited list at once; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in
+see a pushed bundle and an edited list at once; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in
 bash and zsh). The pipeline has no container any more (it ran in one, with a vLLM service, until December 2026): it
 runs on machines with uv.
 
@@ -464,8 +474,10 @@ runs on machines with uv.
 ```bash
 # in pipeline/
 ./scripts/start_vllm_qwen.sh                                      # Qwen on [vllm] gpus (here GPU 2), port 8001
-uv run lw run                                                     # pull, steps 0-4 and 6 on new papers, bundle, publish
-uv run lw run --local --from 3                                    # without the hub
+uv run lw run                                                     # steps 0-4 and 6 on new papers, then the bundle
+uv run lw run --from 3 --pull workstation --push vps              # with a pull before and a push after
+uv run lw pull workstation [curated work bundle]                  # from a remote (all three by default); lw push alike
+uv run lw bundles [vps]                                           # the bundles here or there, the one in use marked
 uv run lw step 3 --limit 20                                       # one step on its own
 ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (Qwen on OpenRouter)
 uv run lw step 3c --draft                                         # a first topic tree

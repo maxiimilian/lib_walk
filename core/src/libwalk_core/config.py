@@ -113,8 +113,8 @@ if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
 # data/ holds everything that is not code:
 #   curated/  the hand-kept lists, in git (always in the checkout, whatever paths.data_dir says)
 #   local/    what stays on this machine: the WebDAV copy, a zotero.sqlite copy, step 1's DoclingDocument JSON
-#   work/     the pipeline's state, folders numbered by the step that writes them; what `lw pull`/`lw push` sync
-#   bundle/   what the app reads (bundle.py)
+#   work/     the pipeline's state, folders numbered by the step that writes them; `lw pull`/`lw push` sync it
+#   bundles/  the bundles the app can read (bundle.py), by build time; bundle is a link to the one in use
 #   app/      what the app writes: saved clusters, cached group names
 DATA_DIR = _path(cfg.paths.data_dir)
 
@@ -146,7 +146,8 @@ PAPERS_PATH = EMBED_DIR / "papers.json"
 EMBED_CACHE_PATH = EMBED_DIR / "embedding_cache.npz"
 CONTRIBUTION_EMBED_PATH = EMBED_DIR / "contribution.npz"  # step 4: what papers contribute, for search only
 
-BUNDLE_DIR = DATA_DIR / "bundle"
+BUNDLES_DIR = DATA_DIR / "bundles"
+BUNDLE_DIR = DATA_DIR / "bundle"                # a link to bundles/<UTC time>
 STATE_DIR = DATA_DIR / "app"
 
 

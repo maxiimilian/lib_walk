@@ -1,10 +1,10 @@
 """The bundle: everything the app (the UI and the MCP server) reads of the pipeline's results, in one directory. The
-pipeline builds it (`lw bundle`) and publishes it to the server (`lw publish`); the app reads nothing else of the
-pipeline's data. Next to it the app reads the hand-kept lists in data/curated/ and writes its own state
+pipeline builds it (`lw bundle`) and sends it to other machines (`lw push`, `lw pull`); the app reads nothing else of
+the pipeline's data. Next to it the app reads the hand-kept lists in data/curated/ and writes its own state
 (config.STATE_DIR).
 
-On the server, config.BUNDLE_DIR is a link to the bundle published last; it moves only once a new bundle is complete,
-and the app reloads when the manifest changes.
+On every machine config.BUNDLE_DIR is a link to the bundle in use, data/bundles/<UTC time>/ (pipeline's bundles.py); it
+moves only once a new bundle is complete, and the app reloads when the manifest changes.
 """
 
 import hashlib

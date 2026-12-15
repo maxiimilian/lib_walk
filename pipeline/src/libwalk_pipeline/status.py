@@ -32,7 +32,7 @@ STAGES = [  # (key, what is missing, what to do)
     ("contribution", "No contribution label", "Step 3b (lw step 3b)."),
     ("topic", "No topic", "Step 3c (lw step 3c): no assignment yet, or one under a subtopic the tree no longer has."),
     ("component", "No model component label", "Step 3d (lw step 3d): none yet, or from an older component list."),
-    ("map", "Not on the map", "Step 4 (lw step 4), then lw publish."),
+    ("map", "Not on the map", "Step 4 (lw step 4), then lw bundle."),
 ]
 
 _text_checks: dict[str, tuple[float, str]] = {}  # text file -> (mtime, why it has too little text, or "")

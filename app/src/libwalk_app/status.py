@@ -138,6 +138,6 @@ def status(papers: dict[str, dict], goal: np.ndarray | None, row: dict[str, int]
     """The status page's data, recomputed at most every 30 seconds unless `fresh`."""
     if fresh or not _cache["value"] or time.time() - _cache["at"] > 30:
         pipeline = bundle.read_json(bundle.STATUS) or {
-            "available": False, "reason": "The bundle has no pipeline status: publish one with lw publish."}
+            "available": False, "reason": "The bundle has no pipeline status: build one with lw bundle (or lw push one here)."}
         _cache.update(at=time.time(), value={**pipeline, "duplicates": duplicates(papers, goal, row)})
     return _cache["value"]

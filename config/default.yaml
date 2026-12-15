@@ -87,12 +87,13 @@ mcp:
   port: 8060
   allowed_hosts: []                 # other names clients reach it by (Host header), e.g. ["myserver.example"]
 
-hub:
-  # The server that runs the app (UI and MCP) and holds what pipeline machines share, over SSH (`lw pull`,
-  # `lw publish`, and `lw run` around the steps). Empty host: no hub; the pipeline builds the bundle where it runs.
-  host: ""                          # an ssh destination, e.g. "max@vps" (a Tailscale name)
-  dir: lib_walk                     # the repository's checkout there, relative to the home directory or absolute
-  keep: 3                           # bundles kept there, the current one included, for going back
+# Other checkouts of this repository this one exchanges data with over SSH (`lw pull <name>`, `lw push <name>`), e.g.
+#   remotes:
+#     workstation: {host: max@workstation, dir: projects/libwalk}   # host: an ssh destination; dir: the checkout there
+remotes: {}
+
+bundles:
+  keep: 3                           # bundles kept on each machine (data/bundles/), the one in use included
 
 zotero:
   # The Zotero web API (zotero_api.py): step 0 copies the library's metadata, step 6 mirrors the topic tree and the
