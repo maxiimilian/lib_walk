@@ -390,6 +390,12 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   (its other collections stay). The choice is remembered per browser. Needs `ZOTERO_API_KEY` in the server's
   environment; without it the menu explains why it is off. Top bar at 1440 px: below 1600 px the brand, the "Color"
   label and the Assistant button's text are hidden so search keeps ~250 px.
+- Installable (PWA, December 2026): `app/web/public/` (manifest, icons, `sw.js`), which vite copies next to index.html and
+  the server serves by name (`PUBLIC_FILES`). The service worker keeps the page, its assets, and `/api/data`, always
+  asking the server first, so the app also opens while the server is off: map, Topics, and keyword search then work
+  from the library as last loaded, with an "Offline" button in the top bar; the rest needs the server. Browsers allow
+  it on https and localhost only, so not over plain http on the Tailscale address. `npm run dev` runs without it. The
+  desktop app's browser pane does not load service workers; it was tested in headless Chrome.
 - UI texts: every user-facing string (labels, buttons, help pop-ups, titles, notes) is in `app/web/src/text.yaml`, by
   where it appears; `scripts/text.mjs` turns it into `src/text.gen.ts` (gitignored) before `dev`, `build`, and
   `typecheck`, so a wrong key fails tsc, and the dev server regenerates it when the YAML changes. `src/text.tsx`:

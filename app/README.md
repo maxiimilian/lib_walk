@@ -26,6 +26,10 @@ Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `ZOTERO_API_KEY` (
 project), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`). All of them go into `.env` at the
 repository's root (see the [README](../README.md#setup) there).
 
+To install the UI as an app: in Chrome or Edge the install icon in the address bar of http://localhost:8050, in Safari
+File > Add to Dock, on a phone "Add to Home Screen". It opens without the server too, with the library as last loaded.
+Installing from another machine needs https (e.g. the reverse proxy).
+
 ## On a server, in Docker
 
 `compose.yml` and `Dockerfile` (built from the repository's root; the image builds the UI itself) run both servers

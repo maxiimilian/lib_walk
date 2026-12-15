@@ -44,6 +44,7 @@ export type Data = {
   topic_tree: TreeDomain[] | null;
   components: { name: string; definition: string; domain: string }[] | null;  // components.yaml, grouped by domain
   papers: Record<string, Paper>;
+  offline: boolean;  // added on load: the copy public/sw.js kept, as the server did not answer
   new?: string[];  // ids of the papers the previous bundle did not have
   types: ItemType[];  // added on load, most common first
   aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search
@@ -71,6 +72,7 @@ export async function loadData(): Promise<Data> {
   const r = await fetch("/api/data");
   if (!r.ok) throw new Error(`loading the library failed (${r.status})`);
   const D: Data = await r.json();
+  D.offline = r.headers.has("X-LibWalk-Offline");
   groupTypes(D);
   const isNew = new Set(D.new ?? []);
   for (const [id, p] of Object.entries(D.papers)) p.is_new = isNew.has(id);

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A walk through the map: papers in three groups, one path across them. The PNGs are
+       made from this with rsvg-convert, 180 (Apple) and maskable without the rounded corners (rx). -->
+  <rect width="512" height="512" rx="112" fill="#5a45c8"/>
+  <path d="M142 352 L208 238 L304 292 L372 160" fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#b9adf5">
+    <circle cx="104" cy="296" r="15"/><circle cx="196" cy="384" r="15"/><circle cx="154" cy="190" r="15"/>
+    <circle cx="246" cy="172" r="15"/><circle cx="270" cy="366" r="15"/><circle cx="362" cy="330" r="15"/>
+    <circle cx="318" cy="112" r="15"/><circle cx="414" cy="222" r="15"/>
+  </g>
+  <g fill="#ffffff"><circle cx="142" cy="352" r="27"/><circle cx="208" cy="238" r="27"/><circle cx="304" cy="292" r="27"/></g>
+  <circle cx="372" cy="160" r="38" fill="#f2a541"/>
+</svg>

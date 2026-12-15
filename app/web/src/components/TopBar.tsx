@@ -90,6 +90,7 @@ export function TopBar() {
 
       <span className="grow" />
 
+      {D.offline && <button className="offline" title={T.topbar.offline_title} onClick={() => location.reload()}>{T.topbar.offline}</button>}
       <ProjectMenu />
       <TypesMenu />
 

@@ -99,6 +99,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
 }
 .tip b { display: block; font-weight: 600; }
 .tip span { color: var(--muted); }
+.offline { flex: none; font-size: 13px; color: var(--partial); background: var(--partial-bg); border-color: transparent; }
 .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; box-shadow: var(--shadow); border-radius: 10px; overflow: hidden; }
 .new-btn { position: absolute; right: 60px; bottom: 12px; height: 34px; font-size: 13px; color: var(--muted); background: var(--panel); box-shadow: var(--shadow); }
 .new-btn.on { background: var(--panel); border-color: var(--line); color: var(--ink); }

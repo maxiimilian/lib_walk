@@ -23,6 +23,8 @@ topbar:
     alike here and different there.
   assistant: Assistant
   usage_label: Map controls
+  offline: Offline
+  offline_title: "The server does not answer: this is the library as last loaded. Semantic search, the assistant, and the status page need the server. Click to try again."
   usage_help: |-
     **Map:** scroll or pinch to zoom, drag to pan, double-click to zoom in. Click a group's name to open it (top-down) or zoom to it (distance cut).
     **Keys:** Esc up a level or closes the pop-up; / search.

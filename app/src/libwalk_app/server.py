@@ -45,6 +45,9 @@ from .acronyms import expand
 
 # The UI, built with `npm run build` in app/web/ (LIBWALK_WEB: elsewhere)
 WEB_DIST = Path(os.environ.get("LIBWALK_WEB") or Path(__file__).resolve().parents[2] / "web" / "dist")
+# What makes the UI installable (app/web/public/), next to index.html
+PUBLIC_FILES = {"manifest.webmanifest": "application/manifest+json", "sw.js": "text/javascript", "icon.svg": "image/svg+xml",
+                **{f"icon-{n}.png": "image/png" for n in ("180", "192", "512", "maskable-512")}}
 BRIDGE_NEIGHBORS = 10  # Unexpected neighbours: candidate pairs per paper, its nearest in the facet on screen
 BRIDGE_PAIRS = 100
 
@@ -135,6 +138,8 @@ def app_route(route: str):
     """Every other address is a view of the app (/goal/drill/..., /paper/<key>), which reads it itself."""
     if route.startswith(("api/", "assets/")):
         abort(404)
+    if route in PUBLIC_FILES:  # no-cache with an ETag, so a browser sees a new sw.js at once
+        return send_from_directory(WEB_DIST, route, mimetype=PUBLIC_FILES[route])
     return page()
 
 
