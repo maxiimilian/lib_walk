@@ -263,11 +263,13 @@ assistant:
   help: >-
     An LLM from `llms` (⚙) with the MCP tools, run by the server. Gets the view, the selection (full records), the
     results, and the project (titles and goals); unchanged sets are not resent. Answers rest on the summaries.
+    Asked for papers you lack, it searches OpenAlex.
   examples:
     - Compare the methods of the selected papers.
     - Which papers estimate Cn2 with machine learning, and what inputs do they use?
     - Find papers that use the method of the open paper in other fields.
     - What do the papers in the open group disagree on?
+    - What is missing from my library on the topic of the selected papers?
   intro: The chips above the box toggle which sets go with a message.
   not_answering: "{name} does not answer. "
   no_llm: "No LLM configured. "
@@ -293,6 +295,18 @@ assistant:
     compare_papers: Compared papers
     get_embeddings: Embeddings
     show_papers: Showed papers
+    search_literature: Searched OpenAlex
+    related_literature: Followed citations
+    suggest_papers: Suggested papers
+  works:
+    title: Not in your library
+    copy: Copy DOIs
+    copy_title: Copy all DOIs; paste them into Zotero's "Add Item(s) by Identifier"
+    tool_cited: cited by
+    tool_citing: citing
+    cited: cited by {links} papers
+    citing: cites {links} papers
+    citations: {one: citation, other: citations}
   n_papers: "{n} papers"
   show_again: Show again
   show_again_title: Show these papers again
@@ -345,7 +359,7 @@ settings:
   reasoning: Reasoning
   reasoning_default: model default
   reasoning_help: Effort; higher is slower and costs more.
-  privacy: Keys stay on the server. Messages, the view, and the sent sets go to this LLM.
+  privacy: Keys stay on the server. Messages, the view, and the sent sets go to this LLM; literature searches (search words, DOIs, titles) to OpenAlex.
   done: Done
 
 status:

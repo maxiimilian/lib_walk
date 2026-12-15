@@ -453,6 +453,19 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   shows its tokens (and OpenRouter's cost). The local Qwen needs vLLM's tool-call parser (`--enable-auto-tool-choice
   --tool-call-parser qwen3_coder` in `pipeline/scripts/start_vllm_qwen.sh`). Before this, the browser called the providers itself
   with keys in localStorage; the app deletes such stored settings.
+- Literature search (`app/.../literature.py`, December 2026): for "what is missing from my library?" the assistant has three
+  more tools on OpenAlex. `related_literature` follows citations from up to 40 papers: the works they cite, or the works
+  that cite at least two of them, ranked by how many of the papers they are linked to; `search_literature` searches
+  titles and abstracts; `suggest_papers` shows the works an answer recommends as a list in the chat (DOI links, the
+  counts, "Copy DOIs" for Zotero's "Add Item(s) by Identifier"). The counting, and leaving out what the library has
+  (DOI, or the same title: a preprint and its article differ in DOI; Zotero items without a PDF and hidden books
+  count as owned), happen in code, and the list is built from OpenAlex's records, so the LLM can neither invent a paper
+  nor a count; it picks ids and writes the reasons. Papers are found in OpenAlex by DOI, else by title and year (at most
+  15 per call, each costs as much as a search). Only the assistant has these tools, not the MCP server: they send DOIs,
+  titles, and search words out, and the prompt allows them only for questions about work outside the library. OpenAlex
+  rather than Semantic Scholar, which refused most requests without a key. Key: `literature.api_key_env`
+  (`OPENALEX_API_KEY`, free, $1 a day; without one $0.10 a day per network address; a search costs $0.001, a filter
+  $0.0001), sent as a header so that it is in no URL or error.
 - Topics in the UI come from the bundle's step 3c assignments with `data/curated/renames.json` applied (not from
   papers.json): when the bundle, `topic_tree.yaml`, `components.yaml` or `renames.json` changes, the server reloads the
   library within 5 s and rebuilds its payload, so a reload of the page shows the edit without a restart (the
@@ -495,7 +508,7 @@ Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py
 labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
 tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
 `paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
-`mcp_server.py`, `chat.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
+`mcp_server.py`, `chat.py`, `literature.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
 other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
 the root README.md sets up the machines) and its own `tests/` for the pure logic: `uv run
 --with pytest pytest -q tests` in each (pytest is not a dependency, since `uv add` once broke the venv).
@@ -527,7 +540,7 @@ publishes them on the host's addresses; merged with the former `docker` profile 
 torch; an explicit environment variable wins), `llm` (which LLM each use takes, providers' settings), `llms` (the LLMs by name), `embed`,
 `docling`, `docling_serve` and `vllm` (workstation only, read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
-collection names, include_secondary, projects_root). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
+collection names, include_secondary, projects_root), `literature` (OpenAlex: address, key variable). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run --project core python -m libwalk_core.config` prints the merged settings.
 
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image

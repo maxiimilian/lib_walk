@@ -327,6 +327,16 @@ button.copy { display: inline-flex; align-items: center; gap: 5px; border: none;
 button.copy:hover { background: var(--raise); color: var(--ink); }
 button.copy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
 .msg.note { font-size: 12.5px; color: var(--muted); padding: 6px 10px; border-radius: 8px; background: var(--raise); }
+.works { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.works header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.works h3 { margin: 0; font-size: 13.5px; }
+.works header .link { flex: none; }
+.works ol { margin: 6px 0 2px; padding-left: 22px; }
+.works li { margin: 8px 0; overflow-wrap: anywhere; }
+.works a { color: var(--accent); font-weight: 550; text-decoration: none; }
+.works a:hover { text-decoration: underline; }
+.works li > span { display: block; margin-top: 1px; }
+.work-meta { font-size: 12px; color: var(--muted); }
 .tool { font-size: 12.5px; color: var(--muted); }
 .tool summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 6px; }
 .tool summary::-webkit-details-marker { display: none; }

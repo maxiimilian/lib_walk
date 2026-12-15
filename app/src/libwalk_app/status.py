@@ -37,7 +37,7 @@ NOT_DUPLICATES_HEADER = """\
 # papers are all within one entry here. Papers by attachment key, with their titles for reading."""
 
 
-def _norm(title: str) -> str:
+def norm_title(title: str) -> str:
     t = unicodedata.normalize("NFKD", title or "").lower()
     t = re.sub(r"\\[a-z]+|[{}]", " ", t)  # LaTeX commands and braces
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
@@ -74,10 +74,10 @@ def duplicates(papers: dict[str, dict], goal: np.ndarray | None, row: dict[str, 
     by_title, by_doi, words = defaultdict(list), defaultdict(list), {}
     for i in ids:
         p = papers[i]
-        by_title[_norm(p["title"])].append(i)
+        by_title[norm_title(p["title"])].append(i)
         if p.get("doi"):
             by_doi[p["doi"].strip().lower()].append(i)
-        words[i] = set(_norm(p["title"]).split())
+        words[i] = set(norm_title(p["title"]).split())
 
     def tie(a, b, why):
         reasons.setdefault(tuple(sorted((a, b))), why)
@@ -101,7 +101,7 @@ def duplicates(papers: dict[str, dict], goal: np.ndarray | None, row: dict[str, 
             wa, wb = words[a], words[b]
             if not wa or not wb or len(wa & wb) / len(wa | wb) < TITLE_OVERLAP:
                 continue
-            r = SequenceMatcher(None, _norm(pa["title"]), _norm(pb["title"])).ratio()
+            r = SequenceMatcher(None, norm_title(pa["title"]), norm_title(pb["title"])).ratio()
             c = cos(a, b)
             if r >= SIMILAR_TITLE and r < 1 and c is not None and c >= SIMILAR_GOAL:
                 tie(a, b, f"similar titles ({r:.2f}) and goal summaries ({c:.2f})")

@@ -22,7 +22,7 @@ uv run libwalk-mcp --http
 (cd web && npm run dev)                        # the UI with live reload on :5173, API from :8050
 ```
 
-Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `ZOTERO_API_KEY` (the Project menu, adding papers to a
+Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `OPENALEX_API_KEY` (the assistant's literature search), `ZOTERO_API_KEY` (the Project menu, adding papers to a
 project), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`). All of them go into `.env` at the
 repository's root (see the [README](../README.md#setup) there).
 
@@ -43,6 +43,7 @@ HOST_UID=1000
 HOST_GID=1000
 OPENROUTER_API_KEY=...
 ZOTERO_API_KEY=...
+OPENALEX_API_KEY=...
 ZC_CONFIG=local                   # optional: a config/local.yaml with `extends: vps` and your own settings
 ```
 

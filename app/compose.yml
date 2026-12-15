@@ -3,7 +3,7 @@
 #
 #   UI_BIND=127.0.0.1                   # the address the reverse proxy reaches the UI on (port UI_PORT, 8050)
 #   MCP_BIND=100.x.y.z                  # this server's Tailscale address (port MCP_PORT, 8060)
-#   OPENROUTER_API_KEY=...  ZOTERO_API_KEY=...  CLUSTER_UI_PASSWORD=...   # each optional
+#   OPENROUTER_API_KEY=...  ZOTERO_API_KEY=...  OPENALEX_API_KEY=...  CLUSTER_UI_PASSWORD=...   # each optional
 #   ZC_CONFIG=local                     # with a config/local.yaml that `extends: vps`, for your own settings
 #
 #   docker compose --env-file .env -f app/compose.yml up -d --build
@@ -23,6 +23,7 @@ x-app: &app
     CLUSTER_UI_PASSWORD: ${CLUSTER_UI_PASSWORD:-}
     OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     ZOTERO_API_KEY: ${ZOTERO_API_KEY:-}
+    OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
   volumes:
     - ../data:/src/data
     - ../config:/src/config:ro

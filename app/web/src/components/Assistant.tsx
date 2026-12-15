@@ -5,7 +5,7 @@ import remarkGfm from "remark-gfm";
 import { useShallow } from "zustand/react/shallow";
 import {
   loadOptions, newChat, openSaved, paperSets, removeSaved, send, SET_KINDS, setAssistantOpen, setChatView, stop, toggleInclude,
-  updateSettings, useChat, type Item, type SetKind, type Usage,
+  updateSettings, useChat, type Item, type SetKind, type Usage, type Work,
 } from "../assistant/chat";
 import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
 import { paperPath } from "../lib/slug";
@@ -35,8 +35,11 @@ const TOOL_NAMES: Record<string, string> = T.assistant.tools;
 function toolLabel(it: Extract<Item, { kind: "tool" }>) {
   const a = it.input ?? {}, D = useStore.getState().D;
   const title = (id: unknown) => D?.papers[String(id)]?.title ?? String(id);
-  const detail = a.query ? `${a.facet ?? "goal"}: “${a.query}”` : a.text ? `“${a.text}”` : a.paper_id ? title(a.paper_id)
-    : a.title ? String(a.title) : Array.isArray(a.paper_ids) ? fmt(T.assistant.n_papers, { n: a.paper_ids.length }) : "";
+  const n = Array.isArray(a.paper_ids) ? fmt(T.assistant.n_papers, { n: a.paper_ids.length }) : "";
+  const detail = it.name === "search_literature" ? `“${a.query ?? ""}”`
+    : it.name === "related_literature" ? `${a.direction === "citing" ? T.assistant.works.tool_citing : T.assistant.works.tool_cited} ${n}`
+    : a.query ? `${a.facet ?? "goal"}: “${a.query}”` : a.text ? `“${a.text}”` : a.paper_id ? title(a.paper_id)
+    : a.title ? String(a.title) : n;
   return { name: TOOL_NAMES[it.name] ?? it.name, detail };
 }
 
@@ -58,6 +61,38 @@ function ToolRow({ it }: { it: Extract<Item, { kind: "tool" }> }) {
           onClick={() => showPaperList(ids, String(it.input?.title ?? ""))}>{T.assistant.show_again}</button>
       )}
     </div>
+  );
+}
+
+/** Papers the library lacks, as the assistant suggested them, with links and their DOIs for Zotero. */
+function WorkList({ title, works }: { title: string; works: Work[] }) {
+  const [state, setState] = useState<"" | "done" | "failed">("");
+  const W = T.assistant.works, dois = works.map(w => w.doi).filter(Boolean);
+  const copy = () => {
+    copyText(dois.join("\n")).then(() => setState("done"), () => setState("failed"));
+    setTimeout(() => setState(""), 1500);
+  };
+  return (
+    <section className="works" aria-label={title || W.title}>
+      <header>
+        <h3>{title || W.title}</h3>
+        {dois.length > 0 && <button className="link" title={W.copy_title} onClick={copy}>
+          {state === "done" ? T.assistant.copied : state === "failed" ? T.assistant.copy_failed : W.copy}
+        </button>}
+      </header>
+      <ol>
+        {works.map(w => (
+          <li key={w.id}>
+            <a href={w.url} target="_blank" rel="noreferrer noopener">{w.title}</a>
+            <span className="work-meta">{[w.authors, w.year, w.venue].filter(Boolean).join(" · ")}</span>
+            {w.reason && <span className="work-reason">{w.reason}</span>}
+            <span className="work-meta">{[w.links.cited && fmt(W.cited, { links: w.links.cited }),
+              w.links.citing && fmt(W.citing, { links: w.links.citing }),
+              `${w.citations.toLocaleString("en")} ${pick(w.citations, W.citations)}`].filter(Boolean).join(" · ")}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -210,6 +245,7 @@ function Chat() {
               </div>}
             </div>
           )
+          : it.kind === "works" ? <WorkList key={i} title={it.title} works={it.works} />
           : it.kind === "tool" ? <ToolRow key={i} it={it} />
           : <div key={i} className="msg note">{it.text}</div>)}
         {s.busy && s.items.at(-1)?.kind !== "assistant" && <div className="typing" aria-label={T.assistant.working}><i /><i /><i /></div>}

@@ -16,10 +16,17 @@ export type SetKind = "manual" | "search" | "project";
 export type PaperSet = { ids: string[]; label: string };
 export type PaperSets = Partial<Record<SetKind, PaperSet>>;
 export const SET_KINDS: SetKind[] = ["manual", "search", "project"];
+/** A paper outside the library that the assistant suggests, from OpenAlex (literature.py). `links`: how many of the
+ *  papers asked about cite it or are cited by it, e.g. {cited: "6 of 8"}. */
+export type Work = {
+  id: string; title: string; authors: string; year: number | null; venue: string; citations: number;
+  doi: string; url: string; reason: string; links: { cited?: string; citing?: string };
+};
 export type Item =
   | { kind: "user"; text: string; sets: { kind: SetKind; n: number; label: string }[] }
   | { kind: "assistant"; text: string; usage?: Usage }
   | { kind: "tool"; id: string; name: string; input: Record<string, unknown> | null; status: "running" | "done" | "error"; result?: string }
+  | { kind: "works"; title: string; works: Work[] }
   | { kind: "note"; text: string };
 
 type Sent = Partial<Record<SetKind, string>>;
@@ -44,6 +51,7 @@ type Event =
   | { type: "tool"; id: string; name: string; input: Record<string, unknown> | null }
   | { type: "tool_done"; id: string; result: string; error: boolean }
   | { type: "show_papers"; ids: string[]; title: string }
+  | { type: "suggestions"; title: string; works: Work[] }
   | { type: "note" | "error"; text: string }
   | { type: "done"; messages: unknown[]; model: string; usage: Usage };
 
@@ -258,6 +266,7 @@ export async function send(text: string) {
       else if (ev.type === "tool") push({ kind: "tool", id: ev.id, name: ev.name, input: ev.input, status: "running" });
       else if (ev.type === "tool_done") settleTool(ev.id, ev.result, ev.error);
       else if (ev.type === "show_papers") showPaperList(ev.ids, ev.title);
+      else if (ev.type === "suggestions") push({ kind: "works", title: ev.title, works: ev.works });
       else if (ev.type === "note" || ev.type === "error") push({ kind: "note", text: ev.text });
       else if (ev.type === "done") {
         conv.messages.push(...ev.messages);

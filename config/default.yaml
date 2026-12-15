@@ -95,6 +95,12 @@ remotes: {}
 bundles:
   keep: 3                           # bundles kept on each machine (data/bundles/), the one in use included
 
+literature:
+  # OpenAlex, where the app's assistant looks for papers the library lacks. Works without a key on a small daily budget
+  # shared by the network's address ($0.10); a free key from https://openalex.org/settings/api has ten times that.
+  base_url: https://api.openalex.org
+  api_key_env: OPENALEX_API_KEY
+
 zotero:
   # The Zotero web API (zotero_api.py): step 0 copies the library's metadata, step 6 mirrors the topic tree and the
   # model components as collections.

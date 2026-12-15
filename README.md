@@ -53,6 +53,7 @@ The app, the MCP server, and every pipeline step read `.env`; a variable already
 ```bash
 # .env
 OPENROUTER_API_KEY=...              # LLMs on OpenRouter
+OPENALEX_API_KEY=...                # optional, free: more literature searches per day by the assistant
 ZOTERO_API_KEY=...                  # steps 0 and 6, the app's Project menu (write access for step 6 and the menu)
 CLUSTER_UI_PASSWORD=...             # asks for a password in the app
 ```
