@@ -114,11 +114,17 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 | — | `lw bundle`, `lw publish` | the outputs above → `data/bundle/` (bundle.py), on the hub `data/bundles/<time>/` behind the link `data/bundle` | the hub over SSH |
 | app | `libwalk-server` + `app/web/` | the bundle → browser UI on :8050, saves `data/app/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
-- LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config sets up
-  two, each optional: `[llm.local]` (any OpenAI-style server at `base_url`, e.g. `pipeline/scripts/start_vllm_qwen.sh`) and
-  `[llm.openrouter]` (one key, in the variable `api_key_env` names; `model` for the steps and names, `chat_model` for
-  the assistant). `[llm]` picks one for the steps (`steps`) and the assistant's default (`chat`): "local", "openrouter"
-  or "" for off (the `vps` profile: OpenRouter for both). Group names use the LLM the assistant has chosen in the app. `concurrency` caps requests in flight.
+- LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config names
+  any number of LLMs under `llms` (until December 2026 a fixed pair, `llm.local` and `llm.openrouter`), each with a
+  `provider`, "local" (any OpenAI-style server, e.g. `pipeline/scripts/start_vllm_qwen.sh`; Qwen's thinking turned
+  off) or "openrouter" (one key, in the variable `api_key_env` names), a `model`, and whatever differs from the
+  provider's settings in `llm.providers.<provider>` (base_url, api_key_env, concurrency, OpenRouter's reasoning and
+  routing). Defaults: `qwen` (local), `qwen-openrouter` (the same model, `routing: {quantizations: [fp8]}` like ours:
+  in December 2026 the cheapest providers ran it in FP4) and `deepseek`. `llm.steps` and `llm.chat` (the assistant's
+  first choice) name one, "" for off: workstation `qwen`, laptop `qwen-openrouter` and `deepseek`, vps `deepseek`. The
+  app offers every LLM that is set up (a local one always, an OpenRouter one once its key is set), by name; on an
+  OpenRouter one any other model can be typed. Group names use the LLM the assistant has chosen in the app.
+  `concurrency` caps requests in flight.
   Answers are pydantic models decoded with a JSON schema; on OpenRouter `provider.require_parameters` keeps requests
   on providers with structured outputs, and reasoning is off (`reasoning` sets the effort; reasoning counts against
   max_tokens, so it adds headroom). Each run prints the tokens
@@ -440,7 +446,7 @@ on docling-serve, the local Qwen, `vllm` and `docling_serve` for the start scrip
 app in its Docker container: no GPU, the assistant on OpenRouter, listening on all the container's interfaces; compose
 publishes them on the host's addresses; merged with the former `docker` profile in December 2026). Sections: `paths` (`data_dir`,
 `pdfs`, `zotero_db`), `hub` (ssh host, the checkout's directory there, bundles kept), `devices` (CUDA_VISIBLE_DEVICES for
-torch; an explicit environment variable wins), `llm` (which LLM each use takes, `llm.local`, `llm.openrouter`), `embed`,
+torch; an explicit environment variable wins), `llm` (which LLM each use takes, providers' settings), `llms` (the LLMs by name), `embed`,
 `docling`, `docling_serve` and `vllm` (workstation only, read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
 collection names, include_secondary, projects_root). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
@@ -461,7 +467,7 @@ runs on machines with uv.
 uv run lw run                                                     # pull, steps 0-4 and 6 on new papers, bundle, publish
 uv run lw run --local --from 3                                    # without the hub
 uv run lw step 3 --limit 20                                       # one step on its own
-ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (OpenRouter)
+ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (Qwen on OpenRouter)
 uv run lw step 3c --draft                                         # a first topic tree
 ZOTERO_API_KEY=... uv run lw step 6 --dry-run                     # the topic tree as a Zotero collection
 CUDA_VISIBLE_DEVICES="" uv run lw step 4                          # on CPU while Qwen fills GPU 2

@@ -1,0 +1,54 @@
+import pytest
+
+from libwalk_core import llm
+
+
+@pytest.fixture
+def settings(monkeypatch):
+    s = {
+        "llm": {"providers": {
+            "local": {"base_url": "http://localhost:8001/v1", "api_key_env": "", "concurrency": 32},
+            "openrouter": {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "ZC_TEST_OR_KEY",
+                           "concurrency": 8, "reasoning": "none", "routing": {}},
+        }},
+        "llms": {
+            "qwen": {"provider": "local", "model": "qwen3.8-27b"},
+            "remote-qwen": {"provider": "local", "model": "qwen3.8-27b", "base_url": "http://ws:8001/v1"},
+            "qwen-or": {"provider": "openrouter", "model": "qwen/qwen3.8-27b", "routing": {"quantizations": ["fp8"]}},
+            "deepseek": {"provider": "openrouter", "model": "deepseek/x", "concurrency": 2},
+        },
+    }
+    monkeypatch.setattr(llm, "SETTINGS", s)
+    return s
+
+
+def test_entries_take_their_providers_settings(settings):
+    assert llm.names() == ["qwen", "remote-qwen", "qwen-or", "deepseek"]
+    q = llm.backend("qwen")
+    assert (q.provider, q.base_url, q.concurrency, q.key()) == ("local", "http://localhost:8001/v1", 32, "not-needed")
+    assert llm.backend("remote-qwen").base_url == "http://ws:8001/v1"  # the entry wins
+    d = llm.backend("deepseek")
+    assert (d.base_url, d.concurrency, d.key_env, d.label) == (
+        "https://openrouter.ai/api/v1", 2, "ZC_TEST_OR_KEY", "deepseek/x (OpenRouter)")
+
+
+def test_extra_body(settings):
+    assert llm.backend("qwen").extra_body() == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert llm.backend("qwen-or").extra_body() == {"provider": {"quantizations": ["fp8"], "require_parameters": True}}
+    assert llm.backend("deepseek").extra_body() == {"provider": {"require_parameters": True}}
+
+
+def test_unknown_names(settings, monkeypatch):
+    with pytest.raises(SystemExit, match="no-such"):
+        llm.backend("no-such")
+    settings["llms"]["odd"] = {"provider": "anthropic", "model": "x"}
+    with pytest.raises(SystemExit, match="provider"):
+        llm.backend("odd")
+    assert not llm.available("no-such")
+
+
+def test_openrouter_is_available_with_its_key(settings, monkeypatch):
+    monkeypatch.delenv("ZC_TEST_OR_KEY", raising=False)
+    assert not llm.available("deepseek")
+    monkeypatch.setenv("ZC_TEST_OR_KEY", "k")
+    assert llm.available("deepseek")

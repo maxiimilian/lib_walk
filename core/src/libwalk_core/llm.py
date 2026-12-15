@@ -1,11 +1,13 @@
 """The LLMs behind steps 2, 3, 3b, 3c, 3d, the group names and the app's assistant.
 
-Two, set in [llm.local] and [llm.openrouter] of the config, each optional: a local OpenAI-style server (vLLM with
-Qwen, start_vllm_qwen.sh) and OpenRouter (api_key_env names the variable that holds the key). Each use picks one:
-llm.steps and llm.chat are "local", "openrouter" or "" (off); the group names use the LLM the app's assistant has chosen. The same scripts thus run on the
-GPU workstation and on a small server. `concurrency` caps the requests in flight. OpenRouter's `reasoning` sets the
-reasoning effort of the steps and names ("none"; "default" sends nothing, for models whose reasoning cannot be
-turned off). Reasoning counts against max_tokens, so with reasoning on every call gets REASONING_HEADROOM more.
+The config names any number of them under `llms`, each with a provider: "local" (any OpenAI-style server, e.g. vLLM
+with Qwen from start_vllm_qwen.sh) or "openrouter" (api_key_env names the variable that holds the key), a model, and
+whatever of the provider's settings (`llm.providers.<provider>`) differs. Each use picks one by name: llm.steps and
+llm.chat ("" is off); the group names use the LLM the app's assistant has chosen. The same scripts thus run on the GPU
+workstation, a laptop and a small server. `concurrency` caps the requests in flight. OpenRouter's `reasoning` sets the
+reasoning effort of the steps and names ("none"; "default" sends nothing, for models whose reasoning cannot be turned
+off), and `routing` adds provider preferences (e.g. quantizations). Reasoning counts against max_tokens, so with
+reasoning on every call gets REASONING_HEADROOM more.
 
 Every answer of the steps and names is a pydantic model decoded with a JSON schema (`parse`). vLLM enforces the schema
 while decoding. OpenRouter routes only to providers that support structured outputs (`require_parameters`); whether
@@ -14,7 +16,7 @@ validation and that paper is retried on the next run. The assistant (chat.py) st
 """
 
 import atexit
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import functools
 import threading
 import time
@@ -22,35 +24,59 @@ import time
 from openai import OpenAI
 from pydantic import BaseModel
 
-from .config import cfg, secret
+from .config import SETTINGS, cfg, secret
 
-BACKENDS = ("local", "openrouter")
+PROVIDERS = ("local", "openrouter")
 REASONING_HEADROOM = 8192
 PROBE_TTL = 30  # seconds an answer to "is the server up?" is kept
 
 
 @dataclass(frozen=True)
 class Backend:
-    name: str            # "local" or "openrouter"
+    name: str            # the LLM's name under llms
+    provider: str        # "local" or "openrouter"
     base_url: str
     model: str
     key_env: str
     concurrency: int
-    reasoning: str       # OpenRouter only
+    reasoning: str = "none"                      # OpenRouter only
+    routing: dict = field(default_factory=dict)  # OpenRouter only: provider preferences
 
     @property
     def label(self) -> str:
-        return self.model if self.name == "local" else f"{self.model} (OpenRouter)"
+        return self.model if self.provider == "local" else f"{self.model} (OpenRouter)"
 
     def key(self) -> str:
         return secret(self.key_env) if self.key_env else "not-needed"
 
+    def extra_body(self) -> dict:
+        """What the provider needs beyond the OpenAI API, for every request."""
+        if self.provider == "local":
+            # Qwen3 thinks by default; with thinking on, the answer comes back empty.
+            return {"chat_template_kwargs": {"enable_thinking": False}}
+        # only providers that take every parameter sent (the JSON schema, the tools)
+        return {"provider": {**self.routing, "require_parameters": True}}
+
+
+def names() -> list[str]:
+    """The LLMs the config sets up, by name."""
+    return list(SETTINGS.get("llms") or {})
+
+
+def provider_settings(provider: str) -> dict:
+    if provider not in PROVIDERS:
+        raise SystemExit(f"An LLM's provider is one of {', '.join(PROVIDERS)}, not {provider!r}")
+    return dict(((SETTINGS.get("llm") or {}).get("providers") or {}).get(provider) or {})
+
 
 def backend(name: str) -> Backend:
-    if name not in BACKENDS:
-        raise SystemExit(f"An LLM in [llm] of the config is one of {', '.join(BACKENDS)}, not {name!r}")
-    c = getattr(cfg.llm, name)
-    return Backend(name, c.base_url, c.model, c.api_key_env, int(c.concurrency), getattr(c, "reasoning", "none"))
+    entries = SETTINGS.get("llms") or {}
+    if name not in entries:
+        raise SystemExit(f"No LLM {name!r} under llms in the config (there: {', '.join(entries) or 'none'})")
+    entry = entries[name] or {}
+    c = {**provider_settings(entry.get("provider", "")), **entry}
+    return Backend(name, c["provider"], c.get("base_url", ""), c.get("model", ""), c.get("api_key_env", ""),
+                   int(c.get("concurrency", 8)), str(c.get("reasoning", "none")), dict(c.get("routing") or {}))
 
 
 STEPS = cfg.llm.steps  # the LLM of the pipeline's steps
@@ -60,13 +86,13 @@ STEPS = cfg.llm.steps  # the LLM of the pipeline's steps
 def client(name: str = STEPS) -> OpenAI:
     """Checked on first use, so that modules importing a step (the UI server) need no working LLM settings."""
     if not name:
-        raise SystemExit("No LLM for this use: set it in [llm] of the config")
+        raise SystemExit("No LLM for this use: set llm.steps or llm.chat in the config to a name under llms")
     b = backend(name)
     if not b.model:
-        raise SystemExit(f"Set llm.{name}.model in the config, e.g. an id from "
+        raise SystemExit(f"Set llms.{name}.model in the config, e.g. an id from "
                          "https://openrouter.ai/models?supported_parameters=structured_outputs")
     if not b.key():
-        raise SystemExit(f"Set {b.key_env} to the API key of llm.{name}")
+        raise SystemExit(f"Set {b.key_env} to the API key of llms.{name}")
     return OpenAI(base_url=b.base_url, api_key=b.key(), max_retries=5, timeout=cfg.llm.timeout)
 
 
@@ -75,11 +101,11 @@ _probes: dict[str, tuple[float, bool]] = {}
 
 def available(name: str) -> bool:
     """Whether the LLM is set up and, for a local server, answers now (asked at most every PROBE_TTL seconds)."""
-    if name not in BACKENDS:
+    if name not in names():
         return False
-    if name == "openrouter":
-        b = backend(name)
-        return bool(b.key_env and secret(b.key_env))
+    b = backend(name)
+    if b.provider == "openrouter":
+        return bool(b.model and b.key_env and secret(b.key_env))
     at, up = _probes.get(name, (0.0, False))
     if time.time() - at > PROBE_TTL:
         try:
@@ -120,13 +146,11 @@ _lock = threading.Lock()
 
 def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_tokens: int, temperature: float = 0.1,
                         name: str = STEPS, model: str = "") -> T:
-    """The answer as a `response_format`, from LLM `name` with `model` (default: the one configured for it)."""
+    """The answer as a `response_format`, from LLM `name` with `model` (default: the one configured for it; another
+    model only for an OpenRouter LLM)."""
     b = backend(name)
-    if b.name == "local":
-        # Qwen3 thinks by default; with thinking on, the answer comes back empty.
-        extra = {"chat_template_kwargs": {"enable_thinking": False}}
-    else:
-        extra = {"provider": {"require_parameters": True}}
+    extra = b.extra_body()
+    if b.provider == "openrouter":
         if b.reasoning != "default":
             extra["reasoning"] = {"effort": b.reasoning, "exclude": True}
         if b.reasoning != "none":

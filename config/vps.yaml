@@ -2,13 +2,13 @@
 # publishes; no GPU. Both servers listen on all of the container's interfaces: compose's UI_BIND and MCP_BIND decide
 # which of the host's addresses publish them (the UI on localhost for a reverse proxy, the MCP server on the Tailscale
 # address). The assistant and the group names use OpenRouter (OPENROUTER_API_KEY in app/.env). Settings of your own
-# (llm.openrouter.chat_model, mcp.allowed_hosts): a config/local.yaml with `extends: vps`, and ZC_CONFIG=local in
-# app/.env.
+# (another LLM under llms for llm.chat, mcp.allowed_hosts): a config/local.yaml with `extends: vps`, and ZC_CONFIG=local
+# in app/.env.
 devices:
   cuda_visible_devices: ""
 
 llm:
-  chat: openrouter
+  chat: deepseek
 
 embed:
   device: cpu

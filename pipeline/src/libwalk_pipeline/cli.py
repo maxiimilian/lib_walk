@@ -12,7 +12,7 @@ without new papers only checks.
   lw pull | lw publish      # each half of a run's exchange with the hub, on its own
   lw hub                    # the hub's bundles and lock; lw unlock clears a lock a broken run left
 
-Steps 2-3d need the LLM of the config ([llm]) and stop early if it does not answer; step 1 needs docling-serve
+Steps 2-3d need the LLM of the config (llm.steps) and stop early if it does not answer; step 1 needs docling-serve
 unless docling.mode is "local".
 """
 
@@ -45,8 +45,11 @@ def llm_answers() -> bool:
         llm.client().with_options(timeout=10, max_retries=0).models.list()
         return True
     except (Exception, SystemExit) as exc:
-        where = getattr(getattr(cfg.llm, cfg.llm.steps, None), "base_url", "")
-        print(f"The LLM of the steps (llm.steps = {cfg.llm.steps!r}, {where}) does not answer: {exc}", file=sys.stderr)
+        try:
+            where = f", {llm.backend(cfg.llm.steps).base_url}"
+        except SystemExit:
+            where = ""
+        print(f"The LLM of the steps (llm.steps = {cfg.llm.steps!r}{where}) does not answer: {exc}", file=sys.stderr)
         return False
 
 

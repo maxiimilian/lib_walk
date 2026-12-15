@@ -179,8 +179,8 @@ def search():
 @app.post("/api/cluster-labels")
 def cluster_labels_names():
     """Names for groups of papers, {facet, clusters: [[paper id, ...], ...], cached_only, backend, model} -> {labels: [name
-    or null]}. cached_only answers from the cache alone; otherwise the LLM `backend` (the assistant's choice: "local" or
-    "openrouter", with `model`) names the rest."""
+    or null]}. cached_only answers from the cache alone; otherwise the LLM `backend` (the assistant's choice: a name under
+    llms in the config, with `model` for an OpenRouter one) names the rest."""
     body = request.get_json(silent=True) or {}
     facet, clusters = body.get("facet"), body.get("clusters")
     if facet not in embeddings or not isinstance(clusters, list) or len(clusters) > 200:
@@ -189,11 +189,11 @@ def cluster_labels_names():
     if body.get("cached_only"):
         return {"labels": cluster_labels.cached_names(facet, clusters)}
     backend = body.get("backend") or cfg.llm.chat
-    if backend not in llm.BACKENDS or not llm.available(backend):
+    if backend not in llm.names() or not llm.available(backend):
         abort(503)
     texts = {i: facet_text(library[i], facet) for c in clusters for i in c}
     terms = {i: facet_terms(library[i], facet) for i in row_of[facet]}
-    model = str(body.get("model") or "") if backend == "openrouter" else ""
+    model = str(body.get("model") or "") if llm.backend(backend).provider == "openrouter" else ""
     return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts, embeddings[facet],
                                                    row_of[facet], terms, backend, model)}
 
@@ -356,7 +356,7 @@ def chat_send():
     body = request.get_json(silent=True) or {}
     history, text = body.get("messages") or [], str(body.get("text") or "").strip()
     backend = body.get("backend") or cfg.llm.chat
-    if not text or not isinstance(history, list) or backend not in llm.BACKENDS:
+    if not text or not isinstance(history, list) or backend not in llm.names():
         abort(400)
     context = body.get("context") if isinstance(body.get("context"), dict) else {}
     args = (history, text, str(body.get("view") or ""), context, backend, str(body.get("model") or ""),

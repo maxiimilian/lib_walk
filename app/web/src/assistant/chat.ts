@@ -249,7 +249,7 @@ export async function send(text: string) {
     const r = await fetch("/api/chat", {
       method: "POST", signal, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages: conv.messages, text, view: viewNote(sets), context,
-        backend: c.backend.id, model: c.model, effort: c.backend.id === "openrouter" ? st.settings.effort : "" }),
+        backend: c.backend.id, model: c.model, effort: c.backend.provider === "openrouter" ? st.settings.effort : "" }),
     });
     if (!r.ok || !r.body) throw new Error(`The server answered ${r.status}.`);
     for await (const ev of events(r.body)) {

@@ -191,19 +191,14 @@ def _merge_details(into: list[dict], pieces: list[dict]) -> None:
                 cur[k] = v
 
 
-def default_model(name: str) -> str:
-    b = llm.backend(name)
-    return (getattr(cfg.llm.openrouter, "chat_model", "") or b.model) if name == "openrouter" else b.model
-
-
 def options() -> dict:
-    """The LLMs the app may chat with: each one that is set up, with its model and whether it answers now."""
+    """The LLMs the app may chat with: each one the config sets up (an OpenRouter one once its key is set), with its
+    provider, model and whether it answers now."""
     out = []
-    for name in llm.BACKENDS:
-        b, model = llm.backend(name), default_model(name)
-        # OpenRouter once its key is set: the app then offers its models, also when the config names none
-        if b.base_url and (model if name == "local" else llm.available(name)):
-            out.append({"id": name, "name": "Local LLM" if name == "local" else "OpenRouter", "model": model,
+    for name in llm.names():
+        b = llm.backend(name)
+        if b.base_url and b.model and (b.provider == "local" or llm.available(name)):
+            out.append({"id": name, "name": name, "provider": b.provider, "model": b.model,
                         "available": llm.available(name)})
     return {"backends": out, "default": cfg.llm.chat}
 
@@ -214,7 +209,7 @@ _models: dict = {"at": 0.0, "list": []}
 def openrouter_models() -> list[dict]:
     """OpenRouter's models with tool calling, cheapest first within a provider; cached for an hour."""
     if time.time() - _models["at"] > MODEL_LIST_TTL or not _models["list"]:
-        r = httpx.get(llm.backend("openrouter").base_url.rstrip("/") + "/models",
+        r = httpx.get(llm.provider_settings("openrouter")["base_url"].rstrip("/") + "/models",
                       params={"supported_parameters": "tools"}, timeout=20)
         r.raise_for_status()
         _models["list"] = sorted(({"id": m["id"], "name": m.get("name", m["id"]),
@@ -242,7 +237,7 @@ class ContextFull(ValueError):
 def context_limit(name: str, model: str) -> int:
     """How many tokens the model takes: vLLM's max_model_len, or OpenRouter's context length for the model."""
     try:
-        if name == "local":
+        if llm.backend(name).provider == "local":
             return llm.context_length(name) or FALLBACK_CONTEXT
         return next((m["context"] for m in openrouter_models() if m["id"] == model and m["context"]), FALLBACK_CONTEXT)
     except Exception:
@@ -290,18 +285,14 @@ def run(history: list[dict], text: str, view: str, context: dict, name: str, mod
     """One exchange: events for the app as they happen. The last, {"type": "done"}, carries the messages it added to
     the conversation; without it (an error, or the browser went away) the exchange adds nothing."""
     b = llm.backend(name)
-    if name != "openrouter" or not model:
-        model = default_model(name)
+    if b.provider != "openrouter" or not model:  # any model on OpenRouter; a local server has its own
+        model = b.model
     client = llm.client(name).with_options(max_retries=2)
     added = [{"role": "user", "content": text + view + context_note(context)}]
     convo = [{"role": "system", "content": SYSTEM}, *map(shorten, history), *added]
-    extra = {}
-    if b.name == "local":
-        extra["chat_template_kwargs"] = {"enable_thinking": False}
-    else:
-        extra["provider"] = {"require_parameters": True}  # only providers that take tools
-        if effort:
-            extra["reasoning"] = {"effort": effort}
+    extra = b.extra_body()  # on OpenRouter: only providers that take tools
+    if b.provider == "openrouter" and effort:
+        extra["reasoning"] = {"effort": effort}
     usage = {"prompt": 0, "completion": 0, "cost": 0.0}
     limit = context_limit(name, model)
     for _ in range(MAX_ROUNDS):

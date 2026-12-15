@@ -18,28 +18,41 @@ paths:
 devices: {}
 
 llm:
-  # Two LLMs, each optional: a local OpenAI-style server (llm.local, e.g. Qwen from start_vllm_qwen.sh) and OpenRouter
-  # (llm.openrouter, one API key). Each use takes one of them: "local", "openrouter", or "" (off).
+  # Which LLM (a name under llms) each use takes; "" is off. The app's assistant offers every LLM that is set up and
+  # starts with `chat`; the group names use the one picked there.
   steps: ""                         # steps 2, 3, 3b, 3c, 3d
-  chat: ""                          # the app's assistant (the app offers every LLM that is set up; this one first)
+  chat: ""                          # the app's assistant
   timeout: 1200                     # seconds per request
   tokenizer: Qwen/Qwen3.8-27B-FP8   # counts tokens when cutting papers to fit (steps 3, 3b); any close one will do
-  local:
-    base_url: http://localhost:8001/v1
+  # What every LLM of a provider has unless its entry says otherwise. "local": any OpenAI-style server (vLLM; Qwen's
+  # thinking is turned off). "openrouter": OpenRouter, only providers with structured outputs (steps, names) or tool
+  # calls (assistant).
+  providers:
+    local:
+      base_url: http://localhost:8001/v1
+      api_key_env: ""               # most local servers need no key
+      concurrency: 32               # requests in flight at most; vLLM batches them
+    openrouter:
+      base_url: https://openrouter.ai/api/v1
+      api_key_env: OPENROUTER_API_KEY
+      concurrency: 8                # hosted APIs rate-limit
+      reasoning: none               # steps and group names: reasoning effort (none, low, ...; "default" sends nothing)
+      routing: {}                   # OpenRouter's provider preferences, e.g. {quantizations: [fp8]}; see
+                                    # https://openrouter.ai/docs/features/provider-routing
+
+# The LLMs, by name: provider, model and anything of the provider's settings above that differs. Summaries by another
+# model word things differently, so new papers should go through the model the library was summarized with (Qwen3.8).
+llms:
+  qwen:                             # Qwen3.8 on this machine (start_vllm_qwen.sh)
+    provider: local
     model: qwen3.8-27b
-    api_key_env: ""                 # most local servers need no key
-    concurrency: 32                 # requests in flight at most; vLLM batches them
-  openrouter:
-    base_url: https://openrouter.ai/api/v1
-    api_key_env: OPENROUTER_API_KEY
-    # Steps and group names: an id with structured outputs, see
-    # https://openrouter.ai/models?supported_parameters=structured_outputs
+  qwen-openrouter:                  # the same model on OpenRouter, FP8 like ours (the cheapest providers run FP4)
+    provider: openrouter
+    model: qwen/qwen3.8-27b
+    routing: {quantizations: [fp8]}
+  deepseek:                         # fast and cheap, with tool calls: the assistant
+    provider: openrouter
     model: deepseek/deepseek-v4.1-flash-1017
-    # The assistant's first choice, an id with tool calling (the app lists the others), e.g.
-    # "anthropic/claude-sonnet-5.5"; empty: `model`
-    chat_model: ""
-    reasoning: none                 # steps and group names: reasoning effort (none, low, ...; "default" sends nothing)
-    concurrency: 8                  # hosted APIs rate-limit
 
 embed:
   model: BAAI/bge-m3

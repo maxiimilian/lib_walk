@@ -251,7 +251,8 @@ function SettingsView() {
   const [note, setNote] = useState("");
   const c = choice(st.options, st.settings), settings = st.settings;
   const patch = (q: Partial<typeof settings>) => updateSettings({ ...settings, ...q });
-  const openrouter = c?.backend.id === "openrouter";
+  const openrouter = c?.backend.provider === "openrouter";
+  const own = c && settings.backend === c.backend.id ? settings.model : "";  // the model typed for this LLM
 
   useEffect(() => {
     if (!openrouter || models) return;
@@ -265,19 +266,19 @@ function SettingsView() {
     <div className="settings">
       {st.note && <p className="sub">{st.note}</p>}
       {st.options && !st.options.backends.length && (
-        <p className="sub">The server has no LLM for the assistant: set up <code>[llm.local]</code> or an OpenRouter key
-          (<code>[llm.openrouter]</code>) in its config.</p>
+        <p className="sub">The server has no LLM for the assistant: name one under <code>llms</code> in its config (a
+          local server, or OpenRouter with its key set).</p>
       )}
       {c && (
         <label className="field">
           <span>LLM</span>
-          <select value={c.backend.id} onChange={e => patch({ backend: e.target.value as BackendId })}>
-            {st.options!.backends.map(b => <option key={b.id} value={b.id}>{b.name}{b.id === "local" ? ` (${b.model})` : ""}{b.available ? "" : " – not answering"}</option>)}
+          <select value={c.backend.id} onChange={e => patch({ backend: e.target.value as BackendId, model: "" })}>
+            {st.options!.backends.map(b => <option key={b.id} value={b.id}>{b.name} ({b.model}{b.provider === "openrouter" ? ", OpenRouter" : ""}){b.available ? "" : " – not answering"}</option>)}
           </select>
           <small>
-            {c.backend.id === "local" ? <>The LLM server of the pipeline on this machine (<code>[llm.local]</code>), e.g. Qwen from start_vllm_qwen.sh.
+            {c.backend.provider === "local" ? <>An LLM server the config names (<code>llms.{c.backend.id}</code>), e.g. Qwen from start_vllm_qwen.sh.
               It must be started with tool calls on.</>
-              : <>Any OpenRouter model with tool calls, with the server's key. Costs are charged to that key.</>}
+              : <>On OpenRouter, with the server's key; any other model with tool calls below. Costs are charged to that key.</>}
             {!c.backend.available && <> It does not answer right now. <button type="button" className="link" onClick={() => loadOptions(true)}>Check again</button></>}
           </small>
         </label>
@@ -286,11 +287,11 @@ function SettingsView() {
         <>
           <label className="field">
             <span>Model</span>
-            <input list="openrouter-models" value={settings.model} placeholder={c!.backend.model || "e.g. anthropic/claude-sonnet-5.5"} spellCheck={false}
-              onChange={e => patch({ model: e.target.value.trim() })} />
+            <input list="openrouter-models" value={own} placeholder={c!.backend.model || "e.g. anthropic/claude-sonnet-5.5"} spellCheck={false}
+              onChange={e => patch({ backend: c!.backend.id, model: e.target.value.trim() })} />
             <datalist id="openrouter-models">{(models ?? []).map(m => <option key={m.id} value={m.id}>{m.name} · {price(m)}</option>)}</datalist>
             <small>{info ? `${info.name}: ${price(info)}${info.context ? `, ${Math.round(info.context / 1000)}k context` : ""}.`
-              : settings.model ? "Not in OpenRouter's list of models with tool calls." : `Empty: the server's choice${c!.backend.model ? `, ${c!.backend.model}` : " (none set)"}.`}</small>
+              : own ? "Not in OpenRouter's list of models with tool calls." : `Empty: the LLM's own, ${c!.backend.model}.`}</small>
           </label>
           <label className="field">
             <span>Reasoning</span>

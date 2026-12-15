@@ -57,7 +57,7 @@ export function notLookedUp(m: Model | null, s = useStore.getState()): number {
 /** The LLM that names groups: the one the assistant has chosen (⚙ in its panel); null if none is set up or answering. */
 export function namerOf(st = useChat.getState()) {
   const c = choice(st.options, st.settings);
-  return c && c.backend.available && c.model ? { backend: c.backend.id, model: c.model, name: c.backend.id === "local" ? c.model : `${c.model} (OpenRouter)` } : null;
+  return c && c.backend.available && c.model ? { backend: c.backend.id, model: c.model, name: c.backend.provider === "local" ? c.model : `${c.model} (OpenRouter)` } : null;
 }
 
 /** Names for these groups, one request per facet that made them. */

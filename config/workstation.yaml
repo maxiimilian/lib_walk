@@ -9,8 +9,8 @@ devices:
   cuda_visible_devices: "2"
 
 llm:
-  steps: local
-  chat: local
+  steps: qwen
+  chat: qwen
 
 docling:
   mode: server
@@ -26,7 +26,7 @@ docling_serve:
   vlm_data_parallel: 1
 
 vllm:
-  # start_vllm_qwen.sh: the LLM server for the steps (its address is llm.local.base_url)
+  # start_vllm_qwen.sh: the LLM server for the steps (llms.qwen, at llm.providers.local.base_url)
   model: Qwen/Qwen3.8-27B-FP8
   served_name: qwen3.8-27b
   host: 127.0.0.1

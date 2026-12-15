@@ -49,9 +49,12 @@ Every machine gets a `config/local.yaml` (not committed) with what differs there
 ```yaml
 # config/local.yaml
 extends: vps
+llms:
+  sonnet:                     # another LLM for the assistant, one with tool calls
+    provider: openrouter
+    model: anthropic/claude-sonnet-5.5
 llm:
-  openrouter:
-    chat_model: ...           # the assistant's model, one with tool calls
+  chat: sonnet
 mcp:
   allowed_hosts: [vps]        # the names MCP clients use for this server (Tailscale)
 ```
@@ -83,10 +86,9 @@ commit them; the app shows an edit on the next page load, and the next pipeline 
 extends: laptop               # or workstation (Qwen on its GPU)
 hub:
   host: max@vps               # ssh to the server (Tailscale)
-llm:
-  openrouter:
-    model: ...                # an OpenRouter model with structured outputs (laptop profile)
 ```
+
+The laptop profile runs the LLM steps on the library's model, Qwen3.8, through OpenRouter (`llms.qwen-openrouter`).
 
 ```bash
 cd pipeline && uv sync

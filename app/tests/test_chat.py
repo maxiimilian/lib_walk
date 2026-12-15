@@ -54,7 +54,7 @@ def test_run_with_tools(monkeypatch):
     events = list(chat.run([{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "ok"}],
                            "What is it?", "\n\n<view>v</view>",
                            {"manual": {"ids": ["P1", "unknown"]}, "search": {"ids": ["P1"], "label": "words 'a'"},
-                            "project": {"ids": ["P1"], "label": "Thesis", "same": True}}, "local"))
+                            "project": {"ids": ["P1"], "label": "Thesis", "same": True}}, "qwen"))
     kinds = [e["type"] for e in events]
     assert kinds == ["tool", "tool_done", "tool", "show_papers", "tool_done", "text", "text", "done"]
     assert events[0]["input"] == {"paper_id": "P1"} and not events[1]["error"] and '"title": "A"' in events[1]["result"]
