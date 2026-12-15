@@ -13,9 +13,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 from tqdm import tqdm
 
 from libwalk_core.components import COMPONENTS_PATH, components_hash, flat, load_groups
@@ -35,7 +35,7 @@ def label_model(components: list[dict]) -> type[BaseModel]:
     Name = Literal[tuple(names)] if names else str
 
     class ComponentLabels(BaseModel):
-        about: Annotated[str, StringConstraints(max_length=150)] = Field(description=(
+        about: llm.short(150) = Field(description=(
             "Which part of a model the work develops, modifies, evaluates or compares, in a few words; "
             "'none' if it works on no model component."))
         main: Literal[(NONE, *names)] = Field(description=(
@@ -43,7 +43,7 @@ def label_model(components: list[dict]) -> type[BaseModel]:
         secondary: list[Name] = Field(max_length=2, description=(
             "Up to two other components the work also substantially develops, modifies or evaluates; usually none. "
             "Empty if `main` is 'None'."))
-        missing: Annotated[str, StringConstraints(max_length=80)] = Field(description=(
+        missing: llm.short(80) = Field(description=(
             "If the work develops, modifies, or evaluates a part of a model that no component above covers, a short "
             "name for that component; otherwise empty."))
 

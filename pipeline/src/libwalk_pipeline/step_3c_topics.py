@@ -71,9 +71,9 @@ def assignment_model(domains: list[dict]) -> type[BaseModel]:
     Primary, Node = Literal[tuple(labels(domains))], Literal[tuple(nodes(domains))]
 
     class TopicAssignment(BaseModel):
-        subject: Annotated[str, StringConstraints(max_length=150)] = Field(description=(
+        subject: llm.short(150) = Field(description=(
             "What the work studies, in a few words."))
-        advances: Annotated[str, StringConstraints(max_length=200)] = Field(description=(
+        advances: llm.short(200) = Field(description=(
             "What the work advances: the knowledge, method, or system it adds, as distinct from where that is "
             "applied, in a few words."))
         time: Literal["forecast", "estimation", "neither"] = Field(description=(
@@ -93,7 +93,7 @@ def assignment_model(domains: list[dict]) -> type[BaseModel]:
         fit: Literal["good", "partial", "poor"] = Field(description=(
             "How well `primary` fits: 'good', 'partial' (covers part of the subject, or only roughly), or 'poor' "
             "(none fits; the nearest one was picked)."))
-        missing: Annotated[str, StringConstraints(max_length=80)] = Field(description=(
+        missing: llm.short(80) = Field(description=(
             "Only if `fit` is not 'good': a short name for the subtopic that would fit the work. Otherwise empty."))
 
     return TopicAssignment

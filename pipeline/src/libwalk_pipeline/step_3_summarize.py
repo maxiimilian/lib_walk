@@ -4,10 +4,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
-from typing import Annotated
 
 from libwalk_core.config import TEXT_DIR as INPUT_DIR, SUMMARY_DIR as OUTPUT_DIR, TERMS_PATH, VOCAB_PATH
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 from tqdm import tqdm
 
 from libwalk_core import llm
@@ -53,7 +52,7 @@ class PaperSummary(BaseModel):
             "performance metrics."
         )
     )
-    datasets: list[Annotated[str, StringConstraints(max_length=MAX_DATASET_CHARS)]] = Field(
+    datasets: list[llm.short(MAX_DATASET_CHARS)] = Field(
         max_length=MAX_DATASETS,
         description=(
             "Datasets, field campaigns, benchmarks, reanalyses, observation networks, or reference "

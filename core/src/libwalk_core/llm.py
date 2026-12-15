@@ -11,8 +11,9 @@ reasoning on every call gets REASONING_HEADROOM more.
 
 Every answer of the steps and names is a pydantic model decoded with a JSON schema (`parse`). vLLM enforces the schema
 while decoding. OpenRouter routes only to providers that support structured outputs (`require_parameters`); whether
-a provider enforces every keyword (string and list lengths) is up to the provider, so an answer that breaks one fails
-validation and that paper is retried on the next run. The assistant (chat.py) streams with tool calls instead.
+a provider enforces every keyword (string and list lengths) is up to the provider: text fields of type short(n) are cut
+to their length, as vLLM does while decoding; an answer that breaks another one fails validation, and that paper is
+retried on the next run. The assistant (chat.py) streams with tool calls instead.
 """
 
 import atexit
@@ -20,9 +21,10 @@ from dataclasses import dataclass, field
 import functools
 import threading
 import time
+from typing import Annotated
 
 from openai import OpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator, StringConstraints
 
 from .config import SETTINGS, cfg, secret
 
@@ -32,6 +34,11 @@ PROVIDERS = ("local", "openrouter")
 STYLE = "Style of everything you write: 'and', never '&', and the Oxford comma in lists of three or more (a, b, and c)."
 REASONING_HEADROOM = 8192
 PROBE_TTL = 30  # seconds an answer to "is the server up?" is kept
+
+
+def short(n: int):
+    """The type of a text field of at most n characters: the limit is in the JSON schema, and a longer answer is cut."""
+    return Annotated[str, StringConstraints(max_length=n), BeforeValidator(lambda s: s[:n] if isinstance(s, str) else s)]
 
 
 @dataclass(frozen=True)

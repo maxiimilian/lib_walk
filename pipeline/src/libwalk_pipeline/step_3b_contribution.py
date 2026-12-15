@@ -12,10 +12,10 @@ test against data are still missed sometimes.
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 from libwalk_core.config import CONTRIBUTION_DIR as OUTPUT_DIR, TEXT_DIR as INPUT_DIR
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 from tqdm import tqdm
 
 from libwalk_core import llm
@@ -34,15 +34,15 @@ Knowledge = Literal["methods", "understanding", "case", "data", "review", "docum
 
 
 class MethodRole(BaseModel):
-    name: Annotated[str, StringConstraints(max_length=80)]
+    name: llm.short(80)
     role: Literal["proposed", "modified", "evaluated", "used"]
 
 
 class Contribution(BaseModel):
-    evidence: Annotated[str, StringConstraints(max_length=400)] = Field(description=(
+    evidence: llm.short(400) = Field(description=(
         "The sentence(s) where the text states its aim or contribution, quoted verbatim, at most two "
         "sentences. Empty if none."))
-    new_method: Annotated[str, StringConstraints(max_length=200)] = Field(description=(
+    new_method: llm.short(200) = Field(description=(
         "What new or substantially modified method the work contributes for others to reuse, in a few "
         "words (e.g. 'nonlocal PBL diffusion scheme for the MRF model', 'stability functions for "
         "momentum and heat in the surface layer', 'shear-based coefficients for the dissipation rate'). "

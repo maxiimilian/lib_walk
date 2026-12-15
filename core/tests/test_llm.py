@@ -1,3 +1,4 @@
+from pydantic import BaseModel
 import pytest
 
 from libwalk_core import llm
@@ -52,3 +53,13 @@ def test_openrouter_is_available_with_its_key(settings, monkeypatch):
     assert not llm.available("deepseek")
     monkeypatch.setenv("ZC_TEST_OR_KEY", "k")
     assert llm.available("deepseek")
+
+
+def test_short_text_is_cut_and_keeps_its_limit_in_the_schema():
+    class M(BaseModel):
+        a: llm.short(5)
+        b: list[llm.short(3)]
+
+    m = M.model_validate_json('{"a": "1234567", "b": ["abcd", "x"]}')
+    assert m.a == "12345" and m.b == ["abc", "x"]
+    assert M.model_json_schema()["properties"]["a"]["maxLength"] == 5
