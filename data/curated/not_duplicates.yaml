@@ -29,3 +29,69 @@
   titles:
   - 'PART IV: PHYSICAL PROCESSES'
   - 'PART IV: PHYSICAL PROCESSES'
+
+- ids:
+  - 5S69Q6YU
+  - TXBXU2CC
+  - 3T8UP7VH
+  titles:
+  - 'AIFS-CRPS: ensemble forecasting using a model trained with a loss function based on the continuous ranked
+    probability score'
+  - 'AIFS-CRPS: ensemble forecasting using a model trained with a loss function based on the continuous ranked
+    probability score'
+  - 'AIFS-CRPS: Ensemble forecasting using a model trained with a loss function based on the Continuous Ranked
+    Probability Score'
+
+- ids:
+  - 4AV7DHKY
+  - 9DRKUSPD
+  titles:
+  - Dynamical Tests of a Deep-Learning Weather Prediction Model
+  - Dynamical Tests of a Deep-Learning Weather Prediction Model
+
+- ids:
+  - 4ERBB2MH
+  - N3Y842XG
+  titles:
+  - Estimates of Cn2 from Numerical Weather Prediction Model Output and Comparison with Thermosonde Data
+  - Estimates of Cn2 from Numerical Weather Prediction Model Output and Comparison with Thermosonde Data
+
+- ids:
+  - 35Y47SBU
+  - HHNELGIP
+  titles:
+  - Neural general circulation models for weather and climate
+  - Neural General Circulation Models for Weather and Climate
+
+- ids:
+  - 4A9HB8UY
+  - Q3RQ5G2I
+  titles:
+  - Learning skillful medium-range global weather forecasting
+  - 'GraphCast: Learning skillful medium-range global weather forecasting'
+
+- ids:
+  - IVXXS3JD
+  - V9QTMVEY
+  titles:
+  - 'OTCliM: Generating a Near-Surface Climatology of Optical Turbulence Strength (Cn2) Using Gradient Boosting'
+  - 'OTCliM: generating a near-surface climatology of optical turbulence strength ($C_n^2$) using gradient boosting'
+
+- ids:
+  - WZ9ZS5WD
+  - HAUNUWFF
+  titles:
+  - Residual corrective diffusion modeling for km-scale atmospheric downscaling
+  - Residual Corrective Diffusion Modeling for Km-scale Atmospheric Downscaling
+
+- ids:
+  - MF83CRME
+  - U5ZWIZDW
+  - PHGSP3CB
+  titles:
+  - 'Π-ML: a dimensional analysis-based machine learning parameterization of optical turbulence in the atmospheric
+    surface layer'
+  - 'Π-ML: a dimensional analysis-based machine learning parameterization of optical turbulence in the atmospheric
+    surface layer'
+  - '{\Pi}-ML: A dimensional analysis-based machine learning parameterization of optical turbulence in the atmospheric
+    surface layer'
