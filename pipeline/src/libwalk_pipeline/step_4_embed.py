@@ -53,6 +53,10 @@ def reduce(emb: np.ndarray, dims: int, min_dist: float, seed: int = SEED) -> np.
         min_dist=min_dist,
         metric="cosine",
         random_state=seed,
+        # Both are what UMAP does anyway, set to silence its warnings: a seed needs one thread (the seeds run in
+        # parallel), and the 0.5 layout keeps the map; False (0.6's new default later) would move every paper.
+        n_jobs=1,
+        compatibility_layout=True,
     )
     return umap.fit_transform(emb).astype(np.float32)
 
