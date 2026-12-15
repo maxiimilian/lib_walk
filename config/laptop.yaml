@@ -1,6 +1,6 @@
 # A laptop that runs the pipeline and the app: docling in the step's own process (the default), the PDFs from the local
 # Zotero's storage (the default; Zotero must download files at sync time, not as needed), the LLM steps on the library's
-# Qwen through OpenRouter and the assistant on DeepSeek (export OPENROUTER_API_KEY). Use it from config/local.yaml:
+# Qwen through OpenRouter and the assistant on DeepSeek (OPENROUTER_API_KEY in .env). Use it from config/local.yaml:
 # `extends: laptop`.
 llm:
   steps: qwen-openrouter

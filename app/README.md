@@ -12,6 +12,9 @@ The web app and the MCP server. Both read the bundle the pipeline builds (`data/
 - `web/`: the UI, React + TypeScript + Vite; build it after every change.
 
 ```bash
+./run.sh                                       # all of it: sync, build the UI, start both servers (Ctrl+C stops them)
+
+# or one by one
 uv sync
 (cd web && npm ci && npm run build)            # the UI into web/dist
 uv run libwalk-server
@@ -20,13 +23,14 @@ uv run libwalk-mcp --http
 ```
 
 Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `ZOTERO_API_KEY` (the Project menu, adding papers to a
-project), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`).
+project), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`). All of them go into `.env` at the
+repository's root (see the [README](../README.md#setup) there).
 
 ## On a server, in Docker
 
 `compose.yml` and `Dockerfile` (built from the repository's root; the image builds the UI itself) run both servers
 with the `vps` profile. The checkout's `data/` and `config/` are mounted, so a bundle `lw push` sends shows at once.
-Settings in `app/.env` (not committed):
+Settings in `.env` at the repository's root (not committed):
 
 ```bash
 UI_BIND=127.0.0.1                 # where a reverse proxy reaches the UI
@@ -39,7 +43,7 @@ ZC_CONFIG=local                   # optional: a config/local.yaml with `extends:
 ```
 
 ```bash
-docker compose -f app/compose.yml up -d --build
+docker compose --env-file .env -f app/compose.yml up -d --build
 ```
 
 ## Tests

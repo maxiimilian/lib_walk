@@ -1,12 +1,12 @@
 # The app on the server: the UI (for a reverse proxy in front of it) and the MCP server (on the Tailscale address only).
-# From the repository's checkout on the server, with settings in app/.env (gitignored; next to this file):
+# From the repository's checkout on the server, with settings in .env at its root (gitignored):
 #
 #   UI_BIND=127.0.0.1                   # the address the reverse proxy reaches the UI on (port UI_PORT, 8050)
 #   MCP_BIND=100.x.y.z                  # this server's Tailscale address (port MCP_PORT, 8060)
 #   OPENROUTER_API_KEY=...  ZOTERO_API_KEY=...  CLUSTER_UI_PASSWORD=...   # each optional
 #   ZC_CONFIG=local                     # with a config/local.yaml that `extends: vps`, for your own settings
 #
-#   docker compose -f app/compose.yml up -d --build
+#   docker compose --env-file .env -f app/compose.yml up -d --build
 #
 # The checkout's data/ (the hand-kept lists in data/curated/, edited here and committed; the bundles `lw push` sends;
 # the app's state) is mounted, so the containers see a new bundle as soon as it is

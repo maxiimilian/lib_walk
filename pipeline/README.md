@@ -3,7 +3,7 @@
 Turns the Zotero library into what the app shows: per paper the text, facet summaries, contribution, topic and
 model-component labels, then embeddings and clustering trees per facet, packed into a bundle. Runs on demand: on the GPU
 workstation (the whole library) or on a laptop (a few new papers). Every step skips work it has done, so a run without
-new papers only checks.
+new papers only checks. API keys come from `.env` at the repository's root.
 
 ```bash
 uv sync

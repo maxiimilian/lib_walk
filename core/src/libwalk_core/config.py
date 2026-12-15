@@ -5,7 +5,9 @@ Read from config/default.yaml, then from the file ZC_CONFIG names (a path, or a 
 `extends: workstation`). A later file overrides an earlier one key by key, so a profile only lists what
 differs on its machine. Settings that define the results (prompts,
 clustering parameters, summary lengths) stay at the top of each step: they must be the same on every machine.
-Secrets never go into these files: a setting ending in `_env` names the environment variable that holds one.
+Secrets never go into these files: a setting ending in `_env` names the environment variable that holds one. Those
+variables can be in .env at the repository's root (gitignored, `NAME=value` lines), which is read here into the
+environment of everything that imports this module; variables that are already set win.
 
 The repository (the directory with config/) is found above this file, or else above the working directory;
 LIBWALK_ROOT names it explicitly (e.g. in a container).
@@ -17,6 +19,7 @@ LIBWALK_ROOT names it explicitly (e.g. in a container).
 
 import os
 from pathlib import Path
+import re
 import shlex
 import sys
 from types import SimpleNamespace
@@ -35,6 +38,24 @@ def _root() -> Path:
 
 ROOT = _root()
 CONFIG_DIR = ROOT / "config"
+ENV_PATH = ROOT / ".env"
+
+
+def read_env(path: Path) -> dict[str, str]:
+    """The variables of a .env file: `NAME=value` lines (also `export NAME=value`), values bare or in quotes, comments
+    after a '#' at the start of a line or after a space. No interpolation."""
+    out = {}
+    for line in path.read_text().splitlines() if path.is_file() else []:
+        if m := re.match(r"\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)", line):
+            name, value = m.groups()
+            quoted = re.match(r"(['\"])(.*?)\1\s*(?:#.*)?$", value)
+            out[name] = quoted[2] if quoted else re.sub(r"(^|\s+)#.*", "", value).strip()
+    return out
+
+
+# Before the settings are read, so that ZC_CONFIG can be in .env too
+for _name, _value in read_env(ENV_PATH).items():
+    os.environ.setdefault(_name, _value)
 
 
 def _merge(base: dict, over: dict) -> dict:

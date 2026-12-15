@@ -95,7 +95,7 @@ def client(name: str = STEPS) -> OpenAI:
         raise SystemExit(f"Set llms.{name}.model in the config, e.g. an id from "
                          "https://openrouter.ai/models?supported_parameters=structured_outputs")
     if not b.key():
-        raise SystemExit(f"Set {b.key_env} to the API key of llms.{name}")
+        raise SystemExit(f"Set {b.key_env} in .env to the API key of llms.{name}")
     return OpenAI(base_url=b.base_url, api_key=b.key(), max_retries=5, timeout=cfg.llm.timeout)
 
 

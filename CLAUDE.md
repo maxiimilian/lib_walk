@@ -483,8 +483,10 @@ the root README.md sets up the machines) and its own `tests/` for the pure logic
 ## Configuration
 
 The repository is public (github.com/maxiimilian/lib_walk). Secrets live only in environment variables (`*_env`
-settings name them; `.env` for Docker, gitignored). `.githooks/pre-commit` (enable per clone with `git config
-core.hooksPath .githooks`) refuses staged changes that contain the value of any variable a `*_env` setting names,
+settings name them) or in `.env` at the repository's root (gitignored), which `config.py` reads into the environment on
+import, so the app, the MCP server, and every step have the keys; variables already set win. Each machine has its own
+(`lw pull`/`lw push` leave it alone); compose takes the same file with `--env-file .env`. `.githooks/pre-commit` (enable per clone with `git config
+core.hooksPath .githooks`) refuses staged changes that contain the value of any variable a `*_env` setting names (from the environment or `.env`),
 API-key-like strings, `.env`, `config/local.yaml`, `zotero.sqlite` or anything in `data/`. Checked when the
 repository went public: no secret in any of the first 60 commits (the Zotero key matched by value, key formats by
 pattern). Public but not secret: the workstation's Tailscale address, the Zotero user id and the projects collection's
@@ -510,7 +512,7 @@ variables. `uv run --project core python -m libwalk_core.config` prints the merg
 
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
 (1.3 GB, torch from the CPU index through app/uv.lock) for `ui` and `mcp`, published on `UI_BIND` and `MCP_BIND` from
-`app/.env`. The checkout's `data/` (with `data/curated/`) and `config/` and the Hugging Face cache are mounted, so the containers
+the root `.env`. The checkout's `data/` (with `data/curated/`) and `config/` and the Hugging Face cache are mounted, so the containers
 see a pushed bundle and an edited list at once; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in
 bash and zsh). The pipeline has no container any more (it ran in one, with a vLLM service, until December 2026): it
 runs on machines with uv.
@@ -527,15 +529,16 @@ uv run lw bundles [vps]                                           # the bundles 
 uv run lw step 3 --limit 20                                       # one step on its own
 ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (Qwen on OpenRouter)
 uv run lw step 3c --draft                                         # a first topic tree
-ZOTERO_API_KEY=... uv run lw step 6 --dry-run                     # the topic tree as a Zotero collection
+uv run lw step 6 --dry-run                                        # the topic tree as a Zotero collection
 CUDA_VISIBLE_DEVICES="" uv run lw step 4                          # on CPU while Qwen fills GPU 2
 uv run lw bundle                                                  # the bundle for a local app
 # in app/
+./run.sh                                                          # builds the UI, starts both servers below
 (cd web && npm install && npm run build)                          # UI, after every change in web/
 uv run libwalk-server                                             # UI on [server] host:port
 (cd web && npm run dev)                                           # UI with live reload on :5173, API from :8050
 uv run libwalk-mcp --http                                         # MCP for other LLMs on [mcp] host:port/mcp
-docker compose -f app/compose.yml up -d --build                   # on the server, from the checkout (README.md)
+docker compose --env-file .env -f app/compose.yml up -d --build   # on the server, from the checkout (README.md)
 # in each of core/, pipeline/, app/
 uv run --with pytest pytest -q tests
 ```

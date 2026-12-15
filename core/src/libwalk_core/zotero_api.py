@@ -39,7 +39,8 @@ def api_key() -> str:
 def client() -> zotero.Zotero:
     key = api_key()
     if not key:
-        raise SystemExit(f"Set {cfg.zotero.api_key_env} to a Zotero API key (https://www.zotero.org/settings/keys)")
+        raise SystemExit(f"Set {cfg.zotero.api_key_env} in .env to a Zotero API key "
+                         "(https://www.zotero.org/settings/keys)")
     return zotero.Zotero(library_id(), cfg.zotero.library_type, key)
 
 

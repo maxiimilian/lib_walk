@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Refuses a commit that would publish a secret (the repository is public): the value of any environment variable a
-# `*_env` setting of config/*.yaml names (ZOTERO_API_KEY, OPENROUTER_API_KEY, CLUSTER_UI_PASSWORD, ...) where it is set,
-# common API key formats, and files that hold secrets or private data. Enable it once per clone:
+# `*_env` setting of config/*.yaml names (ZOTERO_API_KEY, OPENROUTER_API_KEY, CLUSTER_UI_PASSWORD, ...) where it is set
+# (in the environment or in .env), common API key formats, and files that hold secrets or private data. Enable it once per clone:
 #   git config core.hooksPath .githooks
 cd "$(git rev-parse --show-toplevel)" || exit 1
 added=$(git diff --cached --no-color -U0 | grep '^+' | grep -v '^+++')
 fail=0
 for name in $(grep -hoE '_env: *["'"'"']?[A-Za-z0-9_]+' config/*.yaml | sed -E 's/.*: *["'"'"']?//' | sort -u); do
-  value="${!name}"
-  if [ ${#value} -ge 8 ] && grep -qF -- "$value" <<<"$added"; then
-    echo "pre-commit: the staged changes contain the value of \$$name" >&2; fail=1
-  fi
+  in_file=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$name[[:space:]]*=[[:space:]]*//p" .env 2>/dev/null | tail -n 1 |
+            sed -E "s/[[:space:]]+#.*//; s/[[:space:]]+$//; s/^[\"'](.*)[\"']$/\1/")
+  for value in "${!name}" "$in_file"; do
+    if [ ${#value} -ge 8 ] && grep -qF -- "$value" <<<"$added"; then
+      echo "pre-commit: the staged changes contain the value of \$$name" >&2; fail=1
+    fi
+  done
 done
 if grep -qE 'sk-(or-v1-|ant-|proj-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY' <<<"$added"; then
   echo "pre-commit: the staged changes contain something that looks like an API key or private key" >&2; fail=1

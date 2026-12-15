@@ -62,6 +62,23 @@ def test_secret(monkeypatch):
     assert config.secret("ZC_TEST_SECRET") == "x" and config.secret("") == ""
 
 
+def test_env_file(monkeypatch, tmp_path):
+    (tmp_path / "config").mkdir()
+    for name in ("default.yaml", "vps.yaml"):
+        (tmp_path / "config" / name).write_text((config.CONFIG_DIR / name).read_text())
+    (tmp_path / ".env").write_text("# keys\nZC_TEST_A=a=b#c  # note\nexport ZC_TEST_B='x # y'\nZC_TEST_C=\nZC_TEST_D=file\n"
+                                   "ZC_CONFIG=vps")
+    for name in ("ZC_TEST_A", "ZC_TEST_B", "ZC_TEST_C", "ZC_CONFIG"):
+        monkeypatch.setenv(name, "")  # registered, so that monkeypatch removes what the module sets
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("ZC_TEST_D", "shell")
+    monkeypatch.setenv("LIBWALK_ROOT", str(tmp_path))
+    c = importlib.reload(config)
+    assert [c.secret(f"ZC_TEST_{x}") for x in "ABCD"] == ["a=b#c", "x # y", "", "shell"]  # what is set already wins
+    assert c.cfg.server.host == "0.0.0.0"  # ZC_CONFIG from the file
+    assert c.read_env(tmp_path / "none") == {}
+
+
 def teardown_module():
     os.environ.pop("ZC_CONFIG", None)
     os.environ.pop("LIBWALK_ROOT", None)

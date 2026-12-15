@@ -4,7 +4,7 @@ What the pipeline and the app share. A library: it has no command of its own, ex
 
 | Module | What |
 |---|---|
-| `config.py` | Reads `config/*.yaml`; every path under `data/`; GPUs for torch (`devices`) |
+| `config.py` | Reads `config/*.yaml` and `.env`; every path under `data/`; GPUs for torch (`devices`) |
 | `llm.py` | The named LLMs (`llms` in the config): a local OpenAI-style server or OpenRouter, structured answers, token counts |
 | `bundle.py` | The bundle's file names: what the app reads of the pipeline |
 | `library.py` | Facets, facet texts, labels under current names |
@@ -16,7 +16,8 @@ What the pipeline and the app share. A library: it has no command of its own, ex
 
 `config/default.yaml`, then the profile `ZC_CONFIG` names (`workstation`, `laptop`, `vps`, or a path), or else
 `config/local.yaml` (not committed, e.g. `extends: laptop`). Later files override key by key. Secrets never go into
-these files: a setting ending in `_env` names the environment variable that holds one.
+these files: a setting ending in `_env` names the environment variable that holds one, and those variables can be in
+`.env` at the repository's root (not committed; variables already set win).
 
 ```bash
 uv run --project core python -m libwalk_core.config                 # the merged settings and their files

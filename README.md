@@ -38,13 +38,22 @@ reads its own Zotero storage. The app reloads within seconds when a new bundle a
 
 ## Setup
 
-The repository is public. Secrets (API keys, the UI password) live only in environment variables, never in a file of
-the repository. After cloning, enable the pre-commit hook, which refuses commits that contain a secret's value, an
+The repository is public. Secrets (API keys, the UI password) live only in environment variables or in `.env` at the
+repository's root, which is gitignored. After cloning, enable the pre-commit hook, which refuses commits that contain a secret's value, an
 API-key-like string, `.env`, `config/local.yaml` or the library's data:
 
 ```bash
 git clone git@github.com:maxiimilian/lib_walk.git && cd lib_walk
 git config core.hooksPath .githooks
+```
+
+The app, the MCP server, and every pipeline step read `.env`; a variable already set in the shell wins. Each is optional:
+
+```bash
+# .env
+OPENROUTER_API_KEY=...              # LLMs on OpenRouter
+ZOTERO_API_KEY=...                  # steps 0 and 6, the app's Project menu (write access for step 6 and the menu)
+CLUSTER_UI_PASSWORD=...             # asks for a password in the app
 ```
 
 Every checkout gets a `config/local.yaml` with what differs there, usually by extending a profile.
@@ -64,7 +73,6 @@ remotes:
 ```
 
 ```bash
-export OPENROUTER_API_KEY=... ZOTERO_API_KEY=...
 (cd pipeline && uv sync && uv run lw pull workstation)          # the library's state and bundle, once
 (cd app && uv sync && (cd web && npm ci && npm run build) && uv run libwalk-server)   # http://127.0.0.1:8050
 (cd pipeline && uv run lw run)                                  # new papers, then the bundle the app picks up
