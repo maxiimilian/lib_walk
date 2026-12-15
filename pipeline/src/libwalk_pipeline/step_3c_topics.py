@@ -68,7 +68,7 @@ process, region of the atmosphere or application). Not how it is studied (measur
 machine learning) or what kind of work it is (review, new method); both are labelled separately. \
 Where a technique is itself the subject of a body of work (e.g. weather forecasting with machine \
 learning), it can be one.
-- Names of 1-4 words, as researchers in the field would say them.
+- Names of 1-4 words, as researchers in the field would say them, with 'and' written out (never '&').
 - Each definition is one sentence that says what belongs there and where it ends against its \
 neighbours, so that someone can assign a paper to exactly one subtopic.
 - Subtopics of a topic do not overlap, and are of roughly comparable size where the library allows.

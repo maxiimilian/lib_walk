@@ -1,4 +1,4 @@
-// URL parts: names become lowercase slugs ('Cn2 Profiling & Forecasting' -> 'cn2-profiling-forecasting'), and are found
+// URL parts: names become lowercase slugs ('Cn2 Profiling and Forecasting' -> 'cn2-profiling-and-forecasting'), and are found
 // again by comparing slugs, so older links with the plain names still work.
 import type { Data } from "../api";
 

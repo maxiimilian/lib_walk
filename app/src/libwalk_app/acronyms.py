@@ -21,7 +21,7 @@ def clause_words(before: str) -> list[str]:
 
 
 def long_form(words: list[str], short: str) -> str | None:
-    """Schwartz & Hearst (2003): match the short form's characters right to left in the preceding
+    """Schwartz and Hearst (2003): match the short form's characters right to left in the preceding
     words, the first one at the start of a word. Returns the shortest such long form."""
     cand = " ".join(words[-min(len(short) + 5, 2 * len(short)):])
     s, i = len(short) - 1, len(cand) - 1

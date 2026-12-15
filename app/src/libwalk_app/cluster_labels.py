@@ -11,6 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import re
 import threading
 from typing import Annotated
 
@@ -94,7 +95,7 @@ def _cached(facet: str, ids: list[str]) -> str | None:
     """An exact match, or the name of the most similar cached cluster of the facet if it is similar enough."""
     cache = _load()
     if (hit := cache.get(_key(facet, ids))) is not None:
-        return hit["label"]
+        return no_ampersand(hit["label"])
     members, best, best_j = set(ids), None, REUSE_JACCARD
     for e in cache.values():
         if e["facet"] != facet:
@@ -142,7 +143,12 @@ def _ask(facet_name: str, ids: list[str], texts: dict[str, str], emb: np.ndarray
             f"{terms}\nSummaries of {len(reps)} papers spread over the group:\n\n{body}")
     r = llm.parse([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], ClusterName, MAX_TOKENS,
                   name=name, model=model)
-    return r.label.strip().rstrip(".")
+    return no_ampersand(r.label.strip().rstrip("."))
+
+
+def no_ampersand(label: str) -> str:
+    """Names say 'and', never '&' (CLAUDE.md); also for names cached before the rule."""
+    return re.sub(r"\s*&\s*", " and ", label)
 
 
 def cached_names(facet: str, clusters: list[list[str]]) -> list[str | None]:
@@ -155,8 +161,8 @@ def name_clusters(facet: str, facet_name: str, clusters: list[list[str]], texts:
                   emb: np.ndarray, row: dict[str, int], terms: dict[str, list[str]], name: str,
                   model: str = "") -> list[str | None]:
     """A name per cluster, from the cache where possible; None where the LLM failed. `terms`: each paper's
-    vocabulary terms of the facet, over the facet's papers (for the typical terms). `name`: the LLM ("local" or
-    "openrouter"), `model`: its model if not the configured one."""
+    vocabulary terms of the facet, over the facet's papers (for the typical terms). `name`: the LLM (a name under
+    llms in the config), `model`: its model if not the configured one (OpenRouter only)."""
     with _lock:
         out = [_cached(facet, ids) for ids in clusters]
     todo = [j for j, name in enumerate(out) if name is None]

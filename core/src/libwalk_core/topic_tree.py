@@ -19,7 +19,7 @@ TREE_HEADER = """\
 #   definition: >-
 #     The characterization, modeling, and forecasting of ...
 #   subtopics:
-#   - name: Cn2 Profiling & Forecasting
+#   - name: Cn2 Profiling and Forecasting
 #     definition: >-
 #       Methods and models for estimating ...
 #

@@ -96,6 +96,12 @@ only, one facet at a time, tuned by hand in an interactive UI.
   guess, `data/work/1_text`, 183 MB for the library against 2.7 GB of DoclingDocument JSON), and every later step reads only
   that. Checked when it was introduced: steps 3-4 and the status page gave identical results from it.
 
+## Conventions
+
+- Write 'and', never '&': in names (topics, subtopics, short names, components, facets, group names) and in text (docs,
+  UI, prompts, commits). Step 3c's draft prompt asks for it, and group names from the LLM are rewritten
+  (`cluster_labels.no_ampersand`), cached ones included.
+
 ## Pipeline
 
 Each step is a module of `pipeline/src/libwalk_pipeline/` (`step_<n>_<name>.py`) with the settings that define its
@@ -344,8 +350,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   API): `/<facet>/<flat|drill>/<open group>/<open subgroup>...?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,...>`
   (a slider move replaces the history entry instead of adding one),
   `/topics[/<topic>[/<subtopic>]]`, and
-  `/paper/<attachment key>` for a paper's details. Every part is a lowercase slug (`web/src/lib/slug.ts`: 'Cn2 Profiling &
-  Forecasting' -> `cn2-profiling-forecasting`; labels by name, e.g. `color=new-method`; facets by key, `data-and-regime`) and is
+  `/paper/<attachment key>` for a paper's details. Every part is a lowercase slug (`web/src/lib/slug.ts`: 'Cn2 Profiling and
+  Forecasting' -> `cn2-profiling-and-forecasting`; labels by name, e.g. `color=new-method`; facets by key, `data-and-regime`) and is
   found again by comparing slugs, so links with plain names or upper-case keys still work. Open groups are named by their short names and found
   again level by level, so a link reopens the same groups as long as the settings (and the item types
   shown in that browser) match. Closing a paper goes back to the view it was opened from. The server

@@ -16,7 +16,7 @@ from .topic_tree import SEP, labels, load_tree
 
 # `datasets` is a list of names and empty when a paper names none; those papers are left out of it.
 FACETS = ("goal", "method", "datasets", "data_and_regime", "findings")
-FACET_NAMES = {"goal": "Goal", "method": "Method", "datasets": "Datasets", "data_and_regime": "Data & regime",
+FACET_NAMES = {"goal": "Goal", "method": "Method", "datasets": "Datasets", "data_and_regime": "Data and regime",
                "findings": "Findings"}
 # Vocabulary facets from step 2 that describe each summary facet (cluster terms).
 FACET_TERMS = {
