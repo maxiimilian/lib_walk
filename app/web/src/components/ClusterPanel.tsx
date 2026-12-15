@@ -211,7 +211,7 @@ export function ClusterPanel() {
 
       <footer className="panel-foot">
         <button onClick={save}>Save clusters</button>
-        <Help>Writes the papers on screen with their group names to data/6_clusters/ as JSON (one file per facet and open group).</Help>
+        <Help>Writes the papers on screen with their group names to data/app/ as JSON (one file per facet and open group).</Help>
         <span className="note">{s.saveNote}</span>
       </footer>
     </Panel>

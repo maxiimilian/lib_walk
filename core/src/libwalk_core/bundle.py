@@ -1,6 +1,7 @@
 """The bundle: everything the app (the UI and the MCP server) reads of the pipeline's results, in one directory. The
 pipeline builds it (`lw bundle`) and publishes it to the server (`lw publish`); the app reads nothing else of the
-pipeline's data. Next to it the app reads the hand-kept lists in curated/ and writes its own state (config.STATE_DIR).
+pipeline's data. Next to it the app reads the hand-kept lists in data/curated/ and writes its own state
+(config.STATE_DIR).
 
 On the server, config.BUNDLE_DIR is a link to the bundle published last; it moves only once a new bundle is complete,
 and the app reloads when the manifest changes.

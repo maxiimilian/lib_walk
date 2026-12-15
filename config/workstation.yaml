@@ -2,8 +2,8 @@
 # that GPU. The PDFs come from a copy of the WebDAV storage; step 1 runs the VLM pipeline on docling-serve; the LLM
 # steps on the local Qwen. The UI listens on the Tailscale address.
 paths:
-  pdfs: data/1_lib/*.zip
-  zotero_db: data/zotero.sqlite
+  pdfs: data/local/webdav/*.zip
+  zotero_db: data/local/zotero.sqlite
 
 devices:
   cuda_visible_devices: "2"

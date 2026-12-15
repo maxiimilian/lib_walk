@@ -1,4 +1,4 @@
-"""Step 0: Keep a copy of the library's metadata from the Zotero web API (data/zotero_metadata.json).
+"""Step 0: Keep a copy of the library's metadata from the Zotero web API (data/work/0_zotero.json).
 
 zotero_db.load_metadata() reads it (zotero.metadata = "api"), so the steps get titles, authors and years of the live
 library instead of a copied zotero.sqlite that falls behind. Each run asks only for what changed since the library

@@ -2,7 +2,7 @@
 
 The attachment key names each file in Zotero's storage (<key>.zip in WebDAV storage, storage/<key>/ in a local
 Zotero), so it is the paper id throughout the pipeline. Two sources, chosen by zotero.metadata in the config:
-- "api": the copy step 0 keeps of the live library (data/zotero_metadata.json, through the web API);
+- "api": the copy step 0 keeps of the live library (data/work/0_zotero.json, through the web API);
 - "sqlite": a zotero.sqlite (paths.zotero_db), e.g. the live one of Zotero on this machine (read without a lock,
   so Zotero may keep it open). Also the fallback while there is no API copy yet.
 """

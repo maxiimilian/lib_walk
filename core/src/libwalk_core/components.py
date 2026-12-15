@@ -2,8 +2,8 @@
 
 A second, hand-kept axis next to the topic tree: a paper studies one subject but often touches several
 components, and the same component (e.g. turbulence schemes) appears under several topics. Kept in
-curated/components.yaml, a YAML list of components, each a name and a definition (see the file's header); step 3d labels
-every paper with a main component (or none) and up to two more.
+data/curated/components.yaml, a YAML list of components, each a name and a definition (see the file's header); step 3d
+labels every paper with a main component (or none) and up to two more.
 """
 
 import hashlib

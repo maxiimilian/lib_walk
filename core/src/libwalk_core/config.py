@@ -110,37 +110,44 @@ if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
     os.environ["CUDA_VISIBLE_DEVICES"] = str(_gpus)
 
 # ---------- where everything is ----------
-# Kept by hand and in git (curated/): the topic tree (step 3c), the model components (step 3d), subtopic renames since
-# step 3c ran, and groups the status page marked as not duplicates. Edited where the app runs; a pipeline run pulls them.
-CURATED_DIR = _path(cfg.paths.curated_dir)
+# data/ holds everything that is not code:
+#   curated/  the hand-kept lists, in git (always in the checkout, whatever paths.data_dir says)
+#   local/    what stays on this machine: the WebDAV copy, a zotero.sqlite copy, step 1's DoclingDocument JSON
+#   work/     the pipeline's state, folders numbered by the step that writes them; what `lw pull`/`lw push` sync
+#   bundle/   what the app reads (bundle.py)
+#   app/      what the app writes: saved clusters, cached group names
+DATA_DIR = _path(cfg.paths.data_dir)
+
+# Kept by hand: the topic tree (step 3c), the model components (step 3d), subtopic renames since step 3c ran, and groups
+# the status page marked as not duplicates.
+CURATED_DIR = ROOT / "data" / "curated"
 TOPIC_TREE_PATH = CURATED_DIR / "topic_tree.yaml"
 COMPONENTS_PATH = CURATED_DIR / "components.yaml"
 RENAMES_PATH = CURATED_DIR / "renames.json"
 NOT_DUPLICATES_PATH = CURATED_DIR / "not_duplicates.yaml"
 
-# The pipeline's working data (on the machine that runs it)
-DATA_DIR = _path(cfg.paths.data_dir)
+LOCAL_DIR = DATA_DIR / "local"
 ZOTERO_DB = _path(cfg.paths.zotero_db)
-DOCLING_DIR = DATA_DIR / "2_lib_json"           # step 1: DoclingDocument JSON (stays on the machine that converted it)
-TEXT_DIR = DATA_DIR / "2_text"                  # step 1: each paper's markdown and title guess, what later steps read
-VOCAB_DIR = DATA_DIR / "3_vocab"                # step 2
+DOCLING_DIR = LOCAL_DIR / "1_docling"           # step 1: DoclingDocument JSON (stays on the machine that converted it)
+
+WORK_DIR = DATA_DIR / "work"
+ZOTERO_CACHE_PATH = WORK_DIR / "0_zotero.json"  # step 0: the library's items from the Zotero web API
+TEXT_DIR = WORK_DIR / "1_text"                  # step 1: each paper's markdown and title guess, what later steps read
+VOCAB_DIR = WORK_DIR / "2_vocab"                # step 2
 TERMS_PATH = VOCAB_DIR / "raw_terms_cache.json"
 CANON_CACHE_PATH = VOCAB_DIR / "canonical_cache.json"
 VOCAB_PATH = VOCAB_DIR / "vocabulary.json"
-SUMMARY_DIR = DATA_DIR / "4_summaries"          # step 3
-CONTRIBUTION_DIR = DATA_DIR / "4_contributions"  # step 3b
-TOPIC_DIR = DATA_DIR / "4_topics"               # step 3c
-COMPONENT_DIR = DATA_DIR / "4_components"       # step 3d
-EMBED_DIR = DATA_DIR / "5_embeddings"           # step 4
+SUMMARY_DIR = WORK_DIR / "3_summaries"          # step 3
+CONTRIBUTION_DIR = WORK_DIR / "3b_contributions"  # step 3b
+TOPIC_DIR = WORK_DIR / "3c_topics"              # step 3c
+COMPONENT_DIR = WORK_DIR / "3d_components"      # step 3d
+EMBED_DIR = WORK_DIR / "4_embeddings"           # step 4
 PAPERS_PATH = EMBED_DIR / "papers.json"
 EMBED_CACHE_PATH = EMBED_DIR / "embedding_cache.npz"
 CONTRIBUTION_EMBED_PATH = EMBED_DIR / "contribution.npz"  # step 4: what papers contribute, for search only
-ZOTERO_CACHE_PATH = DATA_DIR / "zotero_metadata.json"  # step 0: the library's items from the Zotero web API
 
-# What the app reads: the bundle the pipeline publishes (bundle.py), and what the app writes itself (saved clusters,
-# cached group names)
-BUNDLE_DIR = _path(cfg.paths.bundle_dir)
-STATE_DIR = _path(cfg.paths.state_dir)
+BUNDLE_DIR = DATA_DIR / "bundle"
+STATE_DIR = DATA_DIR / "app"
 
 
 def pdf_files() -> list[Path]:

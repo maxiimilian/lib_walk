@@ -5,7 +5,7 @@ Duplicates are found among the papers on the map, from four signals, each checke
 - the same DOI on two items;
 - the same title on two items (letters and digits only, so case and punctuation do not matter): preprints and their
   journal versions, papers added twice; also editions of a book or yearly versions of a report, which
-  curated/not_duplicates.yaml (the page's "Not duplicates") keeps off the list;
+  data/curated/not_duplicates.yaml (the page's "Not duplicates") keeps off the list;
 - similar titles (SIMILAR_TITLE) with similar goal summaries (SIMILAR_GOAL): a preprint renamed on publication
   ('Learning skillful medium-range global weather forecasting' and 'GraphCast: Learning skillful ...', 0.92 and 0.95)
   or a title written in LaTeX ('{\\Pi}-ML'); look-alike titles of different papers stay below one of the two ('Deep

@@ -1,11 +1,11 @@
 """The bundle for the app, and the hub that pipeline machines share.
 
 `lw bundle` builds the bundle (core's bundle.py: the files the app reads) from the pipeline's outputs into
-paths.bundle_dir. With a hub ([hub] in the config: the server that runs the app, reached over SSH), a pipeline run
+data/bundle. With a hub ([hub] in the config: the server that runs the app, reached over SSH), a pipeline run
 works like this, from the laptop or the workstation alike:
 
-- `lw pull` copies the hand-kept lists (curated/, edited on the server) and the pipeline's working state (WORK: the
-  Zotero metadata, the papers' text, vocabulary, summaries and labels, embeddings) from the hub;
+- `lw pull` copies the hand-kept lists (data/curated/, edited on the server) and the pipeline's working state
+  (data/work/: the Zotero metadata, the papers' text, vocabulary, summaries and labels, embeddings) from the hub;
 - the steps run here;
 - `lw publish` copies the working state back, sends the bundle to a new directory on the server and then points
   data/bundle there, so the app never sees half a bundle; it reloads when the manifest changes. The last
@@ -26,22 +26,20 @@ import sys
 
 from libwalk_core import bundle
 from libwalk_core.components import components_hash, load_components
-from libwalk_core.config import (BUNDLE_DIR, COMPONENT_DIR, CONTRIBUTION_EMBED_PATH, CURATED_DIR, DATA_DIR, EMBED_DIR,
-                                 PAPERS_PATH, ROOT, TOPIC_DIR, VOCAB_PATH, cfg)
+from libwalk_core.config import (BUNDLE_DIR, COMPONENT_DIR, CONTRIBUTION_EMBED_PATH, CURATED_DIR, EMBED_DIR,
+                                 PAPERS_PATH, ROOT, TOPIC_DIR, VOCAB_PATH, WORK_DIR, cfg)
 from libwalk_core.library import FACETS, read_labels
 from libwalk_core.topic_tree import load_tree, tree_hash
 
 from .status import pipeline_status
 
-# The pipeline's working state, relative to paths.data_dir: what another machine needs to go on where this one stopped.
-# Not the PDFs (each machine has its own copy of the Zotero storage) nor the converted documents (2_lib_json, ~2.7 GB):
-# later steps read the papers' text files (2_text) instead.
-WORK = ["zotero_metadata.json", "2_text/", "3_vocab/", "4_summaries/", "4_contributions/", "4_topics/", "4_components/",
-        "5_embeddings/"]
+# The pipeline's working state (data/work/) is what another machine needs to go on where this one stopped. Not the PDFs
+# (each machine has its own copy of the Zotero storage) nor the converted documents (data/local/1_docling, ~2.7 GB):
+# later steps read the papers' text files (data/work/1_text) instead.
 
 
 def build() -> None:
-    """The bundle from the pipeline's outputs, written next to paths.bundle_dir and then moved there."""
+    """The bundle from the pipeline's outputs, written next to data/bundle and then moved there."""
     if not PAPERS_PATH.exists():
         raise SystemExit(f"No {PAPERS_PATH}: run step 4 first.")
     tmp = BUNDLE_DIR.with_name(BUNDLE_DIR.name + ".tmp")
@@ -126,23 +124,22 @@ def unlock() -> None:
 def pull() -> None:
     """The hand-kept lists and the working state from the hub."""
     before = {p.name: p.read_bytes() for p in CURATED_DIR.glob("*")}
-    CURATED_DIR.mkdir(exist_ok=True)
-    _rsync("--checksum", f"{hub()}:{_remote('curated/')}", f"{CURATED_DIR}/")  # the hub's copy wins
+    CURATED_DIR.mkdir(parents=True, exist_ok=True)
+    _rsync("--checksum", f"{hub()}:{_remote('data/curated/')}", f"{CURATED_DIR}/")  # the hub's copy wins
     changed = [p.name for p in sorted(CURATED_DIR.glob("*")) if before.get(p.name) != p.read_bytes()]
     print("Hand-kept lists from the hub" + (f", changed: {', '.join(changed)}" if changed else ": unchanged"))
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    existing = _ssh(f"cd {shlex.quote(_remote('data/work'))} 2>/dev/null && ls -A", check=False).stdout.split()
-    paths = [w for w in WORK if w.rstrip("/") in existing]
-    if paths:
-        _rsync("--update", "--relative", *[f"{hub()}:{_remote('data/work')}/./{w}" for w in paths], f"{DATA_DIR}/")
-    print(f"Working state from the hub: {', '.join(paths) or 'none yet'}")
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+    if _ssh(f"test -d {shlex.quote(_remote('data/work'))}", check=False).returncode == 0:
+        _rsync("--update", f"{hub()}:{_remote('data/work')}/", f"{WORK_DIR}/")
+        print("Working state from the hub")
+    else:
+        print("Working state from the hub: none yet")
 
 
 def push_work() -> None:
-    paths = [w for w in WORK if (DATA_DIR / w).exists()]
     _ssh(f"mkdir -p {shlex.quote(_remote('data/work'))}")
-    _rsync("--update", "--relative", *[f"{DATA_DIR}/./{w}" for w in paths], f"{hub()}:{_remote('data/work')}/")
-    print(f"Working state to the hub: {', '.join(paths)}")
+    _rsync("--update", f"{WORK_DIR}/", f"{hub()}:{_remote('data/work')}/")
+    print("Working state to the hub")
 
 
 def publish() -> None:

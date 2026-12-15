@@ -4,11 +4,9 @@
 # something else (yes/no/on/off, numbers such as GPU lists).
 
 paths:
-  curated_dir: curated              # the hand-kept lists (topic tree, model components, ...), in git
-  data_dir: data                    # the pipeline's inputs and outputs (data/2_lib_json ... data/5_embeddings)
-  bundle_dir: data/bundle           # what the app reads: the pipeline's bundle (`lw bundle`; on the server, the one
-                                    # published last)
-  state_dir: data/app               # what the app writes: saved clusters, cached group names
+  # Everything that is not code: data/curated (the hand-kept lists, in git; always in the checkout), data/local (stays
+  # on this machine), data/work (the pipeline's state), data/bundle (what the app reads), data/app (what it writes).
+  data_dir: data
   # The papers' files for step 1, as a glob: the storage folder of a local Zotero (storage/<attachment key>/<file>.pdf)
   # or Zotero's WebDAV storage (one <attachment key>.zip each). A zip's name, or else a PDF's folder, is its key.
   pdfs: ~/Zotero/storage/*/*.pdf

@@ -1,7 +1,6 @@
 .git
 **/.venv
 data
-curated
 app/web/node_modules
 app/web/dist
 pipeline

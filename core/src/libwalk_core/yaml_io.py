@@ -1,5 +1,5 @@
-"""YAML for the hand-kept lists (curated/topic_tree.yaml, curated/components.yaml): read a list of mappings, write one with
-every definition as a folded block, where colons and quotes need no escaping and long text wraps:
+"""YAML for the hand-kept lists (data/curated/topic_tree.yaml, data/curated/components.yaml): read a list of mappings,
+write one with every definition as a folded block, where colons and quotes need no escaping and long text wraps:
 
   - name: Radiation
     definition: >-

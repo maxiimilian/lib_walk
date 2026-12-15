@@ -89,7 +89,7 @@ def read_labels(directory: Path) -> dict[str, dict]:
 
 
 def load_renames() -> dict[str, dict[str, str]]:
-    """{assignment tree version: {label then: label now}}, kept by hand in curated/renames.json."""
+    """{assignment tree version: {label then: label now}}, kept by hand in data/curated/renames.json."""
     return json.loads(RENAMES_PATH.read_text(encoding="utf-8")) if RENAMES_PATH.exists() else {}
 
 

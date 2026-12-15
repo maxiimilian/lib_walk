@@ -5,8 +5,8 @@ This server is the API: it sends the cluster trees and paper data once (/api/dat
 in web/ (React, built with `npm run build`) cuts them, draws and zooms, so every control updates
 instantly. Two modes: a flat cut of the tree at one distance, or drill-down, which splits the papers
 level by level (by topic and contribution labels, another facet's clusters, then this facet's own tree).
-It reads the bundle the pipeline published and the hand-kept lists in curated/ (the topic tree is edited by hand there);
-a new bundle or an edit is picked up within seconds (mcp_server.watch), and the next page load shows it.
+It reads the bundle the pipeline published and the hand-kept lists in data/curated/ (the topic tree is edited by hand
+there); a new bundle or an edit is picked up within seconds (mcp_server.watch), and the next page load shows it.
 Run it (`uv run libwalk-server` in app/), then open http://localhost:8050 (host and port: [server] in the config; from
 another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address).
 
@@ -326,7 +326,7 @@ def status():
 
 @app.post("/api/status/not-duplicates")
 def not_duplicates():
-    """Keep a group of papers off the duplicates list (curated/not_duplicates.yaml), {ids: [paper id, ...]}."""
+    """Keep a group of papers off the duplicates list (data/curated/not_duplicates.yaml), {ids: [paper id, ...]}."""
     ids = [i for i in (request.get_json(silent=True) or {}).get("ids") or [] if i in library]
     if len(ids) < 2:
         abort(400)

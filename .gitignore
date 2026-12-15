@@ -9,8 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
-# The pipeline's data, the bundle and the app's state; the hand-kept lists are in curated/
-data/
+# The pipeline's data, the bundle and the app's state; only the hand-kept lists (data/curated/) are in git
+data/*
+!data/curated/
 
 # Machine settings and secrets of this checkout (see config.py; secrets go in environment variables, e.g. from .env)
 config/local.yaml

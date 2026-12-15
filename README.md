@@ -16,7 +16,7 @@ Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 | `pipeline/` | The ingestion pipeline (`lw`): PDFs to summaries, labels, embeddings, and the bundle the app reads | a laptop or a GPU workstation, on demand |
 | `app/` | The web app's server (`libwalk-server`, UI in `app/web/`) and the MCP server (`libwalk-mcp`) | the server (VPS), in Docker or with uv |
 | `core/` | What both share: the config, facets and labels, the hand-kept lists, the bundle's format, the LLM client | — |
-| `curated/` | The hand-kept lists: `topic_tree.yaml`, `components.yaml`, `renames.json`, `not_duplicates.yaml` | edited on the server, committed |
+| `data/curated/` | The hand-kept lists: `topic_tree.yaml`, `components.yaml`, `renames.json`, `not_duplicates.yaml` | edited on the server, committed |
 | `config/` | Settings per machine (`default.yaml` and profiles; `local.yaml` per checkout, not committed) | — |
 
 `pipeline/` and `app/` are separate uv projects, each with its own environment: the app installs no docling, UMAP or
@@ -73,7 +73,7 @@ Without Docker: `cd app && uv sync && (cd web && npm ci && npm run build)`, then
 `uv run libwalk-mcp --http`, with `extends: vps`, `server.host` set to 127.0.0.1 and `mcp.host` to the Tailscale address. `CLUSTER_UI_PASSWORD`
 makes the app ask for a password (user `zotero`), if your proxy does not.
 
-The app shows nothing until the first bundle arrives. Edit the topic tree and the component list in `curated/` here and
+The app shows nothing until the first bundle arrives. Edit the topic tree and the component list in `data/curated/` here and
 commit them; the app shows an edit on the next page load, and the next pipeline run uses it.
 
 ### A pipeline machine
@@ -115,8 +115,8 @@ lw hub | lw unlock                           # the hub's bundles and lock; clear
 | 2 | Terms per paper and a controlled vocabulary, so summaries name concepts the same way |
 | 3 | Facet summaries |
 | 3b | New method or not, kind of knowledge, method roles |
-| 3c | Topic and subtopic from `curated/topic_tree.yaml` (`--draft` proposes a first tree) |
-| 3d | Model components from `curated/components.yaml` |
+| 3c | Topic and subtopic from `data/curated/topic_tree.yaml` (`--draft` proposes a first tree) |
+| 3d | Model components from `data/curated/components.yaml` |
 | 4 | bge-m3 embeddings (cached), consensus clustering trees and 2-D layouts per facet |
 | 6 | The topic tree and the model components as Zotero collections, "Topic tree (auto)" and "Model components (auto)" (`ZOTERO_API_KEY` with write access; `--dry-run` shows the changes). It changes nothing outside these collections. |
 

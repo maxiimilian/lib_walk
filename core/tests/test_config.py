@@ -31,8 +31,8 @@ def test_extends_and_paths(monkeypatch, tmp_path):
     c = reload(monkeypatch, str(f))
     assert c.cfg.server.port == 9999 and c.cfg.server.host == "0.0.0.0"  # port here, host from vps
     assert c.cfg.llm.chat == "openrouter"  # from vps
-    assert c.DATA_DIR == c.ROOT / "data" and c.SUMMARY_DIR == c.DATA_DIR / "4_summaries"
-    assert c.BUNDLE_DIR == c.ROOT / "data" / "bundle" and c.TOPIC_TREE_PATH == c.ROOT / "curated" / "topic_tree.yaml"
+    assert c.DATA_DIR == c.ROOT / "data" and c.SUMMARY_DIR == c.DATA_DIR / "work" / "3_summaries"
+    assert c.BUNDLE_DIR == c.ROOT / "data" / "bundle" and c.TOPIC_TREE_PATH == c.ROOT / "data" / "curated" / "topic_tree.yaml"
 
 
 def test_root_from_the_environment(monkeypatch, tmp_path):
@@ -40,7 +40,7 @@ def test_root_from_the_environment(monkeypatch, tmp_path):
     (tmp_path / "config" / "default.yaml").write_text((config.CONFIG_DIR / "default.yaml").read_text())
     monkeypatch.setenv("LIBWALK_ROOT", str(tmp_path))
     c = reload(monkeypatch, None)
-    assert c.ROOT == tmp_path and c.CURATED_DIR == tmp_path / "curated"
+    assert c.ROOT == tmp_path and c.CURATED_DIR == tmp_path / "data" / "curated"
 
 
 def test_a_leftover_local_toml_is_refused(monkeypatch, tmp_path):

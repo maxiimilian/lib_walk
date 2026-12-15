@@ -1,4 +1,4 @@
-"""The library's topic tree: topics and their subtopics, kept by hand in curated/topic_tree.yaml.
+"""The library's topic tree: topics and their subtopics, kept by hand in data/curated/topic_tree.yaml.
 
 Format: a YAML list of topics, each with a name, an optional definition and its subtopics, each a name and a
 definition (see TREE_HEADER). Step 3c assigns papers to subtopics; labels are named 'Topic › Subtopic'. Topics and

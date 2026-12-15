@@ -8,8 +8,8 @@
 #
 #   docker compose -f app/compose.yml up -d --build
 #
-# The checkout's curated/ (the hand-kept lists, edited here and committed) and data/ (the bundles `lw publish` sends,
-# the app's state, the pipeline's shared work) are mounted, so the containers see a new bundle as soon as it is
+# The checkout's data/ (the hand-kept lists in data/curated/, edited here and committed; the bundles `lw push` sends;
+# the app's state) is mounted, so the containers see a new bundle as soon as it is
 # published. So is config/, for a config/local.yaml of this server.
 
 name: libwalk
@@ -24,7 +24,6 @@ x-app: &app
     OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     ZOTERO_API_KEY: ${ZOTERO_API_KEY:-}
   volumes:
-    - ../curated:/src/curated
     - ../data:/src/data
     - ../config:/src/config:ro
     - ${HF_CACHE:-${HOME}/.cache/huggingface}:/hf
