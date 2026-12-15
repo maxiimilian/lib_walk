@@ -14,6 +14,8 @@ Both write the same JSON, so later steps do not care which made it. Later steps 
 (paper_text.save_text: the markdown and a title guess, config.TEXT_DIR), which lw pull and lw push carry with the rest
 of the pipeline's work; the DoclingDocument stays on this machine, zstd-compressed (<key>.json.zst). Documents converted
 before the text files existed get theirs on the next run.
+
+  lw step 1 --dry-run   # list the PDFs that would be converted
 """
 
 import argparse
@@ -26,6 +28,7 @@ from tqdm import tqdm
 from libwalk_core.config import DOCLING_DIR as OUTPUT_DIR, TEXT_DIR, cfg, paper_key, pdf_files
 
 from .paper_text import DOC_SUFFIX, doc_key, save_text, write_document
+from .zotero_db import load_metadata
 
 
 def find_pdf_in_zip(zf: zipfile.ZipFile) -> str | None:
@@ -103,9 +106,14 @@ def save(key: str, document) -> None:
     save_text(result_path, TEXT_DIR / f"{key}.json")
 
 
+def missing_texts() -> list[Path]:
+    """Documents converted before the text files existed (or whose text file was lost)."""
+    return [p for p in sorted(OUTPUT_DIR.glob(f"*{DOC_SUFFIX}"))
+            if not (TEXT_DIR / f"{doc_key(p)}.json").exists()]
+
+
 def save_missing_texts() -> None:
-    """Text files for documents converted before they existed (or whose text file was lost)."""
-    missing = [p for p in sorted(OUTPUT_DIR.glob(f"*{DOC_SUFFIX}")) if not (TEXT_DIR / f"{doc_key(p)}.json").exists()]
+    missing = missing_texts()
     for path in tqdm(missing, desc="Saving texts", unit="doc", disable=not missing):
         save_text(path, TEXT_DIR / f"{doc_key(path)}.json")
 
@@ -131,6 +139,33 @@ def convert_locally(jobs: list[Job]) -> None:
         save(key, result.document)
 
 
+def describe(job: Job, meta: dict[str, dict]) -> str:
+    """A pending PDF in one line: key, first author, year and title from Zotero, or else its file name."""
+    key, path, member = job
+    if not (m := meta.get(key)):
+        return f"{key}  [no Zotero item] {member or path.name}"
+    authors = m["authors"]
+    byline = " ".join(str(x) for x in (authors[0] + (" et al." if len(authors) > 1 else "") if authors else "", m["year"])
+                      if x)
+    return f"{key}  {byline + ': ' if byline else ''}{m['title'] or member or path.name}"
+
+
+def dry_run(limit: int | None) -> None:
+    """Lists what a run would convert; writes nothing."""
+    if texts := missing_texts():
+        print(f"{len(texts)} converted documents would get their text file.")
+    jobs = pending_jobs(limit)
+    if not jobs:
+        print("No new PDFs to convert.")
+        return
+    meta = load_metadata()
+    print(f"{len(jobs)} PDFs would be converted:")
+    for job in jobs:
+        print("  " + describe(job, meta))
+    if any(key not in meta for key, _, _ in jobs):
+        print("[no Zotero item]: newer than the copy of the metadata (run step 0), in the trash, or without a parent item.")
+
+
 def main(pipeline: str | None = None, limit: int | None = None) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     TEXT_DIR.mkdir(parents=True, exist_ok=True)
@@ -149,5 +184,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pipeline", choices=("vlm", "standard"), help="server mode: overrides docling.pipeline")
     parser.add_argument("--limit", type=int, help="convert at most this many pending PDFs")
+    parser.add_argument("--dry-run", action="store_true", help="list the PDFs that would be converted, write nothing")
     args = parser.parse_args()
-    main(args.pipeline, args.limit)
+    if args.dry_run:
+        dry_run(args.limit)
+    else:
+        main(args.pipeline, args.limit)

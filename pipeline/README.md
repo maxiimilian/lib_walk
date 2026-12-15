@@ -9,6 +9,7 @@ new papers only checks. API keys come from `.env` at the repository's root.
 uv sync
 uv run lw run                                  # steps 0-4 and 6 on new papers, then the bundle
 uv run lw run --from 3                         # from step 3 (--only 3c 3d: just these)
+uv run lw step 1 --dry-run                     # the new PDFs a run would convert
 uv run lw step 3 --limit 20                    # one step with its options (lw step 3 --help)
 uv run lw bundle                               # build the bundle from what the steps wrote, and use it
 uv run lw pull workstation [curated work bundle]   # from another checkout (all three by default)

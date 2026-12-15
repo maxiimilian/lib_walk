@@ -44,3 +44,21 @@ def test_metadata_from_the_api_copy(tmp_path, monkeypatch):
     assert list(meta) == ["ATTACH01"]
     assert meta["ATTACH01"] == {"zotero_key": "PARENT01", "item_type": "journalArticle", "title": "Fog",
                                 "authors": ["Smith", "Jones"], "year": 2019, "venue": "BLM", "doi": None}
+
+
+def test_dry_run_lists_pending_pdfs_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    for key in ("AAAA", "BBBB", "CCCC"):
+        (tmp_path / "storage" / key).mkdir(parents=True)
+        (tmp_path / "storage" / key / f"{key}.pdf").write_bytes(b"%PDF")
+    texts = tmp_path / "texts"
+    texts.mkdir()
+    (texts / "AAAA.json").write_text("{}")  # converted already
+    monkeypatch.setattr(step1, "pdf_files", lambda: sorted((tmp_path / "storage").glob("*/*.pdf")))
+    monkeypatch.setattr(step1, "TEXT_DIR", texts)
+    monkeypatch.setattr(step1, "OUTPUT_DIR", tmp_path / "docs")
+    monkeypatch.setattr(step1, "load_metadata", lambda: {"BBBB": {"title": "On Cn2", "authors": ["Li", "Wu"], "year": 2024}})
+    step1.dry_run(None)
+    out = capsys.readouterr().out
+    assert "2 PDFs" in out and "AAAA" not in out
+    assert "BBBB  Li et al. 2024: On Cn2" in out and "CCCC  [no Zotero item] CCCC.pdf" in out
+    assert not (tmp_path / "docs").exists() and len(list(texts.iterdir())) == 1

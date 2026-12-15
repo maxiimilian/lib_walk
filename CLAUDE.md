@@ -142,7 +142,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 | Step | Script | Input → output | Needs |
 |---|---|---|---|
 | 0 | `lw step 0 [--full]` | Zotero web API → `0_zotero.json` (top-level items and attachments, incremental by library version) | `ZOTERO_API_KEY` |
-| 1 | `lw step 1 [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `data/local/1_docling/<key>.json.zst` (DoclingDocument, stays on this machine) and `1_text/<key>.json` (markdown and title guess, what later steps read) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
+| 1 | `lw step 1 [--dry-run] [--pipeline standard]` | the files `paths.pdfs` matches (WebDAV zips or a local Zotero's `storage/*/*.pdf`) → `data/local/1_docling/<key>.json.zst` (DoclingDocument, stays on this machine) and `1_text/<key>.json` (markdown and title guess, what later steps read) | `start_vllm.sh` + `start_docling.sh` (standard: docling-serve only) |
 | 2 | `lw step 2 [--rebuild]` | text → `2_vocab/` (`raw_terms_cache.json`, `canonical_cache.json`, `vocabulary.json`) | `start_vllm_qwen.sh` |
 | 3 | `lw step 3 [--limit N]` | text + vocabulary → `3_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `lw step 3b [--limit N]` | text → `3b_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
@@ -531,6 +531,7 @@ uv run lw step 3 --limit 20                                       # one step on 
 ZC_CONFIG=laptop uv run lw step 3                                 # with another profile (Qwen on OpenRouter)
 uv run lw step 3c --draft                                         # a first topic tree
 uv run lw step 6 --dry-run                                        # the topic tree as a Zotero collection
+uv run lw step 1 --dry-run                                        # the new PDFs a run would convert
 CUDA_VISIBLE_DEVICES="" uv run lw step 4                          # on CPU while Qwen fills GPU 2
 uv run lw bundle                                                  # the bundle for a local app
 # in app/
