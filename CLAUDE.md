@@ -107,9 +107,10 @@ only, one facet at a time, tuned by hand in an interactive UI.
   embeddings with their cache; ~260 MB) and `bundle`, all three by default, only in the direction asked for. curated
   and work go with rsync `--update` (per file the newer copy wins, nothing is deleted), the bundle only if newer than the
   receiver's. No lock: two machines must not run the same papers at once. `lw run --pull X --push Y` wraps a run; if a
-  step fails it still pushes curated and work, but not the bundle. Needs rsync with `--itemize-changes` on both ends (on
-  a Mac Homebrew's, not the system's openrsync). Tested through a stand-in ssh against a scratch remote: push, pull,
-  newest-wins both ways, pruning, hard links, adoption.
+  step fails it still pushes curated and work, but not the bundle. In a terminal rsync draws its
+  progress (`--info=progress2`). Needs rsync >= 3.1 on both ends (on a Mac Homebrew's, not the system's openrsync).
+  Tested through a stand-in ssh against a scratch remote: push, pull, newest-wins both ways, pruning, hard links,
+  adoption.
   PDFs never travel (each machine has its own copy of the Zotero storage; on the laptop Zotero syncs them from the
   WebDAV storage on the VPS), nor do converted documents: step 1 also saves each paper's text (markdown and a title
   guess, `data/work/1_text`, 183 MB for the library against 2.7 GB of DoclingDocument JSON, 1.1 GB compressed), and every later step reads only

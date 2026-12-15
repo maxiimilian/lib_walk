@@ -16,13 +16,16 @@ machines merges. There is no lock: do not run the pipeline on two machines at on
 converted documents (data/local/) never travel: each machine reads its own copy of the Zotero storage.
 
 The commands run on the remote are plain POSIX sh plus perl's rename (on macOS and on Linux alike), and rsync must be
-installed on both sides (on a Mac, Homebrew's: the system's openrsync lacks --itemize-changes).
+installed on both sides (on a Mac, Homebrew's: the system's openrsync lacks options used here).
 """
 
 import json
+from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 from libwalk_core import bundle
 from libwalk_core.config import BUNDLES_DIR, CURATED_DIR, SETTINGS, WORK_DIR
@@ -58,13 +61,22 @@ class Remote:
         return r
 
 
-def rsync(*args: str) -> list[str]:
-    """Runs rsync -a; returns the files it sent or received."""
-    r = subprocess.run(["rsync", "-a", "--itemize-changes", *args], capture_output=True, text=True)
-    if r.returncode:
-        raise SystemExit(f"rsync {' '.join(args)}\n{r.stderr.strip()}")
-    # itemized lines: '>f.st...... name' (received), '<f...' (sent); directories and links start otherwise
-    return [line.split(" ", 1)[1] for line in r.stdout.splitlines() if line[:2] in (">f", "<f")]
+def rsync(what: str, *args: str) -> list[str]:
+    """Runs rsync -a; returns the files it sent or received. In a terminal rsync draws its progress there (one line for
+    the whole transfer: size, share, speed, time, files left to check), so the files come from its log instead."""
+    progress = []
+    if sys.stdout.isatty():
+        print(f"{what} ...", flush=True)
+        # The whole file list first, so that the share is of everything
+        progress = ["--human-readable", "--info=progress2", "--no-inc-recursive"]
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "log"
+        log.touch()
+        r = subprocess.run(["rsync", "-a", *progress, f"--log-file={log}", "--log-file-format=%i %n", *args])
+        if r.returncode:  # rsync's own message is above
+            raise SystemExit(f"rsync {' '.join(args)} failed ({r.returncode})")
+        # '<date> <time> [<pid>] >f.st...... name' (received), '<f...' (sent); directories and links start otherwise
+        return re.findall(r"^\S+ \S+ \[\d+\] [<>]f\S* (.*)$", log.read_text(errors="replace"), re.M)
 
 
 def _report(what: str, files: list[str], name_them: bool = False) -> None:
@@ -107,13 +119,15 @@ def pull(name: str, parts: list[str] | tuple[str, ...] = PARTS) -> None:
     if "curated" in parts:
         CURATED_DIR.mkdir(parents=True, exist_ok=True)
         if r.sh(f"test -d {r.path('data/curated')}", check=False).returncode == 0:
-            _report(f"Hand-kept lists from {name}", rsync("--update", r.url("data/curated/"), f"{CURATED_DIR}/"), True)
+            what = f"Hand-kept lists from {name}"
+            _report(what, rsync(what, "--update", r.url("data/curated/"), f"{CURATED_DIR}/"), True)
         else:
             print(f"Hand-kept lists from {name}: none there")
     if "work" in parts:
         WORK_DIR.mkdir(parents=True, exist_ok=True)
         if r.sh(f"test -d {r.path('data/work')}", check=False).returncode == 0:
-            _report(f"Working state from {name}", rsync("--update", r.url("data/work/"), f"{WORK_DIR}/"))
+            what = f"Working state from {name}"
+            _report(what, rsync(what, "--update", r.url("data/work/"), f"{WORK_DIR}/"))
         else:
             print(f"Working state from {name}: none there")
     if "bundle" in parts:
@@ -125,7 +139,8 @@ def pull(name: str, parts: list[str] | tuple[str, ...] = PARTS) -> None:
         else:
             BUNDLES_DIR.mkdir(parents=True, exist_ok=True)
             tmp = BUNDLES_DIR / f"{theirs}.tmp"
-            rsync(*([f"--link-dest=../{ours}"] if ours else []), r.url(f"data/bundles/{theirs}/"), f"{tmp}/")
+            rsync(f"Bundle from {name}", *([f"--link-dest=../{ours}"] if ours else []),
+                  r.url(f"data/bundles/{theirs}/"), f"{tmp}/")
             tmp.rename(BUNDLES_DIR / theirs)
             bundles.switch(theirs)
             print(f"Bundle from {name}: {theirs}, now in use here")
@@ -135,11 +150,13 @@ def push(name: str, parts: list[str] | tuple[str, ...] = PARTS) -> None:
     r = Remote(name)
     if "curated" in parts:
         r.sh(f"mkdir -p {r.path('data/curated')}")
-        _report(f"Hand-kept lists to {name}", rsync("--update", f"{CURATED_DIR}/", r.url("data/curated/")), True)
+        what = f"Hand-kept lists to {name}"
+        _report(what, rsync(what, "--update", f"{CURATED_DIR}/", r.url("data/curated/")), True)
     if "work" in parts:
         if WORK_DIR.exists():
             r.sh(f"mkdir -p {r.path('data/work')}")
-            _report(f"Working state to {name}", rsync("--update", f"{WORK_DIR}/", r.url("data/work/")))
+            what = f"Working state to {name}"
+            _report(what, rsync(what, "--update", f"{WORK_DIR}/", r.url("data/work/")))
         else:
             print(f"Working state to {name}: none here")
     if "bundle" in parts:
@@ -150,7 +167,7 @@ def push(name: str, parts: list[str] | tuple[str, ...] = PARTS) -> None:
             print(f"Bundle to {name}: {ours}, not newer than {name}'s ({theirs})")
         else:
             r.sh(f"mkdir -p {r.path('data/bundles')}")
-            rsync(*([f"--link-dest=../{theirs}"] if theirs else []), f"{BUNDLES_DIR / ours}/",
+            rsync(f"Bundle to {name}", *([f"--link-dest=../{theirs}"] if theirs else []), f"{BUNDLES_DIR / ours}/",
                   r.url(f"data/bundles/{ours}.tmp/"))
             r.sh(f"cd {r.path('data/bundles')} && mv {ours}.tmp {ours}")
             _switch_remote(r, ours)
