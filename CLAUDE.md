@@ -454,9 +454,10 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   (difflib >= 0.9) with similar goal summaries (cosine >= 0.85), e.g. GraphCast's preprint title; two PDFs of one item
   with goal summaries >= 0.9 alike (book chapters and supplements stay below 0.87). Summaries alone are no signal: the
   same paper summarized twice reaches only 0.92-0.96, and look-alike titles of different papers fail one of the two
-  (*Deep Learning with Python* / *PyTorch*: 0.90 and 0.70). 24 groups at first, nearly all real; the exceptions
-  (editions of a book, yearly IFS documentation) go to `data/curated/not_duplicates.yaml` with the page's "Not duplicates"
-  (versioned like the other hand-kept lists). Each group lists the version worth keeping first (published, newer,
+  (*Deep Learning with Python* / *PyTorch*: 0.90 and 0.70). 24 groups at first, nearly all real; groups whose
+  papers should all stay (editions of a book, yearly IFS documentation, a preprint and its journal article, kept as two
+  papers on purpose) go to `data/curated/not_duplicates.yaml` with the page's "Dismiss" (versioned like the other
+  hand-kept lists). Each group lists the version worth keeping first (published, newer,
   with a DOI). First run: 120 PDFs in Zotero had no file in the WebDAV copy, 5 were reference lists only.
 
 `app/src/libwalk_app/mcp_server.py` (`libwalk-mcp`) serves the same data read-only to LLM clients outside the app over

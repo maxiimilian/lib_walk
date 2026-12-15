@@ -380,11 +380,13 @@ status:
   duplicates: Possible duplicates
   duplicates_help: >-
     Same DOI or title, similar title and goal, or one item's PDF twice. First: the one to keep (published, newer,
-    DOI). Not duplicates writes `data/curated/not_duplicates.yaml`.
+    DOI). Dismiss hides a group whose papers should all stay, e.g. two editions, or a preprint and its article; kept in
+    `data/curated/not_duplicates.yaml`.
   same_item: another PDF of the same item
   keep: keep
   keep_title: Keep this one
-  not_duplicates: Not duplicates
+  dismiss: Dismiss
+  dismiss_title: Hide this group; its papers stay in Zotero and on the map
   stuck: Unfinished PDFs
   stuck_help: Each PDF under the first step it lacks.
   no_pdf: Items without a PDF

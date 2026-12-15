@@ -83,10 +83,10 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
               </ul>
               <div className="st-why">
                 <span>{g.why.join("; ")}</span>
-                <button className="small" disabled={busy === key} onClick={() => {
+                <button className="small" title={T.status.dismiss_title} disabled={busy === key} onClick={() => {
                   setBusy(key);
                   markNotDuplicates(g.ids).then(onChange).finally(() => setBusy(""));
-                }}>{T.status.not_duplicates}</button>
+                }}>{T.status.dismiss}</button>
               </div>
             </li>
           );

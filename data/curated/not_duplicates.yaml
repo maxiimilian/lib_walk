@@ -1,0 +1,31 @@
+# Groups of papers the app's status page found as possible duplicates and you dismissed ("Dismiss"), as all of them
+# should stay: e.g. two editions of a book, or a preprint and its journal article. A group stays off the list while its
+# papers are all within one entry here. Papers by attachment key, with their titles for reading.
+
+- ids:
+  - QHYB3VG6
+  - JCUH8BDI
+  titles:
+  - Site testing for the Advanced Technology Solar Telescope
+  - Solar site testing for the Advanced Technology Solar Telescope
+
+- ids:
+  - BT3F3VN6
+  - EE37TFL6
+  titles:
+  - Electromagnetic wave propagation in turbulence
+  - Electromagnetic Wave Propagation in Turbulence
+
+- ids:
+  - SHLFEN7D
+  - AHIEETGD
+  titles:
+  - 'PART III: DYNAMICS AND NUMERICAL PROCEDURES'
+  - 'PART III: DYNAMICS AND NUMERICAL PROCEDURES'
+
+- ids:
+  - 38LIKV75
+  - 25GANPP3
+  titles:
+  - 'PART IV: PHYSICAL PROCESSES'
+  - 'PART IV: PHYSICAL PROCESSES'

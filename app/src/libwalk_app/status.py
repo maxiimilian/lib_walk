@@ -5,7 +5,7 @@ Duplicates are found among the papers on the map, from four signals, each checke
 - the same DOI on two items;
 - the same title on two items (letters and digits only, so case and punctuation do not matter): preprints and their
   journal versions, papers added twice; also editions of a book or yearly versions of a report, which
-  data/curated/not_duplicates.yaml (the page's "Not duplicates") keeps off the list;
+  data/curated/not_duplicates.yaml (the page's "Dismiss") keeps off the list;
 - similar titles (SIMILAR_TITLE) with similar goal summaries (SIMILAR_GOAL): a preprint renamed on publication
   ('Learning skillful medium-range global weather forecasting' and 'GraphCast: Learning skillful ...', 0.92 and 0.95)
   or a title written in LaTeX ('{\\Pi}-ML'); look-alike titles of different papers stay below one of the two ('Deep
@@ -32,9 +32,9 @@ SIMILAR_GOAL = 0.85     # cosine of the goal summaries' embeddings
 SAME_ITEM_GOAL = 0.9
 TITLE_OVERLAP = 0.4     # word overlap (Jaccard) a pair of titles needs before the slower ratio is computed
 NOT_DUPLICATES_HEADER = """\
-# Groups of papers the app's status page found as possible duplicates and you marked as not duplicates ("Not
-# duplicates"), e.g. two editions of a book. A group stays off the list while its papers are all within one entry
-# here. Papers by attachment key, with their titles for reading."""
+# Groups of papers the app's status page found as possible duplicates and you dismissed ("Dismiss"), as all of them
+# should stay: e.g. two editions of a book, or a preprint and its journal article. A group stays off the list while its
+# papers are all within one entry here. Papers by attachment key, with their titles for reading."""
 
 
 def _norm(title: str) -> str:
