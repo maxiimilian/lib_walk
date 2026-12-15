@@ -4,13 +4,13 @@
 #   UI_BIND=127.0.0.1                   # the address the reverse proxy reaches the UI on (port UI_PORT, 8050)
 #   MCP_BIND=100.x.y.z                  # this server's Tailscale address (port MCP_PORT, 8060)
 #   OPENROUTER_API_KEY=...  ZOTERO_API_KEY=...  CLUSTER_UI_PASSWORD=...   # each optional
-#   ZC_CONFIG=local                     # with a config/local.toml that `extends = "docker"`, for your own settings
+#   ZC_CONFIG=local                     # with a config/local.yaml that `extends: vps`, for your own settings
 #
 #   docker compose -f app/compose.yml up -d --build
 #
 # The checkout's curated/ (the hand-kept lists, edited here and committed) and data/ (the bundles `lw publish` sends,
 # the app's state, the pipeline's shared work) are mounted, so the containers see a new bundle as soon as it is
-# published. So is config/, for a config/local.toml of this server.
+# published. So is config/, for a config/local.yaml of this server.
 
 name: libwalk
 
@@ -19,7 +19,7 @@ x-app: &app
   image: libwalk-app
   user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   environment:
-    ZC_CONFIG: ${ZC_CONFIG:-docker}
+    ZC_CONFIG: ${ZC_CONFIG:-vps}
     CLUSTER_UI_PASSWORD: ${CLUSTER_UI_PASSWORD:-}
     OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     ZOTERO_API_KEY: ${ZOTERO_API_KEY:-}

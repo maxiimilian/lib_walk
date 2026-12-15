@@ -418,21 +418,25 @@ other, and the app imports nothing of the pipeline. Each project has its own `te
 The repository is public (github.com/maxiimilian/lib_walk). Secrets live only in environment variables (`*_env`
 settings name them; `.env` for Docker, gitignored). `.githooks/pre-commit` (enable per clone with `git config
 core.hooksPath .githooks`) refuses staged changes that contain the value of any variable a `*_env` setting names,
-API-key-like strings, `.env`, `config/local.toml`, `zotero.sqlite` or anything in `data/`. Checked when the
+API-key-like strings, `.env`, `config/local.yaml`, `zotero.sqlite` or anything in `data/`. Checked when the
 repository went public: no secret in any of the first 60 commits (the Zotero key matched by value, key formats by
 pattern). Public but not secret: the workstation's Tailscale address, the Zotero user id and the projects collection's
 path in the config. Nothing is pushed from here; the user pushes.
 
-`config.py` reads `config/default.toml`, then the profile `ZC_CONFIG` names (`ZC_CONFIG=vps` or a path), or else
-`config/local.toml` (gitignored; here one line, `extends = "workstation"`). Later files override key by key; a file can
-`extends` a profile. It finds `config/` above its package or the working directory (`LIBWALK_ROOT` names it in the
-container); relative paths are relative to that directory. Profiles: `workstation` (GPU 2 only, the UI on the Tailscale
-address), `laptop` (the pipeline with docling in-process, PDFs from the local Zotero, OpenRouter), `vps` (the app on
-the server: no GPU, OpenRouter, the UI on localhost for the reverse proxy), `docker` (`vps` inside the app's
-container, listening on all its interfaces). Sections: `paths` (`curated_dir`, `data_dir`, `bundle_dir`, `state_dir`,
+The config is YAML (TOML until December 2026). `config.py` reads `config/default.yaml`, then the profile `ZC_CONFIG`
+names (`ZC_CONFIG=vps` or a path), or else `config/local.yaml` (gitignored; here one line, `extends: workstation`; a
+leftover `local.toml` is refused with a hint). Later files override key by key; a file can `extends` a profile.
+`default.yaml` holds what is the same on every machine (and what defines results, e.g. the models); paths, GPUs,
+servers and which LLM each use takes are in the profiles. PyYAML reads YAML 1.1: quote strings such as GPU lists
+(`"2"`, `"0,1,2"`) and yes/no/on/off. It finds `config/` above its package or the working directory (`LIBWALK_ROOT` names it in the
+container); relative paths are relative to that directory. Profiles: `workstation` (GPU 2 only, the WebDAV copy's zips, step 1
+on docling-serve, the local Qwen, `vllm` and `docling_serve` for the start scripts, the UI on the Tailscale address),
+`laptop` (the defaults: docling in-process and the local Zotero's files and database; the LLM on OpenRouter), `vps` (the
+app in its Docker container: no GPU, the assistant on OpenRouter, listening on all the container's interfaces; compose
+publishes them on the host's addresses; merged with the former `docker` profile in December 2026). Sections: `paths` (`curated_dir`, `data_dir`, `bundle_dir`, `state_dir`,
 `pdfs`, `zotero_db`), `hub` (ssh host, the checkout's directory there, bundles kept), `devices` (CUDA_VISIBLE_DEVICES for
 torch; an explicit environment variable wins), `llm` (which LLM each use takes, `llm.local`, `llm.openrouter`), `embed`,
-`docling`, `docling_serve` and `vllm` (read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
+`docling`, `docling_serve` and `vllm` (workstation only, read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
 collection names, include_secondary, projects_root). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run --project core python -m libwalk_core.config` prints the merged settings.

@@ -17,7 +17,7 @@ Design decisions, measurements and gotchas are in [CLAUDE.md](CLAUDE.md).
 | `app/` | The web app's server (`libwalk-server`, UI in `app/web/`) and the MCP server (`libwalk-mcp`) | the server (VPS), in Docker or with uv |
 | `core/` | What both share: the config, facets and labels, the hand-kept lists, the bundle's format, the LLM client | — |
 | `curated/` | The hand-kept lists: `topic_tree.yaml`, `components.yaml`, `renames.json`, `not_duplicates.yaml` | edited on the server, committed |
-| `config/` | Settings per machine (`default.toml` and profiles; `local.toml` per checkout, not committed) | — |
+| `config/` | Settings per machine (`default.yaml` and profiles; `local.yaml` per checkout, not committed) | — |
 
 `pipeline/` and `app/` are separate uv projects, each with its own environment: the app installs no docling, UMAP or
 CUDA, and torch only in its CPU build.
@@ -34,25 +34,26 @@ machine reads its own copy of the Zotero storage.
 The repository is public. Secrets (API keys, the UI password) live only in environment variables, never in a file of
 the repository: export them in your shell, or put them in `app/.env` for Docker (gitignored). After cloning, enable
 the pre-commit hook, which refuses commits that contain a secret's value, an API-key-like string, `.env`,
-`config/local.toml` or the library's data:
+`config/local.yaml` or the library's data:
 
 ```bash
 git clone git@github.com:maxiimilian/lib_walk.git && cd lib_walk
 git config core.hooksPath .githooks
 ```
 
-Every machine gets a `config/local.toml` (not committed) with what differs there, usually by extending a profile.
+Every machine gets a `config/local.yaml` (not committed) with what differs there, usually by extending a profile.
 `uv run --project core python -m libwalk_core.config` shows the merged settings.
 
 ### The server (app)
 
-```toml
-# config/local.toml
-extends = "docker"            # or "vps" without Docker
-[llm.openrouter]
-chat_model = "..."            # the assistant's model, one with tool calls
-[mcp]
-allowed_hosts = ["vps"]       # the names MCP clients use for this server (Tailscale)
+```yaml
+# config/local.yaml
+extends: vps
+llm:
+  openrouter:
+    chat_model: ...           # the assistant's model, one with tool calls
+mcp:
+  allowed_hosts: [vps]        # the names MCP clients use for this server (Tailscale)
 ```
 
 ```bash
@@ -69,7 +70,7 @@ docker compose -f app/compose.yml up -d --build
 ```
 
 Without Docker: `cd app && uv sync && (cd web && npm ci && npm run build)`, then `uv run libwalk-server` and
-`uv run libwalk-mcp --http`, with `extends = "vps"` and `mcp.host` set to the Tailscale address. `CLUSTER_UI_PASSWORD`
+`uv run libwalk-mcp --http`, with `extends: vps`, `server.host` set to 127.0.0.1 and `mcp.host` to the Tailscale address. `CLUSTER_UI_PASSWORD`
 makes the app ask for a password (user `zotero`), if your proxy does not.
 
 The app shows nothing until the first bundle arrives. Edit the topic tree and the component list in `curated/` here and
@@ -77,13 +78,14 @@ commit them; the app shows an edit on the next page load, and the next pipeline 
 
 ### A pipeline machine
 
-```toml
-# config/local.toml
-extends = "laptop"            # or "workstation" (Qwen on its GPU)
-[hub]
-host = "max@vps"              # ssh to the server (Tailscale)
-[llm.openrouter]
-model = "..."                 # an OpenRouter model with structured outputs (laptop profile)
+```yaml
+# config/local.yaml
+extends: laptop               # or workstation (Qwen on its GPU)
+hub:
+  host: max@vps               # ssh to the server (Tailscale)
+llm:
+  openrouter:
+    model: ...                # an OpenRouter model with structured outputs (laptop profile)
 ```
 
 ```bash

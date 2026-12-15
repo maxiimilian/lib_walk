@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Refuses a commit that would publish a secret (the repository is public): the value of any environment variable a
-# `*_env` setting of config/*.toml names (ZOTERO_API_KEY, OPENROUTER_API_KEY, CLUSTER_UI_PASSWORD, ...) where it is set,
+# `*_env` setting of config/*.yaml names (ZOTERO_API_KEY, OPENROUTER_API_KEY, CLUSTER_UI_PASSWORD, ...) where it is set,
 # common API key formats, and files that hold secrets or private data. Enable it once per clone:
 #   git config core.hooksPath .githooks
 cd "$(git rev-parse --show-toplevel)" || exit 1
 added=$(git diff --cached --no-color -U0 | grep '^+' | grep -v '^+++')
 fail=0
-for name in $(grep -ho '_env *= *"[A-Za-z0-9_]*"' config/*.toml | grep -o '"[A-Za-z0-9_]*"' | tr -d '"' | sort -u); do
+for name in $(grep -hoE '_env: *["'"'"']?[A-Za-z0-9_]+' config/*.yaml | sed -E 's/.*: *["'"'"']?//' | sort -u); do
   value="${!name}"
   if [ ${#value} -ge 8 ] && grep -qF -- "$value" <<<"$added"; then
     echo "pre-commit: the staged changes contain the value of \$$name" >&2; fail=1
@@ -15,7 +15,7 @@ done
 if grep -qE 'sk-(or-v1-|ant-|proj-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY' <<<"$added"; then
   echo "pre-commit: the staged changes contain something that looks like an API key or private key" >&2; fail=1
 fi
-if files=$(git diff --cached --name-only --diff-filter=AM | grep -E '(^|/)\.env($|\.)|^config/local\.toml$|\.sqlite$|^data/'); then
+if files=$(git diff --cached --name-only --diff-filter=AM | grep -E '(^|/)\.env($|\.)|^config/local\.(yaml|toml)$|\.sqlite$|^data/'); then
   echo "pre-commit: these files hold secrets or private data and stay out of git:" $files >&2; fail=1
 fi
 [ $fail = 0 ] || echo "Unstage them (git restore --staged <file>) or, for a false alarm, commit with --no-verify." >&2

@@ -13,6 +13,7 @@ wheels/
 data/
 
 # Machine settings and secrets of this checkout (see config.py; secrets go in environment variables, e.g. from .env)
+config/local.yaml
 config/local.toml
 .env
 .env.*

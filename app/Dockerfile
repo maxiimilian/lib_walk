@@ -17,9 +17,9 @@ COPY app/pyproject.toml app/uv.lock app/
 RUN cd app && uv sync --frozen --no-dev --no-install-project --no-cache
 COPY app/src/ app/src/
 RUN cd app && uv sync --frozen --no-dev --no-cache
-COPY config/default.toml config/vps.toml config/docker.toml config/
+COPY config/default.yaml config/vps.yaml config/
 COPY --from=web /web/dist app/web/dist
 # curated/, data/ and config/ are mounted from the host's checkout (compose.yml); the config's paths are relative to /src
-ENV LIBWALK_ROOT=/src ZC_CONFIG=docker HF_HOME=/hf
+ENV LIBWALK_ROOT=/src ZC_CONFIG=vps HF_HOME=/hf
 EXPOSE 8050 8060
 CMD ["libwalk-server"]

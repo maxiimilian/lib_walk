@@ -7,6 +7,7 @@ stable, as ward splits the near-continuum of the raw embeddings arbitrarily.
 
 import hashlib
 import json
+import os
 
 # config first: it picks the GPUs before torch is imported
 from libwalk_core.config import (CONTRIBUTION_DIR, CONTRIBUTION_EMBED_PATH, EMBED_CACHE_PATH, EMBED_DIR as OUTPUT_DIR,
@@ -72,7 +73,9 @@ def consensus_linkage(emb: np.ndarray) -> np.ndarray:
     In tests this kept 80-84% of the clustering between two sets of seeds, against 71-76% for a
     single UMAP run.
     """
-    spaces = Parallel(n_jobs=min(CONSENSUS_SEEDS, cfg.embed.umap_jobs))(
+    jobs = cfg.embed.umap_jobs
+    jobs = (os.cpu_count() or 1) if jobs == "auto" else int(jobs)
+    spaces = Parallel(n_jobs=min(CONSENSUS_SEEDS, jobs))(
         delayed(reduce)(emb, CLUSTER_DIMS, CLUSTER_MIN_DIST, seed) for seed in range(CONSENSUS_SEEDS)
     )
     together = np.zeros((len(emb), len(emb)), dtype=np.float32)

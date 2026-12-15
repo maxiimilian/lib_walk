@@ -1,8 +1,8 @@
 """Machine settings: where the data lives, which LLM, devices, hosts and ports to use.
 
-Read from config/default.toml, then from the file ZC_CONFIG names (a path, or a profile in config/, e.g.
-'vps' for config/vps.toml), or else from config/local.toml if it exists (gitignored; e.g. one line
-`extends = "workstation"`). A later file overrides an earlier one key by key, so a profile only lists what
+Read from config/default.yaml, then from the file ZC_CONFIG names (a path, or a profile in config/, e.g.
+'vps' for config/vps.yaml), or else from config/local.yaml if it exists (gitignored; e.g. one line
+`extends: workstation`). A later file overrides an earlier one key by key, so a profile only lists what
 differs on its machine. Settings that define the results (prompts,
 clustering parameters, summary lengths) stay at the top of each step: they must be the same on every machine.
 Secrets never go into these files: a setting ending in `_env` names the environment variable that holds one.
@@ -19,17 +19,18 @@ import os
 from pathlib import Path
 import shlex
 import sys
-import tomllib
 from types import SimpleNamespace
+
+import yaml
 
 def _root() -> Path:
     if env := os.environ.get("LIBWALK_ROOT"):
         return Path(env).expanduser().resolve()
     for start in (Path(__file__).resolve(), Path.cwd().resolve()):
         for d in (start, *start.parents):
-            if (d / "config" / "default.toml").exists():
+            if (d / "config" / "default.yaml").exists():
                 return d
-    raise SystemExit("No config/default.toml above this package or the working directory; set LIBWALK_ROOT.")
+    raise SystemExit("No config/default.yaml above this package or the working directory; set LIBWALK_ROOT.")
 
 
 ROOT = _root()
@@ -44,17 +45,20 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def config_files() -> list[Path]:
-    """The files read, in order: the defaults, then ZC_CONFIG's file or config/local.toml."""
-    files = [CONFIG_DIR / "default.toml"]
+    """The files read, in order: the defaults, then ZC_CONFIG's file or config/local.yaml."""
+    if (CONFIG_DIR / "local.toml").exists() and not (CONFIG_DIR / "local.yaml").exists():
+        raise SystemExit("config/local.toml is no longer read: write its settings as YAML to config/local.yaml "
+                         "(e.g. `extends: workstation`) and delete it")
+    files = [CONFIG_DIR / "default.yaml"]
     if chosen := os.environ.get("ZC_CONFIG"):
-        path = Path(chosen) if chosen.endswith(".toml") else CONFIG_DIR / f"{chosen}.toml"
+        path = Path(chosen) if chosen.endswith((".yaml", ".yml")) else CONFIG_DIR / f"{chosen}.yaml"
         if not path.is_absolute() and not path.exists():
             path = ROOT / path
         if not path.exists():
             raise SystemExit(f"ZC_CONFIG={chosen}: no such config file ({path})")
         files.append(path)
-    elif (CONFIG_DIR / "local.toml").exists():
-        files.append(CONFIG_DIR / "local.toml")
+    elif (CONFIG_DIR / "local.yaml").exists():
+        files.append(CONFIG_DIR / "local.yaml")
     return files
 
 
@@ -63,13 +67,17 @@ def _namespace(d: dict) -> SimpleNamespace:
 
 
 def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict:
-    """A file's settings over those of the profile it names in `extends` (e.g. local.toml: extends = "workstation")."""
+    """A file's settings over those of the profile it names in `extends` (e.g. local.yaml: `extends: workstation`)."""
     if path in seen:
         raise SystemExit(f"{path.name} extends itself")
-    with path.open("rb") as f:
-        data = tomllib.load(f)
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as e:
+        raise SystemExit(f"{path}: {e}") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path}: expected settings (key: value), got {type(data).__name__}")
     base = data.pop("extends", None)
-    return _merge(_read(CONFIG_DIR / f"{base}.toml", (*seen, path)), data) if base else data
+    return _merge(_read(CONFIG_DIR / f"{base}.yaml", (*seen, path)), data) if base else data
 
 
 def load_settings() -> dict:

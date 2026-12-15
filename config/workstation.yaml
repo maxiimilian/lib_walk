@@ -1,0 +1,44 @@
+# The shared GPU workstation (3x RTX A6000): only GPU 2 is ours, so Qwen runs as one replica there and torch sees only
+# that GPU. The PDFs come from a copy of the WebDAV storage; step 1 runs the VLM pipeline on docling-serve; the LLM
+# steps on the local Qwen. The UI listens on the Tailscale address.
+paths:
+  pdfs: data/1_lib/*.zip
+  zotero_db: data/zotero.sqlite
+
+devices:
+  cuda_visible_devices: "2"
+
+llm:
+  steps: local
+  chat: local
+
+docling:
+  mode: server
+
+docling_serve:
+  # start_docling.sh and start_vllm.sh (step 1's VLM pipeline)
+  port: 5001
+  workers: 6
+  vlm_concurrency: 64               # pages in flight per document
+  device: cuda
+  vlm_port: 8000
+  vlm_gpus: "2"
+  vlm_data_parallel: 1
+
+vllm:
+  # start_vllm_qwen.sh: the LLM server for the steps (its address is llm.local.base_url)
+  model: Qwen/Qwen3.8-27B-FP8
+  served_name: qwen3.8-27b
+  host: 127.0.0.1
+  port: 8001
+  gpus: "2"
+  data_parallel: 1                  # one replica per GPU in `gpus`
+  # Tokens per request. Qwen3.8 takes 262k; only 16 of its 64 layers keep a KV cache (64 KiB per token), and on an
+  # A6000 vLLM has room for ~160k tokens, shared by the requests in flight and filled on demand. The steps need < 32k;
+  # the assistant's conversations, with selected papers and tool results, need more.
+  max_model_len: 131072
+  max_num_seqs: 128                 # Qwen3.8's linear-attention state caps this; 256 fails at startup
+  gpu_memory_utilization: 0.85
+
+server:
+  host: 100.94.37.44
