@@ -19,6 +19,7 @@ TOPICS = "topics.json"          # step 3c's assignments as stored, by paper id (
 COMPONENTS = "components.json"  # step 3d's labels as stored, by paper id (components.current_components)
 VOCABULARY = "vocabulary.json"  # step 2's entries: other names of terms, acronyms
 STATUS = "status.json"          # the pipeline's progress per Zotero PDF, for the status page
+NEW = "new.json"                # ids of the papers that the bundle in use before this one did not have
 EMBEDDINGS = "embeddings"       # <facet>.npz (step 4: embeddings, 2-D layout, consensus tree) and contribution.npz
 
 

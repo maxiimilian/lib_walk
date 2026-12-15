@@ -97,7 +97,7 @@ only, one facet at a time, tuned by hand in an interactive UI.
   1.3 GB) and from the cu126 one for the pipeline.
 - The bundle (`core/src/libwalk_core/bundle.py`) is the only thing the app reads of the pipeline: papers.json, step 3c
   and 3d labels as stored (topics.json, components.json), the vocabulary, the facet and contribution embeddings, the
-  pipeline's status for the status page, and a manifest (~30 MB). Labels are named at load time with the current
+  pipeline's status for the status page, the list of new papers, and a manifest (~30 MB). Labels are named at load time with the current
   curated lists, so an edit there shows without a pipeline run.
 - Bundles (`pipeline/.../bundles.py`): every machine keeps them alike, `data/bundles/<UTC time>/` behind the link
   `data/bundle`. A new one (`lw bundle`, or one pulled or pushed) is written in full first, then the link moves (a
@@ -105,6 +105,13 @@ only, one facet at a time, tuned by hand in an interactive UI.
   stay; unchanged files are hard links to the previous bundle (three bundles take ~29 MB). A plain `data/bundle`
   directory from before is adopted under its manifest's time. The app watches the manifest and the curated files every
   5 s and reloads (`mcp_server.watch`, `server.sync`), no restart.
+- New papers (December 2026): a bundle lists the papers that the bundle in use when it was built did not have
+  (`new.json`, `bundles.new_papers`), and the app marks them until the next bundle, even one that adds nothing. Kept
+  that simple on purpose instead of storing dates. Marks: a blue star at the paper's upper right on the map ("New · N" next
+  to the zoom buttons switches them; rings already mean search hits, the project, and the selection, and a dot looked
+  like one more paper; in the top bar the button squeezed the search), a
+  "New" tag in the Topics list and the paper pop-up, "Only new" on the Topics page (the tree's counts follow it), and a
+  "New papers" section on the status page. Bundles from before have no list and mark nothing.
 - Sync (`pipeline/.../sync.py`, December 2026; it replaced a hub on the VPS with a lock for whole runs): `remotes.<name>`
   in the config (an ssh host and the checkout's directory there); `lw pull <remote>` and `lw push <remote>` move any of
   `curated` (`data/curated/`), `work` (`data/work/`: Zotero metadata, the papers' text, vocabulary, summaries, labels,

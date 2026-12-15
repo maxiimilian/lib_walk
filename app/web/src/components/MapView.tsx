@@ -3,20 +3,36 @@ import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel, llmName } from "../lib/clusterNames";
 import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
-import { openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
-import { T } from "../text";
+import { newPapers, openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
+import { T, fmt } from "../text";
 
+// Marks papers new in this bundle: a star, as a dot looks like one more paper. Radius 6.5, centered at 0, 0.
+const STAR = "M" + Array.from({ length: 10 }, (_, k) => {
+  const r = k % 2 ? 2.8 : 6.5, a = (k * Math.PI) / 5;
+  return `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
+}).join("L") + "Z";
 const TITLE_LIMIT = 120;   // paper titles appear once at most this many papers are in view
 const SHADE_ALPHA = 0.2;
 const DIM_ALPHA = 0.12;
 
 type View = { x: number; y: number; scale: number };
 
+/** How many papers are new in this bundle; switches their stars on the map. Nothing while there are none. */
+function NewToggle() {
+  const s = useStore(useShallow(s => ({ n: newPapers(s).length, on: s.markNew })));
+  if (!s.n) return null;
+  return (
+    <button className={`new-btn${s.on ? " on" : ""}`} aria-pressed={s.on} title={T.new.toggle_title} onClick={() => useStore.setState({ markNew: !s.on })}>
+      <svg viewBox="-7 -7 14 14" aria-hidden="true"><path d={STAR} /></svg>{fmt(T.new.toggle, { n: s.n })}
+    </button>
+  );
+}
+
 export function MapView() {
   const m = useModel();
   const st = useStore(useShallow(s => ({
     D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
-    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project,
+    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project, markNew: s.markNew,
     picked: s.picked,
   })));
   const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
@@ -192,6 +208,16 @@ export function MapView() {
       if (proj) {
         const accent = css("--accent");
         proj.forEach(id => { const i = m.F.row.get(id); if (i !== undefined && m.labels[i] >= -1) ring(i, r + 2, accent, 2.5); });
+      }
+      // Papers new in this bundle: a star at the upper right, so it combines with every ring and coloring.
+      if (st.markNew) {
+        ctx.fillStyle = css("--new"); ctx.strokeStyle = bg; ctx.lineWidth = 3; ctx.lineJoin = "round";
+        const star = new Path2D(STAR);
+        for (const i of visible) {
+          if (!st.D!.papers[m.F.ids[i]].is_new) continue;
+          const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
+          ctx.save(); ctx.translate(sx + r, sy - r); ctx.stroke(star); ctx.fill(star); ctx.restore();
+        }
       }
       // Papers selected for the assistant: an outer ring of their own color.
       const picked = new Set(st.picked.flatMap(id => { const i = m.F.row.get(id); return i !== undefined && m.labels[i] >= -1 ? [i] : []; }));
@@ -414,6 +440,7 @@ export function MapView() {
     <div className="map" ref={wrapRef}>
       <canvas ref={canvasRef} aria-label={T.map.canvas} />
       <div className="tip" ref={tipRef} hidden />
+      <NewToggle />
       <div className="zoom">
         <button onClick={() => R.current.zoomBy(1.8)} aria-label={T.map.zoom_in} title={T.map.zoom_in}>+</button>
         <button onClick={() => R.current.zoomBy(1 / 1.8)} aria-label={T.map.zoom_out} title={T.map.zoom_out}>−</button>

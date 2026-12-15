@@ -43,6 +43,7 @@ export function PaperDialog() {
             <h2 id="paper-title" tabIndex={-1}>{p.title}</h2>
             <p className="meta">{meta}</p>
             <div className="chips">
+              {p.is_new && <Label kind="new" large title={T.new.title}>{T.new.tag}</Label>}
               {intent && (
                 <Label kind="intent" large strong title={fmt(T.paper.intent_title, { definition: intent.definition ?? "" })}>
                   {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}

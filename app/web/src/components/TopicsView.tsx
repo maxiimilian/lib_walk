@@ -11,7 +11,7 @@ import {
   type FilterKey, type Group,
 } from "../lib/topics";
 import {
-  clearPaperSet, isShown, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
+  clearPaperSet, isShown, newPapers, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
@@ -127,6 +127,7 @@ function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: P
           <span className="pl-why">{hit.score !== null && <span className="score" title={T.results.score}>{hit.score.toFixed(2)}</span>}{hit.why.join(" · ")}</span>
         )}
         <span className="pl-tags">
+          {p.is_new && <Label kind="new" title={T.new.title}>{T.new.tag}</Label>}
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
           {intent && <Label kind="intent" title={T.topics.intent_tag}>{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
           {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={k.about ? fmt(T.topics.component_about, { about: k.about }) : T.topics.component_tag}>{x}</Label>)}
@@ -308,6 +309,8 @@ export function TopicsView() {
   })));
   const inSet = useMemo(() => (s.set ? new Set(s.set.ids) : null), [s.set]);  // a group of the map: only its papers
   const [onlyProject, setOnlyProject] = useState(false);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const anyNew = useStore(s => newPapers(s).length > 0);
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
   const list = useRef<HTMLDivElement>(null);
@@ -319,20 +322,21 @@ export function TopicsView() {
 
   // isShown reads the hidden types from the store, so they are a dependency
   const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && (!hitOf || hitOf.has(id))
-    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf]);
+    && (!onlyNew || s.D.papers[id].is_new)
+    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf, onlyNew]);
   // The node's papers before the chip filters (the chips count within them), then after them.
   const { base, baseAlso, typed } = useMemo(() => {
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
-      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id))) continue;
+      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id)) || (onlyNew && !p.is_new)) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
       if (hitOf && !hitOf.has(id)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, hitOf, onlyProject, s.project, inSet]);
+  }, [s.D, s.sel, s.hidden, hitOf, onlyProject, s.project, onlyNew, inSet]);
   const { main, also } = useMemo(() => {
     const cmp = (a: Entry, b: Entry) => sort === "relevance" ? (hitOf?.get(a[0])?.i ?? 0) - (hitOf?.get(b[0])?.i ?? 0) : COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
@@ -403,6 +407,9 @@ export function TopicsView() {
               {searching && <button className="link" onClick={() => setTopicQuery({ q: "" })}>{T.topics.clear_search}</button>}
               {hiddenNames.length > 0 && <span className="faint">{fmt(T.topics.hidden_types, { types: hiddenNames.join(", ") })}</span>}
             </span>
+            {anyNew && (
+              <label className="te-toggle"><input type="checkbox" checked={onlyNew} onChange={e => setOnlyNew(e.target.checked)} /> {T.new.only}</label>
+            )}
             {s.project?.ids && (
               <label className="te-toggle"><input type="checkbox" checked={onlyProject} onChange={e => setOnlyProject(e.target.checked)} /> {fmt(T.topics.only_project, { name: s.project.name })}</label>
             )}

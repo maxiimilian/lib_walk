@@ -43,3 +43,11 @@ def test_link_unchanged(tmp_path):
     bundles.link_unchanged(new, old)
     assert os.path.samefile(new / "sub" / "same.json", old / "sub" / "same.json")
     assert not os.path.samefile(new / "changed.json", old / "changed.json")
+
+
+def test_new_papers(tmp_path):
+    (tmp_path / "papers.json").write_text('{"A": {}, "B": {}}')
+    assert bundles.new_papers({"B": {}, "C": {}}, tmp_path) == ["C"]
+    assert bundles.new_papers({"A": {}}, tmp_path) == []      # nothing added
+    assert bundles.new_papers({"A": {}}, None) == []          # the first bundle marks nothing
+    assert bundles.new_papers({"A": {}}, tmp_path / "gone") == []

@@ -84,6 +84,12 @@ def link_unchanged(new: Path, previous: Path) -> None:
             os.link(old, f)
 
 
+def new_papers(papers: dict, previous: Path | None) -> list[str]:
+    """The papers the previous bundle lacks, which the app marks as new until the next bundle; none without one."""
+    before = bundle.read_json(bundle.PAPERS, at=previous) if previous else None
+    return [] if before is None else [i for i in papers if i not in before]
+
+
 def build() -> None:
     """The bundle from the pipeline's outputs, as a new bundle in use."""
     if not PAPERS_PATH.exists():
@@ -103,12 +109,15 @@ def build() -> None:
         src = CONTRIBUTION_EMBED_PATH if target == "contribution" else EMBED_DIR / f"{target}.npz"
         if src.exists():
             shutil.copy2(src, bundle.embedding_path(target, tmp))
+    papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
+    new = new_papers(papers, BUNDLES_DIR / previous if previous else None)
+    (tmp / bundle.NEW).write_text(json.dumps(new), encoding="utf-8")
     tree, comps = load_tree(), load_components()
     manifest = {
         "created": datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc).isoformat(timespec="seconds"),
         "host": socket.gethostname(),
         "commit": _git("rev-parse", "--short", "HEAD"),
-        "papers": len(json.loads(PAPERS_PATH.read_text(encoding="utf-8"))),
+        "papers": len(papers),
         "topic_tree": tree_hash(tree) if tree else None,
         "components": components_hash(comps) if comps else None,
     }
@@ -118,7 +127,7 @@ def build() -> None:
     tmp.rename(BUNDLES_DIR / stamp)
     switch(stamp)
     size = sum(p.stat().st_size for p in tmp.with_name(stamp).rglob("*") if p.is_file())
-    print(f"Bundle of {manifest['papers']} papers ({size / 1e6:.0f} MB) in {BUNDLES_DIR / stamp}, now in use")
+    print(f"Bundle of {manifest['papers']} papers, {len(new)} of them new ({size / 1e6:.0f} MB), in {BUNDLES_DIR / stamp}, now in use")
 
 
 def listing() -> list[str]:

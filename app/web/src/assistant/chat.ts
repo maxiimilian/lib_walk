@@ -142,7 +142,7 @@ export function paperSets(s: AppState = useStore.getState()): PaperSets {
   if (s.picked.length) out.manual = { ids: s.picked, label: "" };
   if (s.page === "map" && s.panels.results && s.results?.length) {
     const Q = s.query, facet = s.D.facet_names[s.facet]?.toLowerCase();
-    const label = Q.kind === "list" ? `listed by you with show_papers: ${Q.note}`
+    const label = Q.kind === "list" && Q.own ? `listed by the user: ${Q.note}` : Q.kind === "list" ? `listed by you with show_papers: ${Q.note}`
       : Q.kind === "similar" ? `closest by ${facet} to ${Q.paper} '${s.D.papers[Q.paper]?.title}'`
       : Q.kind === "meaning" ? `closest by ${facet} to '${Q.q}'` : `titles, authors or new methods containing '${Q.q}'`;
     out.search = { ids: s.results.map(r => r.id), label };

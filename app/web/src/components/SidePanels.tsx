@@ -21,7 +21,7 @@ export function ResultsPanel() {
   const similar = s.query.kind === "similar" ? s.D.papers[s.query.paper] : null;
   const ranked = s.query.kind === "meaning" || s.query.kind === "similar";
   return (
-    <Panel id="results" label={T.results.label} title={similar ? T.results.title_similar : s.query.kind === "list" ? T.results.title_list : T.results.title}
+    <Panel id="results" label={T.results.label} title={similar ? T.results.title_similar : s.query.kind === "list" ? (s.query.own ? T.results.title_own : T.results.title_list) : T.results.title}
       count={s.results?.length} onClose={clearSearch} closeLabel={T.results.clear}>
       {similar && <p className="sub">{T.results.similar_to}<i>{similar.title}</i></p>}
       {s.note && <p className="sub">{s.note}</p>}

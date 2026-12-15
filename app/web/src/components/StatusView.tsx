@@ -2,8 +2,9 @@
 // has not done yet for each PDF in Zotero, items without a PDF, and files whose item is gone from Zotero.
 import { useEffect, useState, type ReactNode } from "react";
 import { libraryStatus, markNotDuplicates, type LibraryStatus, type StatusItem } from "../api";
+import { useShallow } from "zustand/react/shallow";
 import { paperPath } from "../lib/slug";
-import { useStore } from "../store";
+import { newPapers, showPaperList, useStore } from "../store";
 import { T, fmt, rich } from "../text";
 import { Help } from "./Help";
 
@@ -96,6 +97,27 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
   );
 }
 
+/** The papers the previous bundle did not have, hidden item types included. */
+function NewPapers() {
+  const D = useStore(s => s.D)!;
+  const shown = useStore(useShallow(s => newPapers(s)));
+  const rows = Object.entries(D.papers).filter(([, p]) => p.is_new).sort((a, b) => a[1].title.localeCompare(b[1].title));
+  return (
+    <Section title={T.new.section} count={rows.length} help={rich(T.new.section_help)}>
+      <Folding rows={rows} render={([id, p]) => (
+        <li key={id}>
+          <div className="st-body">
+            <button className="link st-title" onClick={() => openPaper(id)}>{p.title}</button>
+            <span className="st-meta">{[p.byline, p.venue, p.topic?.subtopic].filter(Boolean).join(" · ")}</span>
+          </div>
+          <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
+        </li>
+      )} />
+      {shown.length > 0 && <button className="small st-show" onClick={() => showPaperList(shown, T.new.title, true)}>{T.new.show_on_map}</button>}
+    </Section>
+  );
+}
+
 export function StatusView() {
   const D = useStore(s => s.D)!;
   const [st, setSt] = useState<LibraryStatus | null>(null);
@@ -134,6 +156,7 @@ export function StatusView() {
             ))}
           </dl>
 
+          <NewPapers />
           <Duplicates st={st} onChange={setSt} />
 
           <Section title={T.status.stuck} count={nStuck} help={rich(T.status.stuck_help)}>

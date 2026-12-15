@@ -13,7 +13,7 @@ import { T, fmt } from "./text";
 export type Query =
   | { kind: "words" | "meaning"; q: string }
   | { kind: "similar"; paper: string }
-  | { kind: "list"; ids: string[]; note: string };  // papers the assistant put on the map, kept across facets
+  | { kind: "list"; ids: string[]; note: string; own?: boolean };  // papers put on the map by the assistant, or (own) by the app; kept across facets
 export type Result = Hit;
 /** Asks the map to show these papers (null: the open group) */
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
@@ -54,6 +54,7 @@ type State = {
   // Paper projects (Zotero collections under zotero.projects_root): the list, and the one whose papers are highlighted
   projects: { available: boolean; reason: string; root: string; list: Project[] };
   project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
+  markNew: boolean;  // a star on the map at papers the previous bundle did not have
 };
 
 const FOLD_KEY = "folded-panels";
@@ -91,7 +92,7 @@ const initial: State = {
   view: { seq: 0, ids: null },
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, naming: { busy: false, note: "" },
-  projects: { available: false, reason: "", root: "", list: [] }, project: null,
+  projects: { available: false, reason: "", root: "", list: [] }, project: null, markNew: true,
 };
 
 export const useStore = create<State>(() => initial);
@@ -291,6 +292,8 @@ export function toggleType(key: string) {
   if (s.query.kind === "words") refreshWordSearch(); else runSearch();
   showOpenGroup();
 }
+/** The papers the previous bundle did not have, without hidden item types. */
+export const newPapers = (s: State = get()) => Object.keys(s.D?.papers ?? {}).filter(id => s.D!.papers[id].is_new && isShown(id, s));
 export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
 
 export function setSetting(patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) {
@@ -373,8 +376,8 @@ export function showOnMap(id: string) {
   showPapers([id], true);
 }
 
-/** A list of papers from the assistant: shown like search results and circled on the map. Takes attachment or Zotero item keys. */
-export function showPaperList(ids: string[], note: string) {
+/** A list of papers from the assistant, or (own) from the app itself: shown like search results and circled on the map. Takes attachment or Zotero item keys. */
+export function showPaperList(ids: string[], note: string, own = false) {
   const s = get(), m = getModel();
   if (!s.D || !m) return { shown: 0, missing: ids };
   const byItem = new Map<string, string>();
@@ -384,7 +387,7 @@ export function showPaperList(ids: string[], note: string) {
   const missing = ids.filter(raw => !found.includes(raw) && !found.includes(byItem.get(raw) ?? ""));
   searchSeq++;
   if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ ...closeGroups(s), focus: -1 });
-  set(st => ({ page: "map", query: { kind: "list", ids: known, note }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
+  set(st => ({ page: "map", query: { kind: "list", ids: known, note, own }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
   unfoldResults();
   refreshList();
   if (found.length) showPapers(found);

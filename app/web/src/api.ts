@@ -17,6 +17,7 @@ export type Paper = {
   topic: Topic | null;                // step 3c, for the current topic tree
   component: Component | null;        // step 3d, for the current component list
   datasets: string[];
+  is_new: boolean;                    // added on load: the previous bundle did not have it
   type_group: string;                 // added on load: the Zotero item type, or "other" for rare ones
 };
 export type ItemType = { key: string; name: string; count: number };
@@ -43,6 +44,7 @@ export type Data = {
   topic_tree: TreeDomain[] | null;
   components: { name: string; definition: string; domain: string }[] | null;  // components.yaml, grouped by domain
   papers: Record<string, Paper>;
+  new?: string[];  // ids of the papers the previous bundle did not have
   types: ItemType[];  // added on load, most common first
   aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search
   acronyms: Record<string, string>;   // short form -> long form, as the summaries write them
@@ -70,6 +72,8 @@ export async function loadData(): Promise<Data> {
   if (!r.ok) throw new Error(`loading the library failed (${r.status})`);
   const D: Data = await r.json();
   groupTypes(D);
+  const isNew = new Set(D.new ?? []);
+  for (const [id, p] of Object.entries(D.papers)) p.is_new = isNew.has(id);
   D.acronymsLower = new Map(Object.entries(D.acronyms ?? {}).map(([s, l]) => [s.toLowerCase(), l.toLowerCase()]));
   for (const f of Object.values(D.facets)) {
     f.row = new Map(f.ids.map((id, i) => [id, i]));
