@@ -9,6 +9,7 @@ import {
   clearPicked, clearSearch, clickPaper, isShown, loadNeighbours, openPaper, setColorBy, setLegendCat, setSetting, runSearch, showPicked,
   togglePanel, togglePicked, useModel, useStore,
 } from "../store";
+import { T, fmt, rich } from "../text";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
 
@@ -20,23 +21,18 @@ export function ResultsPanel() {
   const similar = s.query.kind === "similar" ? s.D.papers[s.query.paper] : null;
   const ranked = s.query.kind === "meaning" || s.query.kind === "similar";
   return (
-    <Panel id="results" label="Search results" title={similar ? "Similar papers" : s.query.kind === "list" ? "From the assistant" : "Search results"}
-      count={s.results?.length} onClose={clearSearch} closeLabel="Clear the search">
-      {similar && <p className="sub">to <i>{similar.title}</i></p>}
+    <Panel id="results" label={T.results.label} title={similar ? T.results.title_similar : s.query.kind === "list" ? T.results.title_list : T.results.title}
+      count={s.results?.length} onClose={clearSearch} closeLabel={T.results.clear}>
+      {similar && <p className="sub">{T.results.similar_to}<i>{similar.title}</i></p>}
       {s.note && <p className="sub">{s.note}</p>}
       {ranked && (
         <div className="inline-opts">
-          <label>Show <select value={s.topK} onChange={e => { setSetting({ topK: +e.target.value }); runSearch(); }}>
+          <label>{T.results.show}<select value={s.topK} onChange={e => { setSetting({ topK: +e.target.value }); runSearch(); }}>
             {[10, 20, 50, 100].map(k => <option key={k}>{k}</option>)}</select></label>
           {s.query.kind === "meaning" && (
-            <label><input type="checkbox" checked={s.expand} onChange={e => { setSetting({ expand: e.target.checked }); runSearch(); }} /> write out acronyms</label>
+            <label><input type="checkbox" checked={s.expand} onChange={e => { setSetting({ expand: e.target.checked }); runSearch(); }} /> {T.results.expand}</label>
           )}
-          <Help>
-            Results are ranked by how close each paper's summary of this facet is in meaning (cosine similarity of bge-m3
-            embeddings, 1 = identical), merged with a ranking by the query's rarer words in the papers' names (methods,
-            datasets, terms); a line under a result says where they matched. Writing out acronyms turns 'LES' into
-            'large-eddy simulation (LES)', the way the summaries name things, which matches them much better.
-          </Help>
+          <Help>{rich(T.results.help)}</Help>
         </div>
       )}
       <ol className="results">
@@ -46,13 +42,13 @@ export function ResultsPanel() {
             <li key={r.id} className={`${s.selected === r.id ? "on" : ""}${s.picked.includes(r.id) ? " picked" : ""}`}
               onClick={e => clickPaper(e, r.id, () => openPaper(r.id, { zoom: true }))}>
               <span className="dot" style={{ background: k >= 0 ? m.clusters[k].color : NOISE, opacity: k === HIDDEN ? 0.35 : 1 }}
-                title={k >= 0 ? `Group ${groupLabel(m, m.clusters[k])}` : k === HIDDEN ? "Outside the open group" : "Unclustered"} />
+                title={k >= 0 ? fmt(T.results.group, { group: groupLabel(m, m.clusters[k]) }) : k === HIDDEN ? T.results.outside : T.results.unclustered} />
               <div className="res-body">
                 <div className="res-title">{p.title}</div>
                 <div className="res-by">{p.byline}</div>
                 {r.why.length > 0 && <div className="res-why">{r.why.join(" · ")}</div>}
               </div>
-              {r.score !== null && <span className="score" title="Cosine similarity">{r.score.toFixed(2)}</span>}
+              {r.score !== null && <span className="score" title={T.results.score}>{r.score.toFixed(2)}</span>}
             </li>
           );
         })}
@@ -66,18 +62,12 @@ export function PickedPanel() {
   const s = useStore(useShallow(s => ({ D: s.D, picked: s.picked, selected: s.selected })));
   if (!s.D || !s.picked.length) return null;
   return (
-    <Panel id="picked" label="Selected papers" className="picked-panel" title="Selected" count={s.picked.length}
-      onClose={clearPicked} closeLabel="Clear the selection"
-      help={<>
-        Cmd+click (Ctrl+click on Windows and Linux) a paper on the map or in a list to select it, or a group's name to
-        select all its papers; again to drop it. On a phone, use Select in a paper's details. The assistant gets the
-        selected papers' records with each message, so you can ask about them directly (apart from the search results
-        and the highlighted project, which it also sees). Kept in this browser until you
-        clear it (×).
-      </>}
+    <Panel id="picked" label={T.picked.label} className="picked-panel" title={T.picked.title} count={s.picked.length}
+      onClose={clearPicked} closeLabel={T.picked.clear}
+      help={rich(T.picked.help)}
       actions={<>
-        <button className="link" onClick={showPicked} title="Zoom the map to the selected papers">Show</button>
-        <button className="link" onClick={() => setAssistantOpen(true, true)}>Ask</button>
+        <button className="link" onClick={showPicked} title={T.picked.show_title}>{T.picked.show}</button>
+        <button className="link" onClick={() => setAssistantOpen(true, true)}>{T.picked.ask}</button>
       </>}>
       <ol className="results">
         {s.picked.map(id => {
@@ -89,7 +79,7 @@ export function PickedPanel() {
                 <div className="res-title">{p.title}</div>
                 <div className="res-by">{p.byline}{p.year ? ` · ${p.year}` : ""}</div>
               </div>
-              <button className="icon small" aria-label={`Drop ${p.title} from the selection`} title="Drop from the selection"
+              <button className="icon small" aria-label={fmt(T.picked.drop, { title: p.title })} title={T.picked.drop_title}
                 onClick={e => { e.stopPropagation(); togglePicked(id); }}>×</button>
             </li>
           );
@@ -104,20 +94,18 @@ export function LegendPanel() {
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, colorBy: s.colorBy, cat: s.legendCat, facet: s.facet,
     neighbours: s.panels.neighbours, folded: s.folded.legend })));
   if (!m || !s.D || !m.cmp) return null;
-  const label = s.L[s.colorBy], name = label ? label.name : `${s.D.facet_names[s.colorBy]} clusters`;
+  const label = s.L[s.colorBy], name = label ? label.name : fmt(T.legend.facet_clusters, { facet: s.D.facet_names[s.colorBy] });
   if (s.neighbours && !s.folded) return <NeighboursPanel />;
   const counts = new Map<number, number>();
   m.cmp.forEach((c, i) => { if (m.labels[i] >= -1) counts.set(c, (counts.get(c) ?? 0) + 1); });
   const cats = [...m.cmpCats.map((_, j) => j), -1].filter(j => counts.get(j));
   return (
-    <Panel id="legend" label="Color legend" className="legend-panel" title={`Colored by ${name.toLowerCase()}`}
-      onClose={() => setColorBy("")} closeLabel="Stop coloring (back to cluster colors)"
-      help={<>
-        {label ? label.help : `Each point has the color of its cluster in ${s.D.facet_names[s.colorBy].toLowerCase()}, cut into as many clusters as this facet shows.`}{" "}
-        The shading behind the points keeps this facet's clusters, so a shaded group with many point colors holds
-        papers that are alike in {s.D.facet_names[s.facet].toLowerCase()} but differ in {name.toLowerCase()}. Click a
-        category to highlight its papers. – folds the legend and keeps the colors; × ends the coloring.
-      </>}>
+    <Panel id="legend" label={T.legend.label} className="legend-panel" title={fmt(T.legend.title, { name: name.toLowerCase() })}
+      onClose={() => setColorBy("")} closeLabel={T.legend.stop}
+      help={rich(T.legend.help, {
+        first: label ? label.help : fmt(T.legend.facet_help, { facet: s.D.facet_names[s.colorBy].toLowerCase() }),
+        facet: s.D.facet_names[s.facet].toLowerCase(), name: name.toLowerCase(),
+      })}>
       <ul className="legend">
         {cats.map(j => {
           const c = j >= 0 ? m.cmpCats[j] : null;
@@ -125,7 +113,7 @@ export function LegendPanel() {
             <li key={j}>
               <button className={s.cat === j ? "on" : s.cat !== null ? "off" : ""} onClick={() => setLegendCat(j)} title={c?.definition}>
                 <span className="dot" style={{ background: c?.color ?? NOISE }} />
-                <span className="lg-name">{c ? (label ? c.short : c.name) : "no label"}{!label && c?.definition && <span className="lg-def"> · {c.definition}</span>}</span>
+                <span className="lg-name">{c ? (label ? c.short : c.name) : T.legend.no_label}{!label && c?.definition && <span className="lg-def"> · {c.definition}</span>}</span>
                 <span className="n">{counts.get(j)}</span>
               </button>
             </li>
@@ -134,11 +122,8 @@ export function LegendPanel() {
       </ul>
       {!label && (
         <footer className="panel-foot">
-          <button onClick={loadNeighbours}>Unexpected neighbours</button>
-          <Help>
-            Pairs of papers that are among each other's 10 nearest in {s.D.facet_names[s.facet].toLowerCase()} but far apart
-            in {s.D.facet_names[s.colorBy].toLowerCase()}: for example the same method used in unrelated fields.
-          </Help>
+          <button onClick={loadNeighbours}>{T.legend.neighbours}</button>
+          <Help>{rich(T.legend.neighbours_help, { facet: s.D.facet_names[s.facet].toLowerCase(), other: s.D.facet_names[s.colorBy].toLowerCase() })}</Help>
         </footer>
       )}
     </Panel>
@@ -152,10 +137,10 @@ function NeighboursPanel() {
   if (!s.D) return null;
   const a = s.D.facet_names[s.facet], b = s.D.facet_names[s.colorBy];
   return (
-    <Panel id="legend" label="Unexpected neighbours" className="legend-panel" title="Unexpected neighbours"
-      before={<button className="link back" onClick={() => togglePanel("neighbours", false)}>‹ Legend</button>}
-      onClose={() => setColorBy("")} closeLabel="Stop coloring (back to cluster colors)">
-      <p className="sub">Close in {a.toLowerCase()}, far apart in {b.toLowerCase()}. Scores: cosine similarity in each.</p>
+    <Panel id="legend" label={T.legend.neighbours} className="legend-panel" title={T.legend.neighbours}
+      before={<button className="link back" onClick={() => togglePanel("neighbours", false)}>{T.legend.back}</button>}
+      onClose={() => setColorBy("")} closeLabel={T.legend.stop}>
+      <p className="sub">{fmt(T.legend.neighbours_sub, { facet: a.toLowerCase(), other: b.toLowerCase() })}</p>
       {s.note && <p className="sub">{s.note}</p>}
       <ol className="results">
         {s.bridges?.filter(p => isShown(p.a) && isShown(p.b)).map(p => (

@@ -3,9 +3,10 @@
 // per panel id, and are remembered in this browser; on a phone a folded panel leaves the map free.
 import type { ReactNode } from "react";
 import { toggleFold, useStore, type FoldId } from "../store";
+import { T, fmt } from "../text";
 import { Help } from "./Help";
 
-export function Panel({ id, title, count, help, before, actions, onClose, closeLabel = "Close", label, className = "", children }: {
+export function Panel({ id, title, count, help, before, actions, onClose, closeLabel = T.panel.close, label, className = "", children }: {
   id: FoldId;
   title: ReactNode;
   count?: number;
@@ -30,8 +31,8 @@ export function Panel({ id, title, count, help, before, actions, onClose, closeL
         {help && !folded && <Help>{help}</Help>}
         <span className="grow" />
         {!folded && actions}
-        <button className="icon" aria-expanded={!folded} aria-label={`${folded ? "Unfold" : "Fold"} ${label.toLowerCase()}`}
-          title={folded ? "Unfold" : "Fold to the title"} onClick={() => toggleFold(id)}>{folded ? "+" : "–"}</button>
+        <button className="icon" aria-expanded={!folded} aria-label={fmt(folded ? T.panel.unfold : T.panel.fold, { name: label.toLowerCase() })}
+          title={folded ? T.panel.unfold_title : T.panel.fold_title} onClick={() => toggleFold(id)}>{folded ? "+" : "–"}</button>
         {onClose && <button className="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}>×</button>}
       </header>
       {!folded && children}

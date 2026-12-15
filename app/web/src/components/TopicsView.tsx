@@ -13,11 +13,12 @@ import {
 import {
   clearPaperSet, isShown, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
 } from "../store";
+import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
 import { Label, type LabelKind } from "./Label";
 
 type Sort = "relevance" | "new" | "old" | "title";
-const SORTS: Record<Sort, string> = { relevance: "Best match first", new: "Newest first", old: "Oldest first", title: "Title" };
+const SORTS: Record<Sort, string> = T.topics.sorts;
 const narrow = () => window.innerWidth < 760;
 
 const byYear = (dir: number) => (a: Paper, b: Paper) => (a.year == null ? (b.year == null ? 0 : 1) : b.year == null ? -1 : dir * (a.year - b.year)) || a.title.localeCompare(b.title);
@@ -49,29 +50,22 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
   );
   const Twisty = ({ path, name }: { path: string; name: string }) => (
     <button className={`twisty${open.has(path) ? " open" : ""}`} aria-expanded={open.has(path)}
-      aria-label={`${open.has(path) ? "Fold" : "Unfold"} ${name}`} onClick={() => toggle(path)}>
+      aria-label={fmt(open.has(path) ? T.topics.fold : T.topics.unfold, { name })} onClick={() => toggle(path)}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
     </button>
   );
 
   return (
-    <nav className="topic-side" aria-label="Topic tree">
+    <nav className="topic-side" aria-label={T.topics.tree_label}>
       <div className="panel-head">
-        <h2>Topics</h2>
-        <Help>
-          Your topic tree: what the papers study, in domains, topics, and subtopics, assigned by step 3c. Each paper
-          has one primary subtopic, what it advances, and up to three tags elsewhere in the tree, like Zotero
-          collections. Click a node to list its papers (its tagged papers come after them); the arrow folds it. The
-          counts are of primary subtopics and follow the filters above the list. Papers whose assignment is stale
-          (the tree changed since step 3c ran) are under “{UNASSIGNED}”. The tree is edited in topic_tree.yaml where
-          the app runs; step 3c then reassigns the papers.
-        </Help>
+        <h2>{T.topics.title}</h2>
+        <Help>{rich(T.topics.help, { unassigned: UNASSIGNED })}</Help>
         <span className="grow" />
-        <button className="link" onClick={() => setOpen(all ? new Set() : new Set(everything))}>{all ? "Fold all" : "Unfold all"}</button>
-        <button className="icon" aria-label="Hide the topic tree" title="Hide" onClick={onClose}>×</button>
+        <button className="link" onClick={() => setOpen(all ? new Set() : new Set(everything))}>{all ? T.topics.fold_all : T.topics.unfold_all}</button>
+        <button className="icon" aria-label={T.topics.hide} title={T.topics.hide} onClick={onClose}>×</button>
       </div>
       <ul className="tree" role="list">
-        <li><Node sel={[]} label="All papers" n={counts.get("") ?? 0} /></li>
+        <li><Node sel={[]} label={T.topics.all_papers} n={counts.get("") ?? 0} /></li>
         {s.tree.map(d => (
           <li key={d.name}>
             <div className="node-row">
@@ -105,7 +99,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
         {(counts.get(UNASSIGNED) ?? 0) > 0 && <li><Node sel={[UNASSIGNED]} label={UNASSIGNED} n={counts.get(UNASSIGNED)!} /></li>}
       </ul>
       <div className="drawer-foot">
-        <button className="primary" onClick={onClose}>Show {listed} {listed === 1 ? "paper" : "papers"}</button>
+        <button className="primary" onClick={onClose}>{fmt(T.topics.show_n, { n: listed, papers: plural(listed, T.word.paper) })}</button>
       </div>
     </nav>
   );
@@ -130,14 +124,14 @@ function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: P
         <span className="pl-meta">{meta}</span>
         {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
         {hit && (hit.why.length > 0 || hit.score !== null) && (
-          <span className="pl-why">{hit.score !== null && <span className="score" title="Cosine similarity">{hit.score.toFixed(2)}</span>}{hit.why.join(" · ")}</span>
+          <span className="pl-why">{hit.score !== null && <span className="score" title={T.results.score}>{hit.score.toFixed(2)}</span>}{hit.why.join(" · ")}</span>
         )}
         <span className="pl-tags">
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
-          {intent && <Label kind="intent" title="Intent">{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
-          {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={`Model component${k.about ? `: ${k.about}` : ""}`}>{x}</Label>)}
+          {intent && <Label kind="intent" title={T.topics.intent_tag}>{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
+          {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={k.about ? fmt(T.topics.component_about, { about: k.about }) : T.topics.component_tag}>{x}</Label>)}
           {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.tags].filter(x => x !== hide).map(x =>
-            <Label key={x} kind="topic" title={`${x === p.topic!.subtopic ? "Primary subtopic" : "Tag"}: ${x}`}>{nodeTag(tree, x, inNode)}</Label>)}
+            <Label key={x} kind="topic" title={fmt(x === p.topic!.subtopic ? T.topics.primary_tag : T.topics.tag, { name: x })}>{nodeTag(tree, x, inNode)}</Label>)}
         </span>
       </a>
     </li>
@@ -188,33 +182,33 @@ function FilterBar({ base }: { base: Entry[] }) {
 
   if (!shown) return (
     <div className="filters-foot closed">
-      <button onClick={() => setShown(true)}>Filters{active ? ` · ${active} picked` : ""}</button>
-      {active > 0 && <button className="link" onClick={() => setTopicFilters({})}>Clear filters</button>}
+      <button onClick={() => setShown(true)}>{T.filters.show}{active ? fmt(T.filters.picked, { n: active }) : ""}</button>
+      {active > 0 && <button className="link" onClick={() => setTopicFilters({})}>{T.filters.clear}</button>}
     </div>
   );
   return (
     <div className="filters">
-      <FilterRow name="Intent" help="What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data, reviews or documents.">
+      <FilterRow name={T.filters.intent} help={rich(T.filters.intent_help)}>
         {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.definition)}
       </FilterRow>
       {comp && (
-        <FilterRow name="Model component" help={<>The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each component it works on, main or secondary, so the counts can add up to more than the list.</>}>
+        <FilterRow name={T.filters.component} help={rich(T.filters.component_help)}>
           {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.definition)}
         </FilterRow>
       )}
       {moreOpen ? <>
-        <FilterRow name="Terms" help="The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name concepts exactly, e.g. one scheme.">
+        <FilterRow name={T.filters.terms} help={rich(T.filters.terms_help)}>
           {chips("term", terms)}
         </FilterRow>
-        <FilterRow name="Datasets" help="Datasets, campaigns and benchmarks the listed papers name most often (step 3).">
+        <FilterRow name={T.filters.datasets} help={rich(T.filters.datasets_help)}>
           {chips("dataset", datasets)}
         </FilterRow>
       </> : null}
       <div className="filters-foot">
-        {!moreOpen && <button className="link" onClick={() => setMore(true)}>Terms and datasets…</button>}
-        {hasFilters(s.f) && <button className="link" onClick={() => setTopicFilters({})}>Clear filters</button>}
-        {narrow() && <button className="link" onClick={() => setShown(false)}>Hide filters</button>}
-        <span className="faint">Within a row any picked value matches; across rows all must.</span>
+        {!moreOpen && <button className="link" onClick={() => setMore(true)}>{T.filters.more}</button>}
+        {hasFilters(s.f) && <button className="link" onClick={() => setTopicFilters({})}>{T.filters.clear}</button>}
+        {narrow() && <button className="link" onClick={() => setShown(false)}>{T.filters.hide}</button>}
+        <span className="faint">{T.filters.rule}</span>
       </div>
     </div>
   );
@@ -257,12 +251,8 @@ function Overview({ base }: { base: Entry[] }) {
       try { localStorage.setItem(OVERVIEW_KEY, o ? "1" : "0"); } catch { /* no storage */ }
     }}>
       <summary>
-        Model components × intent
-        <Help>
-          How the listed papers spread over model components (rows) and what they do with them (columns). A paper with
-          two components counts in both rows. Click a cell to list its papers, a row or column name to filter by it alone.
-          The term and dataset filters apply; the component and intent filters do not, so the whole table stays in view.
-        </Help>
+        {T.overview.title}
+        <Help>{rich(T.overview.help)}</Help>
       </summary>
       {!open ? null : rows.length ? (  // a folded table would still widen the page
         <div className="table-wrap">
@@ -273,7 +263,7 @@ function Overview({ base }: { base: Entry[] }) {
                 {cols.map(c => (
                   <th key={c} scope="col" className="k-intent"><button className={`link${isOn("intent", c) ? " on" : ""}`} onClick={() => pick({ intent: c })}>{c}</button></th>
                 ))}
-                <th scope="col" className="num">all</th>
+                <th scope="col" className="num">{T.overview.all}</th>
               </tr>
             </thead>
             <tbody>
@@ -287,7 +277,7 @@ function Overview({ base }: { base: Entry[] }) {
                     return (
                       <td key={c} className={isOn("component", r) && isOn("intent", c) ? "on" : ""}
                         style={{ ["--a" as string]: `${Math.round(8 + 50 * v / max)}%` }}>
-                        {v > 0 && <button onClick={() => pick({ component: r, intent: c })} aria-label={`${r}, ${c}: ${v} papers`}>{v}</button>}
+                        {v > 0 && <button onClick={() => pick({ component: r, intent: c })} aria-label={fmt(T.overview.cell, { row: r, col: c, n: v })}>{v}</button>}
                       </td>
                     );
                   })}
@@ -297,7 +287,7 @@ function Overview({ base }: { base: Entry[] }) {
             </tbody>
           </table>
         </div>
-      ) : <p className="faint">No component labels for these papers.</p>}
+      ) : <p className="faint">{T.overview.empty}</p>}
     </details>
   );
 }
@@ -306,7 +296,7 @@ function Overview({ base }: { base: Entry[] }) {
 function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group, names: string[]): string[] {
   const fixed = group === "component" ? [...(L["@component"]?.cats.map(c => c.name) ?? []), NO_COMPONENT]
     : group === "intent" ? L["@intent"].cats.map(c => c.name) : null;
-  const LAST = ["Not labelled", "Year unknown", UNASSIGNED];
+  const LAST: string[] = [T.topics.not_labelled, T.topics.year_unknown, UNASSIGNED];
   const rank = (x: string) => LAST.includes(x) ? 1e6 : fixed ? (fixed.includes(x) ? fixed.indexOf(x) : fixed.length) : 0;
   return [...names].sort((a, b) => rank(a) - rank(b) || (group === "decade" ? b.localeCompare(a) : a.localeCompare(b)));
 }
@@ -381,26 +371,23 @@ export function TopicsView() {
         <header className="list-head">
           {s.set && (
             <div className="list-set">
-              <span>Only the papers of <b>{s.set.label}</b> <span className="faint">· {s.set.ids.length}</span></span>
-              <Help>
-                The list and the topic tree's counts show only this group of the map, so you see how it spreads over the
-                topics. Pick a topic to narrow it further. × shows the whole library again.
-              </Help>
+              <span>{T.topics.set_only}<b>{s.set.label}</b> <span className="faint">· {s.set.ids.length}</span></span>
+              <Help>{rich(T.topics.set_help)}</Help>
               <span className="grow" />
-              <button className="link" onClick={showMapPage}>Back to the map</button>
-              <button className="icon small" aria-label="Show all papers" title="Show all papers" onClick={clearPaperSet}>×</button>
+              <button className="link" onClick={showMapPage}>{T.topics.back_to_map}</button>
+              <button className="icon small" aria-label={T.topics.show_all} title={T.topics.show_all} onClick={clearPaperSet}>×</button>
             </div>
           )}
           <div className="list-crumbs">
-            {!side && <button className="tree-btn" onClick={() => setSide(true)} aria-label="Show the topic tree">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>Topics
+            {!side && <button className="tree-btn" onClick={() => setSide(true)} aria-label={T.topics.show}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>{T.topics.title}
             </button>}
-            <nav aria-label="Open topic">
+            <nav aria-label={T.topics.open_topic}>
               {crumbs.map((c, i) => (
                 <span key={i}>
                   {i > 0 && <span className="sep">›</span>}
-                  {i === crumbs.length - 1 ? <b>{i ? c[i - 1] : "All papers"}</b>
-                    : <button className="link" onClick={() => showTopics(c)}>{i ? c[i - 1] : "All papers"}</button>}
+                  {i === crumbs.length - 1 ? <b>{i ? c[i - 1] : T.topics.all_papers}</b>
+                    : <button className="link" onClick={() => showTopics(c)}>{i ? c[i - 1] : T.topics.all_papers}</button>}
                 </span>
               ))}
             </nav>
@@ -409,34 +396,34 @@ export function TopicsView() {
           <FilterBar base={[...base, ...baseAlso]} />
           <div className="list-tools">
             <span className="list-count">
-              {main.length} {main.length === 1 ? "paper" : "papers"}
-              {also.length > 0 && <>, {also.length} more tagged here</>}
-              {(chipped > 0 || typed > 0) && <span className="faint"> ({chipped + typed} filtered out)</span>}
-              {searching && <span className="faint"> · {s.note || (s.hits ? `${s.query.kind === "words" ? "matching" : "closest to"} “${s.query.q.trim()}”` : "")}</span>}
-              {searching && <button className="link" onClick={() => setTopicQuery({ q: "" })}>Clear search</button>}
-              {hiddenNames.length > 0 && <span className="faint"> · {hiddenNames.join(", ")} hidden</span>}
+              {fmt(T.topics.count, { n: main.length, papers: plural(main.length, T.word.paper) })}
+              {also.length > 0 && fmt(T.topics.tagged_count, { n: also.length })}
+              {(chipped > 0 || typed > 0) && <span className="faint">{fmt(T.topics.filtered_out, { n: chipped + typed })}</span>}
+              {searching && <span className="faint"> · {s.note || (s.hits ? fmt(s.query.kind === "words" ? T.topics.matching : T.topics.closest, { q: s.query.q.trim() }) : "")}</span>}
+              {searching && <button className="link" onClick={() => setTopicQuery({ q: "" })}>{T.topics.clear_search}</button>}
+              {hiddenNames.length > 0 && <span className="faint">{fmt(T.topics.hidden_types, { types: hiddenNames.join(", ") })}</span>}
             </span>
             {s.project?.ids && (
-              <label className="te-toggle"><input type="checkbox" checked={onlyProject} onChange={e => setOnlyProject(e.target.checked)} /> Only {s.project.name}</label>
+              <label className="te-toggle"><input type="checkbox" checked={onlyProject} onChange={e => setOnlyProject(e.target.checked)} /> {fmt(T.topics.only_project, { name: s.project.name })}</label>
             )}
             {searching && s.query.kind === "meaning" && (
-              <select value={s.topicK} onChange={e => setTopicQuery({ topicK: +e.target.value })} aria-label="Papers to keep">
-                {[20, 50, 100, 200].map(k => <option key={k} value={k}>Best {k}</option>)}
+              <select value={s.topicK} onChange={e => setTopicQuery({ topicK: +e.target.value })} aria-label={T.topics.keep}>
+                {[20, 50, 100, 200].map(k => <option key={k} value={k}>{fmt(T.topics.best_n, { n: k })}</option>)}
               </select>
             )}
-            <select value={s.group} onChange={e => setTopicGroup(e.target.value as Group)} aria-label="Group by">
+            <select value={s.group} onChange={e => setTopicGroup(e.target.value as Group)} aria-label={T.topics.group_label}>
               {(Object.keys(GROUPS) as Group[]).filter(g => g !== "subtopic" || s.sel.length < 3).map(g => (
-                <option key={g} value={g}>{g ? `Group by ${GROUPS[g].toLowerCase()}` : GROUPS[g]}</option>
+                <option key={g} value={g}>{g ? fmt(T.topics.group_by, { name: GROUPS[g].toLowerCase() }) : GROUPS[g]}</option>
               ))}
             </select>
-            <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label="Sort">
+            <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label={T.topics.sort_label}>
               {(Object.keys(SORTS) as Sort[]).filter(k => k !== "relevance" || searching).map(k => <option key={k} value={k}>{SORTS[k]}</option>)}
             </select>
           </div>
         </header>
         <Overview base={[...base, ...baseAlso]} />
         {main.length === 0 && also.length === 0 && (
-          <p className="list-empty">{chipped + typed ? "No paper here matches the filters." : `No papers in ${selectionName(s.sel)}.`}</p>
+          <p className="list-empty">{chipped + typed ? T.topics.no_match : fmt(T.topics.empty, { name: selectionName(s.sel) })}</p>
         )}
         {sections.map(([name, entries]) => (
           <section key={name || "all"}>
@@ -447,7 +434,7 @@ export function TopicsView() {
         {also.length > 0 && (
           <>
             <h3 className="list-sub">
-              Tagged here <span className="faint">· primary subtopic elsewhere</span>
+              {T.topics.tagged_here} <span className="faint">· {T.topics.tagged_here_note}</span>
             </h3>
             <ul className="papers">{also.map(row(false))}</ul>
           </>

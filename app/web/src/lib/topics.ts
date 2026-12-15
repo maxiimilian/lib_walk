@@ -4,8 +4,9 @@
 import type { Data, Paper, TreeDomain } from "../api";
 import { intentOf, type Labels } from "./labels";
 import { bySlug, slug } from "./slug";
+import { T } from "../text";
 
-export const UNASSIGNED = "Not assigned";
+export const UNASSIGNED = T.topics.unassigned;
 export const SEP = " › ";
 
 const within = (path: string, node: string) => path === node || path.startsWith(node + SEP);
@@ -82,7 +83,7 @@ export function countPapers(D: Data, shown: (id: string) => boolean): Map<string
   return n;
 }
 
-export const selectionName = (sel: string[]) => sel.length ? sel.join(SEP) : "All papers";
+export const selectionName = (sel: string[]) => sel.length ? sel.join(SEP) : T.topics.all_papers;
 
 // ---------- filters: intent, model component, vocabulary terms, named datasets ----------
 // Within one kind a paper needs any of the picked values, across kinds all of them. A paper has every
@@ -90,8 +91,8 @@ export const selectionName = (sel: string[]) => sel.length ? sel.join(SEP) : "Al
 export const FILTER_KEYS = ["intent", "component", "term", "dataset"] as const;
 export type FilterKey = typeof FILTER_KEYS[number];
 export type Filters = Partial<Record<FilterKey, string[]>>;
-export const NO_COMPONENT = "No model component";
-export const GROUPS = { "": "No grouping", component: "Model component", intent: "Intent", subtopic: "Subtopic", decade: "Decade" } as const;
+export const NO_COMPONENT = T.topics.no_component;
+export const GROUPS = { "": T.topics.groups.none, component: T.topics.groups.component, intent: T.topics.groups.intent, subtopic: T.topics.groups.subtopic, decade: T.topics.groups.decade } as const;
 export type Group = keyof typeof GROUPS;
 
 export function valuesOf(L: Labels, p: Paper, key: FilterKey): string[] {
@@ -123,8 +124,8 @@ export function allValues(D: Data, L: Labels, key: FilterKey): string[] {
 
 /** The section a paper is listed under when the list is grouped. */
 export function groupOf(L: Labels, p: Paper, group: Group): string {
-  if (group === "component") return !p.component ? "Not labelled" : p.component.main ?? NO_COMPONENT;
-  if (group === "intent") return intentOf(L, p)?.name ?? "Not labelled";
+  if (group === "component") return !p.component ? T.topics.not_labelled : p.component.main ?? NO_COMPONENT;
+  if (group === "intent") return intentOf(L, p)?.name ?? T.topics.not_labelled;
   if (group === "subtopic") return p.topic?.subtopic.split(SEP).slice(1).join(SEP) ?? UNASSIGNED;
-  return p.year ? `${Math.floor(p.year / 10) * 10}s` : "Year unknown";
+  return p.year ? `${Math.floor(p.year / 10) * 10}s` : T.topics.year_unknown;
 }

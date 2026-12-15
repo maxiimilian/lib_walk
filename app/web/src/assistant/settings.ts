@@ -1,5 +1,7 @@
 // The assistant's settings: which of the server's LLMs to chat with (by their names under llms in the server's config,
 // which holds the API keys), for an OpenRouter one another model and the reasoning effort. Remembered in this browser.
+import { T, fmt } from "../text";
+
 
 export type BackendId = string;
 export type Provider = "local" | "openrouter";
@@ -39,13 +41,13 @@ export function choice(o: Options | null, s: Settings): { backend: Backend; mode
 
 export async function fetchOptions(): Promise<Options> {
   const r = await fetch("/api/chat");
-  if (!r.ok) throw new Error(`The server answered ${r.status}`);
+  if (!r.ok) throw new Error(fmt(T.notes.server_status, { status: r.status }));
   return r.json();
 }
 
 export async function fetchModels(): Promise<ModelInfo[]> {
   const r = await fetch("/api/chat/models");
-  if (!r.ok) throw new Error(`The server answered ${r.status}`);
+  if (!r.ok) throw new Error(fmt(T.notes.server_status, { status: r.status }));
   const body: { models: ModelInfo[]; error?: string } = await r.json();
   if (body.error) throw new Error(body.error);
   return body.models;

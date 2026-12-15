@@ -1,0 +1,603 @@
+# Every user-facing text of the UI, by where it appears. {name}: a value filled in; in help texts `x` is code, **x**
+# bold, and a blank line (or \n) a line break. Generated into text.gen.ts (scripts/text.mjs); a wrong key fails tsc.
+# Style: 'and', never '&', and the Oxford comma.
+
+word:
+  paper: {one: paper, other: papers}
+  group: {one: group, other: groups}
+
+topbar:
+  brand: LibWalk
+  view: View
+  pages: {map: Map, topics: Topics, status: Status}
+  facet: Facet
+  facet_help: >-
+    Each paper has a short summary per facet: what it studies (Goal), how (Method), its named datasets, the kind of
+    data and regime, and its findings. The map places papers with similar summaries of the chosen facet close
+    together, and the clusters follow that facet.
+  color: Color
+  color_by_cluster: by cluster
+  color_labels: Labels
+  color_facets: Another facet's clusters
+  color_by: by {name}
+  color_by_facet: by {name} clusters
+  color_help: >-
+    Colors the points by a label (domain, topic, subtopic, intent, new method, kind of knowledge) or by another facet's
+    clusters, while the shading keeps this facet's clusters. A group with many colors holds papers alike in this
+    facet but different in the other: good places to find links between fields. A legend appears on the right.
+  assistant: Assistant
+  usage_label: How to use the map
+  usage_help: |-
+    **Explore:** scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title, click it for the details. Click a group's name on the map or in the cluster list to open it (top-down split) or zoom to it (distance cut, where Split opens it). Panels close with ×; the buttons at the bottom of the map bring them back.
+    **Keys:** Esc goes back a level or closes the pop-up; / starts a search.
+    **Topics:** the topic tree with a plain list of each topic's papers.
+    **Status:** what the pipeline has not done yet, Zotero items without a PDF, and papers that are probably in the library twice.
+    **Select:** Cmd+click (Ctrl+click) papers to ask the assistant about them.
+    **Assistant:** ask an LLM of the library server (the local one or OpenRouter) about the library; it searches with the MCP server's tools and sees your selection, the search results and the highlighted project.
+
+search:
+  placeholder_words: Search titles, authors, methods, datasets, terms…
+  placeholder_meaning: Describe what you look for, e.g. closure for stable boundary layers
+  search_in: Search in
+  keyword_help: >-
+    **Keyword** finds papers with every word of your query in their names: title, authors, venue, the methods they
+    propose, modify, evaluate or use, their datasets and vocabulary terms (with the terms' other names; an acronym also
+    finds its long form). Words match where a word starts. A title or a proposed method ranks above a term, and each
+    result says where the words matched.
+  hybrid_help: >-
+    Semantic results are also ranked by the query's rarer words in those names, and both rankings are merged, so names
+    that embeddings handle poorly (MYNN, ERA5, Cabauw) still lift the papers that carry them.
+  map_help: |-
+    **Semantic** ranks the papers by how close their summary of the map's facet is in meaning to your description (bge-m3 embeddings), so the same query finds different papers in Goal and in Method.
+    {hybrid}
+    {keyword}
+    Matches are circled on the map. Press / to search.
+  topics_help: |-
+    Searches the whole library; the list shows the papers found within the open topic, and the tree's counts follow.
+    **Semantic** ranks the papers by how close they are in meaning to your description (bge-m3 embeddings): by one facet's summaries, by what they contribute (their new method and the methods they propose or modify, so it finds who proposed something rather than who used it), or by all of them, each paper by its best match. It keeps the best 50 (more under the list's options).
+    {hybrid}
+    {keyword}
+    Press / to search.
+
+clusters:
+  title: Clusters
+  hide: Hide the cluster list
+  help_drill: >-
+    The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to open it and
+    split it further. You can also click a group's name on the map. – folds the list to its title; × hides it (a
+    button on the map brings it back).
+  help_flat: >-
+    The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to zoom in, then
+    Split to cut it into subgroups at a distance of its own or Paper list to list its papers. You can also click a
+    group's name on the map. – folds the list to its title; × hides it (a button on the map brings it back).
+  clustering: Clustering
+  flat: Distance cut
+  drill: Top-down split
+  mode_help: |-
+    Both cut the same hierarchical clustering of this facet: an average-linkage tree over how often two papers share a cluster across 8 layout runs.
+    **Distance cut** cuts the tree at one distance: slide it for more or fewer, smaller or larger groups. Click a group, then Split, to cut it again into subgroups at a distance of its own.
+    **Top-down split** splits the papers into a set number of groups, level by level: by this facet's tree, or first by levels you add, e.g. domain, then topic. Click a group to open it.
+    In both, Esc or the path above the map goes back up. Switching closes the open groups.
+  adjust: Adjust
+  levels: Split by, in order
+  levels_help: >-
+    Each level splits the open group: by a label (domain, topic, and subtopic from your topic tree, intent, new method,
+    kind of knowledge) or into another facet's largest clusters among the group's papers. Below the last level, this
+    facet's own clusters split it further; with no levels, they split it from the start. Remove a level with ×, add
+    one below.
+  remove_level: Remove {name}
+  then_own: then {facet} clusters
+  add_level: Add a level
+  add_level_option: + Add a level…
+  per_level: Groups per level
+  per_level_help: How many groups each split by clusters makes (labels always make one group per category).
+  distance: Distance
+  distance_help: >-
+    Where the clustering tree is cut: the share of layout runs that keep two papers apart. Lower gives more, smaller
+    clusters. The curve shows the number of groups per distance{within}; click it to pick one.
+  distance_within: " within the open group"
+  min_size: Smallest group
+  min_size_help: Groups with fewer papers stay unclustered and are drawn grey.
+  gravity: Pull groups together
+  gravity_help: >-
+    Moves each group's papers part of the way toward its center, so the groups separate on the map. 0 shows the
+    original layout, where distances mean similarity.
+  summary: "{clustered} of {shown} papers in {groups} groups"
+  unclustered: ", {n} unclustered"
+  naming: Naming the groups…
+  unnamed: "{n} of the groups have no name yet: "
+  unnamed_action: names them.
+  spread: "Spread over {n} categories (effective {eff}): "
+  split: Split
+  split_title: Cut this group into subgroups at a distance of its own
+  paper_list: Paper list
+  paper_list_title: List this group's papers on the Topics page
+  paper_set: "{facet} group {group}"
+  other_terms: "{facet} terms: "
+  save: Save clusters
+  save_help: Writes the papers on screen with their group names to data/app/ as JSON (one file per facet and open group).
+
+names:
+  title: Group names
+  help: >-
+    Groups without a name of their own (a distance cut, or top-down levels split by a clustering tree) are named by
+    the LLM the assistant uses (⚙ in the assistant: the local one or an OpenRouter model), from the {facet} summaries
+    of papers spread over each group. Names are kept per group of papers and come back by themselves a second after the
+    groups stop changing; a group that changed by only a few papers keeps its name. “Name” asks only for groups
+    without one. “Redo all” forgets every saved name, in every facet and view, and names the groups on screen anew,
+    e.g. with a better model; other views get theirs when you name them there.
+  by: "by "
+  no_llm: "The assistant's LLM does not answer: pick one with ⚙ in the assistant."
+  naming: Naming…
+  name_n: Name {n} {groups}
+  looking_up: Looking up names…
+  all_named: All groups named
+  redo_title: Forget every saved name and name all groups on screen anew
+  redo_confirm: Forget all names and redo {n}?
+  redo: Redo all
+
+topics:
+  title: Topics
+  tree_label: Topic tree
+  help: >-
+    Your topic tree: what the papers study, in domains, topics, and subtopics, assigned by step 3c. Each paper has one
+    primary subtopic, what it advances, and up to three tags elsewhere in the tree, like Zotero collections. Click a
+    node to list its papers (its tagged papers come after them); the arrow folds it. The counts are of primary
+    subtopics and follow the filters above the list. Papers whose assignment is stale (the tree changed since step 3c
+    ran) are under “{unassigned}”. The tree is edited in topic_tree.yaml where the app runs; step 3c then reassigns the
+    papers.
+  fold_all: Fold all
+  unfold_all: Unfold all
+  hide: Hide the topic tree
+  show: Show the topic tree
+  all_papers: All papers
+  fold: Fold {name}
+  unfold: Unfold {name}
+  show_n: Show {n} {papers}
+  unassigned: Not assigned
+  no_component: No model component
+  not_labelled: Not labelled
+  year_unknown: Year unknown
+  primary_tag: "Primary subtopic: {name}"
+  tag: "Tag: {name}"
+  component_tag: Model component
+  component_about: "Model component: {about}"
+  intent_tag: Intent
+  sorts: {relevance: Best match first, new: Newest first, old: Oldest first, title: Title}
+  groups: {none: No grouping, component: Model component, intent: Intent, subtopic: Subtopic, decade: Decade}
+  group_by: Group by {name}
+  group_label: Group by
+  sort_label: Sort
+  open_topic: Open topic
+  set_only: "Only the papers of "
+  set_help: >-
+    The list and the topic tree's counts show only this group of the map, so you see how it spreads over the topics.
+    Pick a topic to narrow it further. × shows the whole library again.
+  back_to_map: Back to the map
+  show_all: Show all papers
+  count: "{n} {papers}"
+  tagged_count: ", {n} more tagged here"
+  filtered_out: " ({n} filtered out)"
+  matching: matching “{q}”
+  closest: closest to “{q}”
+  clear_search: Clear search
+  hidden_types: " · {types} hidden"
+  only_project: Only {name}
+  keep: Papers to keep
+  best_n: Best {n}
+  no_match: No paper here matches the filters.
+  empty: No papers in {name}.
+  tagged_here: Tagged here
+  tagged_here_note: primary subtopic elsewhere
+
+filters:
+  intent: Intent
+  intent_help: >-
+    What a paper mainly does (step 3b): develops a new method, evaluates existing ones, applies them, provides data,
+    reviews or documents.
+  component: Model component
+  component_help: >-
+    The part of a model a paper works on (step 3d, from your list in components.yaml). A paper counts under each
+    component it works on, main or secondary, so the counts can add up to more than the list.
+  terms: Terms
+  terms_help: >-
+    The vocabulary terms (step 2) most typical of the papers listed: frequent here, rare in the library. They name
+    concepts exactly, e.g. one scheme.
+  datasets: Datasets
+  datasets_help: Datasets, campaigns and benchmarks the listed papers name most often (step 3).
+  more: Terms and datasets…
+  clear: Clear filters
+  hide: Hide filters
+  show: Filters
+  picked: " · {n} picked"
+  rule: Within a row any picked value matches; across rows all must.
+
+overview:
+  title: Model components × intent
+  help: >-
+    How the listed papers spread over model components (rows) and what they do with them (columns). A paper with two
+    components counts in both rows. Click a cell to list its papers, a row or column name to filter by it alone. The
+    term and dataset filters apply; the component and intent filters do not, so the whole table stays in view.
+  all: all
+  cell: "{row}, {col}: {n} papers"
+  empty: No component labels for these papers.
+
+paper:
+  close: Close
+  roles: {proposed: new here, modified: modified here, evaluated: evaluated, used: used}
+  fit: {good: "", partial: fits partly, poor: fits poorly}
+  intent_title: "Intent: {definition}"
+  primary_title: "Primary subtopic, what it advances: {name}"
+  tag_title: "Tag: {name}"
+  component_title: "Model component: {about}"
+  group_title: Its group on the map
+  group: "{facet} group {group}"
+  open_zotero: Open in Zotero
+  doi: DOI ↗
+  in_project: In {name}
+  add_to_project: Add to {name}
+  select_title: Selected papers go with your messages to the assistant (Cmd/Ctrl+click on the map or in a list)
+  selected: ✓ Selected
+  select: Select
+  show_on_map: Show on map
+  not_on_map: "Not on the map: {types} are hidden"
+  neighbour: "Unexpected neighbour: "
+  open_it: Open it
+  contribution: Contribution
+  contribution_help: >-
+    From step 3b, which reads the start and end of the paper and judges what it delivers, not how it describes itself.
+  new_method: "New method: "
+  new_method_besides: "New method, besides other results: "
+  no_new_method: No new method.
+  knowledge: Adds knowledge about {knowledge}.
+  subject: Subject
+  summaries: Summaries
+  map_facet: " · the map's facet"
+  similar: Find similar papers
+  similar_help: >-
+    Ranks the library by how close each paper's summary of that facet is to this one's, and switches the map to that
+    facet.
+  similar_by: by {facet}
+  terms: Vocabulary terms ({n})
+
+results:
+  label: Search results
+  title: Search results
+  title_similar: Similar papers
+  title_list: From the assistant
+  clear: Clear the search
+  similar_to: "to "
+  show: "Show "
+  expand: write out acronyms
+  help: >-
+    Results are ranked by how close each paper's summary of this facet is in meaning (cosine similarity of bge-m3
+    embeddings, 1 = identical), merged with a ranking by the query's rarer words in the papers' names (methods,
+    datasets, terms); a line under a result says where they matched. Writing out acronyms turns 'LES' into
+    'large-eddy simulation (LES)', the way the summaries name things, which matches them much better.
+  group: Group {group}
+  outside: Outside the open group
+  unclustered: Unclustered
+  score: Cosine similarity
+
+picked:
+  label: Selected papers
+  title: Selected
+  clear: Clear the selection
+  help: >-
+    Cmd+click (Ctrl+click on Windows and Linux) a paper on the map or in a list to select it, or a group's name to
+    select all its papers; again to drop it. On a phone, use Select in a paper's details. The assistant gets the
+    selected papers' records with each message, so you can ask about them directly (apart from the search results and
+    the highlighted project, which it also sees). Kept in this browser until you clear it (×).
+  show: Show
+  show_title: Zoom the map to the selected papers
+  ask: Ask
+  drop: Drop {title} from the selection
+  drop_title: Drop from the selection
+
+legend:
+  label: Color legend
+  title: Colored by {name}
+  facet_clusters: "{facet} clusters"
+  stop: Stop coloring (back to cluster colors)
+  facet_help: Each point has the color of its cluster in {facet}, cut into as many clusters as this facet shows.
+  help: >-
+    {first} The shading behind the points keeps this facet's clusters, so a shaded group with many point colors holds
+    papers that are alike in {facet} but differ in {name}. Click a category to highlight its papers. – folds the legend
+    and keeps the colors; × ends the coloring.
+  no_label: no label
+  neighbours: Unexpected neighbours
+  neighbours_help: >-
+    Pairs of papers that are among each other's 10 nearest in {facet} but far apart in {other}: for example the same
+    method used in unrelated fields.
+  back: ‹ Legend
+  neighbours_sub: "Close in {facet}, far apart in {other}. Scores: cosine similarity in each."
+
+panel:
+  close: Close
+  fold: Fold {name}
+  unfold: Unfold {name}
+  fold_title: Fold to the title
+  unfold_title: Unfold
+
+assistant:
+  title: Assistant
+  help: >-
+    Ask questions about the library in your own words. The assistant is an LLM of the library server (the local one or
+    an OpenRouter model, ⚙); it searches the library with the MCP server’s tools (search by meaning per facet, find by
+    words and labels, read a paper, compare papers) and can list papers on the map. Click a paper’s title in an answer
+    to open it, and a step like “Searched” to see what it sent and got back. It sees what the map shows (facet, open
+    group, open paper) and gets three sets of papers, kept apart: those you selected (Cmd/Ctrl+click, full records), the
+    search results and the highlighted paper project (titles and goals), so you can ask about them directly. The chips
+    above the message box leave a set out; a set that has not changed since an earlier message is not sent again.
+    Answers rest on the LLM-written summaries, so check the details in the paper.
+  examples:
+    - Compare the methods of the selected papers.
+    - Which papers estimate Cn2 with machine learning, and what inputs do they use?
+    - Find papers that use the method of the open paper in other fields.
+    - What do the papers in the open group disagree on?
+  intro: >-
+    Ask about the library. The assistant searches it with the same tools the MCP server offers and can put papers on
+    the map. It sees the papers you select (Cmd/Ctrl+click), the search results and the highlighted project, each
+    apart; the chips above the message box leave a set out.
+  not_answering: "{name} does not answer right now. "
+  no_llm: "The server has no LLM set up for the assistant. "
+  settings: Settings
+  with_sets: with {sets}
+  working: Working
+  placeholder: Ask about the library…
+  message: Message
+  stop: Stop
+  send: Send
+  model_chip: Provider and model
+  no_model: No LLM
+  new: New conversation
+  saved: Saved conversations
+  close: Close the assistant
+  close_title: Close
+  tools:
+    library_overview: Looked at the topic tree
+    search_papers: Searched
+    similar_papers: Found similar papers
+    find_papers: Listed papers
+    get_paper: Read a paper
+    compare_papers: Compared papers
+    get_embeddings: Got embeddings
+    show_papers: Showed papers on the map
+  n_papers: "{n} papers"
+  show_again: Show again
+  show_again_title: List these papers in the results panel and circle them on the map again
+  copy: Copy as Markdown
+  copy_title: Copy this reply as Markdown
+  copied: Copied
+  copy_failed: Could not copy
+  usage: "{in} tokens in, {out} out"
+  sets_label: Papers that go with your message
+  set_names:
+    manual: {one: selected paper, other: selected papers}
+    search: {one: search result, other: search results}
+    project: "{papers} of {label}"
+  set_help:
+    manual: "Papers you selected with Cmd/Ctrl+click: their full records go with your message."
+    search: "The results list on the map (a search, similar papers, or the assistant's own list): titles and goals go with your message."
+    project: "The papers of the highlighted paper project: titles and goals go with your message."
+  set_included: Click to leave them out.
+  set_left_out: Left out; click to include them.
+
+history:
+  loading: Loading…
+  intro: >-
+    Conversations are saved in this browser after every answer (not on the server). Open one to read it or go on with
+    it, with the LLM chosen now.
+  empty: No saved conversations yet.
+  question: {one: question, other: questions}
+  confirm: Click again to delete
+  delete: Delete
+  confirm_label: "Confirm: delete “{title}”"
+  delete_label: Delete “{title}”
+  delete_armed: Delete?
+
+settings:
+  loading_models: Loading OpenRouter's models…
+  models_failed: "Could not list the models: {error}"
+  price: "${prompt} / ${completion} per M tokens"
+  no_llm: "The server has no LLM for the assistant: name one under `llms` in its config (a local server, or OpenRouter with its key set)."
+  llm: LLM
+  openrouter: ", OpenRouter"
+  not_answering_option: " – not answering"
+  local_help: "An LLM server the config names (`llms.{id}`), e.g. Qwen from start_vllm_qwen.sh. It must be started with tool calls on."
+  openrouter_help: On OpenRouter, with the server's key; any other model with tool calls below. Costs are charged to that key.
+  not_answering: " It does not answer right now. "
+  check_again: Check again
+  model: Model
+  model_placeholder: e.g. anthropic/claude-sonnet-5.5
+  model_info: "{name}: {price}{context}."
+  model_context: ", {k}k context"
+  not_listed: Not in OpenRouter's list of models with tool calls.
+  own_model: "Empty: the LLM's own, {model}."
+  reasoning: Reasoning
+  reasoning_default: model default
+  reasoning_help: How long the model thinks before it answers and between tool calls. Higher is slower and costs more.
+  privacy: >-
+    The library server talks to the LLM and runs the assistant's tools; API keys stay in its configuration. Your
+    messages, what the app shows and the selected papers' records go to the LLM you pick here.
+  done: Done
+
+status:
+  title: Library status
+  checking: Checking…
+  check_again: Check again
+  load_failed: "Could not load the status: {error}"
+  as_of: As of the pipeline's last run, {checked}; its copy of the Zotero library from {synced}.
+  loading: Loading…
+  counts: {items: Zotero items, with_pdf: with a PDF, pdfs: PDFs, files: files found, on_map: on the map}
+  none: None.
+  show_fewer: Show fewer
+  show_all: Show all {n}
+  zotero: Zotero
+  types:
+    journalArticle: Journal article
+    preprint: Preprint
+    book: Book
+    bookSection: Book chapter
+    conferencePaper: Conference paper
+    report: Report
+    thesis: Thesis
+    manuscript: Manuscript
+    magazineArticle: Magazine article
+    webpage: Web page
+    computerProgram: Software
+    dataset: Dataset
+    presentation: Presentation
+    blogPost: Blog post
+    standard: Standard
+    document: Document
+  duplicates: Possible duplicates
+  duplicates_help: >-
+    Papers that are probably the same work: the same DOI or title on two Zotero items, similar titles with similar
+    goal summaries (e.g. a preprint renamed when published), or one item with the same paper attached twice. Each group
+    lists first the version most worth keeping: published before preprint, then the newer, then the one with a DOI. To
+    clean up in Zotero: items of the same type merge in “Duplicate Items”; for a preprint and its journal version, move
+    the PDF or notes you want to the journal item and delete the preprint. “Not duplicates” keeps a group off this list
+    (data/not_duplicates.yaml), e.g. two editions of a book.
+  same_item: another PDF of the same Zotero item
+  keep: keep
+  keep_title: "The version most worth keeping: published, newer, with a DOI"
+  not_duplicates: Not duplicates
+  stuck: PDFs the pipeline has not finished
+  stuck_help: Each PDF attachment in Zotero is listed under the first step it still lacks, with what to do about it.
+  no_pdf: Items without a PDF
+  no_pdf_help: >-
+    Zotero items with no PDF attached, so the pipeline cannot read them. Web pages, software, datasets and the like
+    seldom have one; they are listed apart.
+  attached: "attached: {files}"
+  no_pdf_other: "{n} web pages, software, datasets and the like"
+  orphans: Files no longer in Zotero
+  orphans_help: >-
+    Files among those paths.pdfs matches whose attachment was deleted or trashed in Zotero. Step 4 leaves them out of
+    the map; delete them from the storage copy if you no longer need them.
+
+searchbox:
+  kinds: {meaning: Semantic, words: Keyword}
+  by: Search by
+  search: Search
+
+map:
+  canvas: Map of the papers; similar papers lie close together
+  zoom_in: Zoom in
+  zoom_out: Zoom out
+  show_all: Show all papers
+  show_all_title: Show all papers (Esc)
+  curve: Clusters per distance threshold
+
+crumbs:
+  label: Open group
+  all: All {n}
+  paper_list: Paper list
+  paper_list_title: List the open group's papers on the Topics page
+  paper_set: "{facet} group {group}"
+  split_by: split by {name}
+  cut_at: cut at distance {d}
+
+project:
+  title: Highlight the papers of one of your paper projects
+  button: Project
+  label: Paper project
+  help: >-
+    Highlights the papers in one of the collections under **{root}** in Zotero (with its subcollections). A paper's
+    details then offer to add it there.
+  none: None
+  reload: Reload the list
+
+types:
+  all: All papers
+  none: No papers
+  without: No {types}
+  title: "Which Zotero item types are shown everywhere: map, clusters, search and topic list"
+  label: Item types shown
+  help: Left out of everything when unticked; remembered in this browser. {shown} of {total} papers shown.
+
+app:
+  load_failed: "Could not load the library: {error}"
+  loading: Loading the library…
+  help_label: What does this do?
+
+labels:
+  domain: Domain
+  domain_help: >-
+    The top level of your topic tree (Atmosphere, Optics, Space, Methods, ...), from each paper's primary subtopic.
+    Assigned by step 3c.
+  topic: Topic
+  topic_help: >-
+    The second level of your topic tree, from each paper's primary subtopic: what a paper studies. Assigned by step 3c.
+  subtopic: Subtopic
+  subtopic_help: >-
+    The third level of your topic tree. Each paper has one primary subtopic, what it advances; its tags are not used
+    here.
+  component: Model component
+  component_help: >-
+    The part of a model a paper works on, if any: a turbulence scheme, cloud microphysics, radiation, the dynamical
+    core, ... From step 3d and your list in components.yaml; colors and splits use the main one.
+  intent: Intent
+  intent_help: >-
+    What a paper mainly does: develops a new method, evaluates existing ones, applies them to understand the
+    atmosphere, provides data, reviews or documents. From step 3b.
+  intents:
+    develops: >-
+      Its main contribution is a new or substantially modified method: a parameterization, scheme, formula, model,
+      code, algorithm or instrument.
+    evaluates: Assesses how well existing methods, models, parameterizations or instruments work.
+    applies: Uses methods to understand processes, a site or an event.
+    provides data: Its main result is a dataset or measurement campaign.
+    reviews: Reviews or summarizes a field.
+    documents: A manual, user guide or software documentation.
+    other: None of these.
+  method: New method
+  method_help: Whether a paper contributes a new method, and whether that is its main contribution. From step 3b.
+  methods: {main: "New method, main contribution", besides: New method besides other results, none: No new method}
+  knowledge: Kind of knowledge
+  knowledge_help: The main kind of knowledge a paper adds, besides any new method. From step 3b.
+  facet_clusters: "{facet} clusters"
+
+notes:
+  searching: Searching…
+  searched_for: "Searched for: {query}"
+  searched_facet_for: "Searched {facet} for: {query}"
+  closest_by: Closest by {facet}
+  model_loading: The search model is still loading; try again in a few seconds.
+  search_failed: Search failed.
+  no_summary: This paper has no summary in this facet.
+  no_answer: The server did not answer.
+  server_status: The server answered {status}.
+  saving: Saving…
+  save_failed: Saving failed ({status})
+  add_failed: Adding failed ({status})
+  naming_no_llm: The assistant's LLM does not answer; pick another one (⚙ in the assistant).
+  naming_partial: "{llm} could not name {failed} of {n} groups; it may not support structured answers."
+  naming_failed: "Naming failed: {error}."
+  naming_no_answer: "{llm} does not answer"
+  chat_options_failed: "Could not ask the server: {error}"
+  chat_untitled: Conversation
+  chat_continuing: Continuing with {model}.
+  chat_stopped: Stopped. This exchange is left out of the conversation.
+  chat_unreachable: "The library server could not be reached: {error}"
+
+match:
+  venue: "venue: {v}"
+  new_method: "new method: {v}"
+  method: "method, {role}: {v}"
+  dataset: "dataset: {v}"
+  term: "term: {v}"
+
+data:
+  type_groups:
+    journalArticle: Journal articles
+    book: Books
+    preprint: Preprints
+    conferencePaper: Conference papers
+    report: Reports
+    bookSection: Book chapters
+    magazineArticle: Magazine articles
+    thesis: Theses
+    presentation: Presentations
+    other: Other types
+  targets: {contribution: Contribution, all: All facets}

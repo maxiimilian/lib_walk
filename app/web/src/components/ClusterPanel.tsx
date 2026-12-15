@@ -7,6 +7,7 @@ import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../li
 import {
   openCluster, save, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
 } from "../store";
+import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
 import { ThresholdCurve } from "./ThresholdCurve";
@@ -29,26 +30,21 @@ function Levels() {
   return (
     <div className="levels">
       <div className="row-head">
-        <span>Split by, in order</span>
-        <Help>
-          Each level splits the open group: by a label (domain, topic, and subtopic from your topic tree, intent, new method,
-          kind of knowledge) or into another facet's largest clusters among the group's papers. Below the last level,
-          this facet's own clusters split it further; with no levels, they split it from the start. Remove a level
-          with ×, add one below.
-        </Help>
+        <span>{T.clusters.levels}</span>
+        <Help>{rich(T.clusters.levels_help)}</Help>
       </div>
       <ol>
         {active.map(k => (
           <li key={k}>
             <span>{levelName(s.D, s.L, k)}</span>
-            <button className="icon small" aria-label={`Remove ${levelName(s.D, s.L, k)}`} onClick={() => setLevels(active.filter(x => x !== k))}>×</button>
+            <button className="icon small" aria-label={fmt(T.clusters.remove_level, { name: levelName(s.D, s.L, k) })} onClick={() => setLevels(active.filter(x => x !== k))}>×</button>
           </li>
         ))}
-        <li className="own">then {s.D.facet_names[s.facet].toLowerCase()} clusters</li>
+        <li className="own">{fmt(T.clusters.then_own, { facet: s.D.facet_names[s.facet].toLowerCase() })}</li>
       </ol>
       {free.length > 0 && (
-        <select value="" onChange={e => e.target.value && setLevels([...active, e.target.value])} aria-label="Add a level">
-          <option value="">+ Add a level…</option>
+        <select value="" onChange={e => e.target.value && setLevels([...active, e.target.value])} aria-label={T.clusters.add_level}>
+          <option value="">{T.clusters.add_level_option}</option>
           {free.map(k => <option key={k} value={k}>{levelName(s.D, s.L, k)}</option>)}
         </select>
       )}
@@ -70,25 +66,18 @@ function GroupNames() {
   return (
     <div className="group-names">
       <div className="gn-head">
-        <span>Group names</span>
-        <Help>
-          Groups without a name of their own (a distance cut, or top-down levels split by a clustering tree) are named by
-          the LLM the assistant uses (⚙ in the assistant: the local one or an OpenRouter model), from the {facet}
-          summaries of papers spread over each group. Names are kept per group of papers and come back by themselves a
-          second after the groups stop changing; a group that changed by only a few papers keeps its name. “Name” asks
-          only for groups without one. “Redo all” forgets every saved name, in every facet and view, and names the groups
-          on screen anew, e.g. with a better model; other views get theirs when you name them there.
-        </Help>
+        <span>{T.names.title}</span>
+        <Help>{rich(T.names.help, { facet })}</Help>
       </div>
-      <p className="gn-llm">{llm ? <>by <b>{llm}</b></> : "The assistant's LLM does not answer: pick one with ⚙ in the assistant."}</p>
+      <p className="gn-llm">{llm ? <>{T.names.by}<b>{llm}</b></> : T.names.no_llm}</p>
       <div className="gn-buttons">
         <button className="primary" disabled={!llm || !n || s.naming.busy} onClick={() => nameClustersWithLlm()}>
-          {s.naming.busy ? <><span className="spinner" aria-hidden="true" />Naming…</> : n ? `Name ${n} ${n === 1 ? "group" : "groups"}` : waiting ? "Looking up names…" : "All groups named"}
+          {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.names.naming}</> : n ? fmt(T.names.name_n, { n, groups: plural(n, T.word.group) }) : waiting ? T.names.looking_up : T.names.all_named}
         </button>
         <button className={armed ? "danger armed" : ""} disabled={!llm || s.naming.busy} onBlur={() => setArmed(false)}
-          title="Forget every saved name and name all groups on screen anew"
+          title={T.names.redo_title}
           onClick={() => { if (armed) { setArmed(false); nameClustersWithLlm(true); } else setArmed(true); }}>
-          {armed ? `Forget all names and redo ${all}?` : "Redo all"}
+          {armed ? fmt(T.names.redo_confirm, { n: all }) : T.names.redo}
         </button>
       </div>
     </div>
@@ -113,63 +102,49 @@ export function ClusterPanel() {
   const [lo, hi] = thresholdRange(m.heights);
 
   return (
-    <Panel id="clusters" label="Clusters" className="panel-left" title="Clusters" count={m.clusters.length}
-      onClose={() => togglePanel("clusters", false)} closeLabel="Hide the cluster list"
-      help={<>
-        The groups on the map, with the terms that set each apart. Hover a group to highlight it, click it to
-        {drill ? " open it and split it further" : " zoom in, then Split to cut it into subgroups at a distance of its own or Paper list to list its papers"}.
-        You can also click a group's name on the map. – folds the list to its title; × hides it (a button on the map
-        brings it back).
-      </>}>
+    <Panel id="clusters" label={T.clusters.title} className="panel-left" title={T.clusters.title} count={m.clusters.length}
+      onClose={() => togglePanel("clusters", false)} closeLabel={T.clusters.hide}
+      help={rich(drill ? T.clusters.help_drill : T.clusters.help_flat)}>
 
       <div className="panel-section">
         <div className="seg-row">
-          <div className="seg" role="radiogroup" aria-label="Clustering">
-            <button role="radio" aria-checked={!drill} className={!drill ? "on" : ""} onClick={() => setMode("flat")}>Distance cut</button>
-            <button role="radio" aria-checked={drill} className={drill ? "on" : ""} onClick={() => setMode("drill")}>Top-down split</button>
+          <div className="seg" role="radiogroup" aria-label={T.clusters.clustering}>
+            <button role="radio" aria-checked={!drill} className={!drill ? "on" : ""} onClick={() => setMode("flat")}>{T.clusters.flat}</button>
+            <button role="radio" aria-checked={drill} className={drill ? "on" : ""} onClick={() => setMode("drill")}>{T.clusters.drill}</button>
           </div>
-          <Help>
-            Both cut the same hierarchical clustering of this facet: an average-linkage tree over how often two papers
-            share a cluster across 8 layout runs.<br />
-            <b>Distance cut</b> cuts the tree at one distance: slide it for more or fewer, smaller or larger groups. Click a
-            group, then Split, to cut it again into subgroups at a distance of its own.<br />
-            <b>Top-down split</b> splits the papers into a set number of groups, level by level: by this facet's tree, or
-            first by levels you add, e.g. domain, then topic. Click a group to open it.<br />
-            In both, Esc or the path above the map goes back up. Switching closes the open groups.
-          </Help>
+          <Help>{rich(T.clusters.mode_help)}</Help>
           <span className="grow" />
-          <button className={`link${adjust ? " on" : ""}`} aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>Adjust</button>
+          <button className={`link${adjust ? " on" : ""}`} aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>{T.clusters.adjust}</button>
         </div>
         {drill && <Levels />}
         {adjust && (
           <div className="adjust">
             {drill ? (
-              <Slider label="Groups per level" value={s.perLevel} min={2} max={15} onChange={v => setSetting({ perLevel: v })}
-                help="How many groups each split by clusters makes (labels always make one group per category)." />
+              <Slider label={T.clusters.per_level} value={s.perLevel} min={2} max={15} onChange={v => setSetting({ perLevel: v })}
+                help={rich(T.clusters.per_level_help)} />
             ) : (
               <>
-                <Slider label="Distance" value={Math.round((1000 * (m.threshold - lo)) / (hi - lo))} min={0} max={1000}
+                <Slider label={T.clusters.distance} value={Math.round((1000 * (m.threshold - lo)) / (hi - lo))} min={0} max={1000}
                   shown={m.threshold.toFixed(2)} onChange={v => setSetting({ threshold: lo + ((hi - lo) * v) / 1000 })}
-                  help={<>Where the clustering tree is cut: the share of layout runs that keep two papers apart. Lower gives more, smaller
-                    clusters. The curve shows the number of groups per distance{depth ? " within the open group" : ""}; click it to pick one.</>} />
+                  help={rich(T.clusters.distance_help, { within: depth ? T.clusters.distance_within : "" })} />
                 {m.heights.length > 1 && <ThresholdCurve heights={m.heights} threshold={m.threshold} onPick={t => setSetting({ threshold: t })} />}
               </>
             )}
-            <Slider label="Smallest group" value={s.minSize} min={1} max={30} onChange={v => setSetting({ minSize: v })}
-              help="Groups with fewer papers stay unclustered and are drawn grey." />
-            <Slider label="Pull groups together" value={Math.round(s.gravity * 100)} min={0} max={95} shown={s.gravity.toFixed(2)}
+            <Slider label={T.clusters.min_size} value={s.minSize} min={1} max={30} onChange={v => setSetting({ minSize: v })}
+              help={rich(T.clusters.min_size_help)} />
+            <Slider label={T.clusters.gravity} value={Math.round(s.gravity * 100)} min={0} max={95} shown={s.gravity.toFixed(2)}
               onChange={v => setSetting({ gravity: v / 100 })}
-              help="Moves each group's papers part of the way toward its center, so the groups separate on the map. 0 shows the original layout, where distances mean similarity." />
+              help={rich(T.clusters.gravity_help)} />
             {m.clusters.some(nameable) && <GroupNames />}
           </div>
         )}
         <p className="summary">
-          {clustered} of {shown} papers in {m.clusters.length} groups{shown - clustered ? `, ${shown - clustered} unclustered` : ""}.
+          {fmt(T.clusters.summary, { clustered, shown, groups: m.clusters.length })}{shown - clustered ? fmt(T.clusters.unclustered, { n: shown - clustered }) : ""}.
         </p>
         {(s.naming.busy || s.naming.note || unnamed(m).length > 0) && m.clusters.some(nameable) && (
           <p className="summary names">
-            {s.naming.busy ? <><span className="spinner" aria-hidden="true" />Naming the groups…</>
-              : s.naming.note || <>{unnamed(m).length} of the groups have no name yet: <button className="link" onClick={() => setAdjust(true)}>Adjust</button> names them.</>}
+            {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.clusters.naming}</>
+              : s.naming.note || <>{fmt(T.clusters.unnamed, { n: unnamed(m).length })}<button className="link" onClick={() => setAdjust(true)}>{T.clusters.adjust}</button> {T.clusters.unnamed_action}</>}
           </p>
         )}
       </div>
@@ -178,7 +153,7 @@ export function ClusterPanel() {
         {m.clusters.map((c, j) => {
           const t = terms[j] ?? [], labelled = !!c.title, sp = m.cmp ? spread(m.cmp, c.members) : null;
           const llm = llmName(m, c);
-          const other = c.facet !== s.facet ? `${D.facet_names[c.facet]} terms: ` : "";
+          const other = c.facet !== s.facet ? fmt(T.clusters.other_terms, { facet: D.facet_names[c.facet] }) : "";
           return (
             <li key={c.k} className={`${s.focus === c.k ? "on" : ""}${s.hoverCluster === c.k ? " hot" : ""}`}
               onMouseEnter={() => setHoverCluster(c.k)} onClick={() => openCluster(c.k)}>
@@ -189,7 +164,7 @@ export function ClusterPanel() {
                 </div>
                 <div className="cl-terms">{other}{(labelled ? t.slice(0, 4) : llm ? t : t.slice(3)).map(([w]) => w).join(", ")}</div>
                 {sp && sp.total > 0 && (
-                  <div className="spread" title={`Spread over ${sp.counts.length} categories (effective ${sp.eff.toFixed(1)}): ` +
+                  <div className="spread" title={fmt(T.clusters.spread, { n: sp.counts.length, eff: sp.eff.toFixed(1) }) +
                     sp.counts.slice(0, 5).map(([l, n]) => `${m.cmpCats[l].name} ${n}`).join(", ")}>
                     {sp.counts.map(([l, n]) => <i key={l} style={{ flexGrow: n, background: m.cmpCats[l].color }} />)}
                   </div>
@@ -197,9 +172,9 @@ export function ClusterPanel() {
                 {!drill && s.focus === c.k && (
                   <div className="cl-actions" onClick={e => e.stopPropagation()}>
                     {c.members.length >= 2 && (
-                      <button className="small" title="Cut this group into subgroups at a distance of its own" onClick={() => splitCluster(c.k)}>Split</button>
+                      <button className="small" title={T.clusters.split_title} onClick={() => splitCluster(c.k)}>{T.clusters.split}</button>
                     )}
-                    <button className="small" title="List this group's papers on the Topics page" onClick={() => showPaperSet(`${D.facet_names[c.facet]} group ${groupLabel(m, c)}`, c.members.map(i => m.F.ids[i]))}>Paper list</button>
+                    <button className="small" title={T.clusters.paper_list_title} onClick={() => showPaperSet(fmt(T.clusters.paper_set, { facet: D.facet_names[c.facet], group: groupLabel(m, c) }), c.members.map(i => m.F.ids[i]))}>{T.clusters.paper_list}</button>
                   </div>
                 )}
               </div>
@@ -210,8 +185,8 @@ export function ClusterPanel() {
       </ul>
 
       <footer className="panel-foot">
-        <button onClick={save}>Save clusters</button>
-        <Help>Writes the papers on screen with their group names to data/app/ as JSON (one file per facet and open group).</Help>
+        <button onClick={save}>{T.clusters.save}</button>
+        <Help>{rich(T.clusters.save_help)}</Help>
         <span className="note">{s.saveNote}</span>
       </footer>
     </Panel>

@@ -8,6 +8,7 @@ import { buildLabels, type Labels } from "./lib/labels";
 import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
 import { keywordSearch, semanticHits, type Hit } from "./lib/search";
 import { type FilterKey, type Filters, type Group } from "./lib/topics";
+import { T, fmt } from "./text";
 
 export type Query =
   | { kind: "words" | "meaning"; q: string }
@@ -138,16 +139,16 @@ export async function runTopicSearch() {
     set({ topicHits, topicNote: "" });
     return;
   }
-  set({ topicNote: "Searching…" });
+  set({ topicNote: T.notes.searching });
   try {
     const r = await semanticSearch(Q.target, { q: Q.q, expand: s.expand });
     if (seq !== topicSeq) return;
     const st = get();
     set({ topicHits: semanticHits(st.D!, r, Q.q, id => isShown(id, st)).slice(0, st.topicK),
-      topicNote: r.query && r.query !== Q.q ? `Searched for: ${r.query}` : "" });
+      topicNote: r.query && r.query !== Q.q ? fmt(T.notes.searched_for, { query: r.query }) : "" });
   } catch (e) {
     if (seq !== topicSeq) return;
-    set({ topicHits: null, topicNote: e instanceof ApiError && e.status === 503 ? "The search model is still loading; try again in a few seconds." : "Search failed." });
+    set({ topicHits: null, topicNote: e instanceof ApiError && e.status === 503 ? T.notes.model_loading : T.notes.search_failed });
   }
 }
 
@@ -229,7 +230,7 @@ export async function loadProjects() {
     try { saved = localStorage.getItem(PROJECT_KEY); } catch { /* no storage */ }
     if (saved && r.projects.some(p => p.key === saved)) await selectProject(saved);
   } catch {
-    set({ projects: { available: false, reason: "The server did not answer.", root: "", list: [] } });
+    set({ projects: { available: false, reason: T.notes.no_answer, root: "", list: [] } });
   }
 }
 
@@ -422,19 +423,19 @@ export async function runSearch() {
   if (Q.kind === "words") { refreshWordSearch(); return; }
   if (Q.kind === "list") { refreshList(); return; }
   if (Q.kind === "meaning" && !Q.q.trim()) { set({ results: null, searchNote: "" }); return; }
-  set({ searchNote: "Searching…" });
+  set({ searchNote: T.notes.searching });
   try {
     const r = await semanticSearch(s.facet, Q.kind === "similar" ? { paper: Q.paper } : { q: Q.q, expand: s.expand });
     if (seq !== searchSeq) return;
     const results = semanticHits(s.D!, r, Q.kind === "meaning" ? Q.q : null, id => (Q.kind !== "similar" || id !== Q.paper) && isShown(id))
       .slice(0, get().topK);
     const name = get().D!.facet_names[s.facet].toLowerCase();
-    set({ results, searchNote: r.query && Q.kind === "meaning" && r.query !== Q.q ? `Searched ${name} for: ${r.query}` : `Closest by ${name}` });
+    set({ results, searchNote: r.query && Q.kind === "meaning" && r.query !== Q.q ? fmt(T.notes.searched_facet_for, { facet: name, query: r.query }) : fmt(T.notes.closest_by, { facet: name }) });
   } catch (e) {
     if (seq !== searchSeq) return;
     const status = e instanceof ApiError ? e.status : 0;
-    set({ results: null, searchNote: status === 503 ? "The search model is still loading; try again in a few seconds."
-      : status === 404 ? "This paper has no summary in this facet." : "Search failed." });
+    set({ results: null, searchNote: status === 503 ? T.notes.model_loading
+      : status === 404 ? T.notes.no_summary : T.notes.search_failed });
   }
 }
 
@@ -448,12 +449,12 @@ export const clearSearch = () => { searchSeq++; set(s => ({ query: { kind: s.que
 // ---------- unexpected neighbours ----------
 export async function loadNeighbours() {
   const s = get(), facet = s.facet, other = s.colorBy;
-  set(st => ({ bridgesNote: "Searching…", bridges: null, panels: { ...st.panels, neighbours: true } }));
+  set(st => ({ bridgesNote: T.notes.searching, bridges: null, panels: { ...st.panels, neighbours: true } }));
   try {
     const bridges = await unexpectedNeighbours(facet, other);
     if (get().facet === facet && get().colorBy === other) set({ bridges, bridgesNote: "" });
   } catch {
-    set({ bridgesNote: "Search failed." });
+    set({ bridgesNote: T.notes.search_failed });
   }
 }
 
@@ -469,6 +470,6 @@ export async function save() {
   const body = s.mode === "drill"
     ? { ...common, clusters_per_level: s.perLevel, clusters }
     : { ...common, threshold: m.threshold, clusters };
-  set({ saveNote: "Saving…" });
+  set({ saveNote: T.notes.saving });
   try { set({ saveNote: await saveClusters(body) }); } catch (e) { set({ saveNote: (e as Error).message }); }
 }

@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { namesKey } from "../lib/clusterNames";
 import { levelName, levelsOf } from "../lib/model";
 import { goUp, showPaperSet, useModel, useStore } from "../store";
+import { T, fmt } from "../text";
 
 export function Crumbs() {
   const m = useModel();
@@ -18,9 +19,9 @@ export function Crumbs() {
     const name = fullName(p, d);
     return name ? ` ${name.length > 32 ? name.slice(0, 30) + "…" : name}` : "";
   };
-  const parts = [`All ${m.kept}`, ...s.path.map((p, d) => `${p.short}${named(p, d)} ${p.members.length}`)];
+  const parts = [fmt(T.crumbs.all, { n: m.kept }), ...s.path.map((p, d) => `${p.short}${named(p, d)} ${p.members.length}`)];
   return (
-    <nav className="crumbs" aria-label="Open group">
+    <nav className="crumbs" aria-label={T.crumbs.label}>
       {parts.map((p, i) => (
         <span key={i}>
           {i > 0 && <span className="sep">›</span>}
@@ -30,13 +31,13 @@ export function Crumbs() {
       {s.path.length > 0 && (() => {
         const open = s.path[s.path.length - 1];
         return (
-          <button className="link" title="List the open group's papers on the Topics page"
-            onClick={() => showPaperSet(`${s.D!.facet_names[s.facet]} group ${[open.short, fullName(open, s.path.length - 1)].filter(Boolean).join(" · ")}`, open.members.map(i => m.F.ids[i]))}>
-            Paper list
+          <button className="link" title={T.crumbs.paper_list_title}
+            onClick={() => showPaperSet(fmt(T.crumbs.paper_set, { facet: s.D!.facet_names[s.facet], group: [open.short, fullName(open, s.path.length - 1)].filter(Boolean).join(" · ") }), open.members.map(i => m.F.ids[i]))}>
+            {T.crumbs.paper_list}
           </button>
         );
       })()}
-      <span className="next">{s.mode === "drill" ? `split by ${levelName(s.D, s.L, m.levelKey).toLowerCase()}` : `cut at distance ${m.threshold.toFixed(2)}`}</span>
+      <span className="next">{s.mode === "drill" ? fmt(T.crumbs.split_by, { name: levelName(s.D, s.L, m.levelKey).toLowerCase() }) : fmt(T.crumbs.cut_at, { d: m.threshold.toFixed(2) })}</span>
     </nav>
   );
 }

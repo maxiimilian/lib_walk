@@ -1,9 +1,10 @@
 // A small (?) button that explains the control next to it.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { T } from "../text";
 
 const WIDTH = 300;
 
-export function Help({ children, label = "What does this do?" }: { children: ReactNode; label?: string }) {
+export function Help({ children, label = T.app.help_label }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState({ left: 0, top: 0, up: false });
   const btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);

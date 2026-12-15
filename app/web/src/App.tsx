@@ -13,6 +13,7 @@ import { StatusView } from "./components/StatusView";
 import { lookUpClusterNames, NAME_DELAY } from "./lib/clusterNames";
 import { startRouter } from "./router";
 import { back, init, togglePanel, useModel, useStore } from "./store";
+import { T, fmt } from "./text";
 
 /** Names of the groups without a name of their own (flat clusters, drill-down splits by a clustering tree) from the
  * server's cache, once the groups have stayed the same for NAME_DELAY (e.g. the threshold stopped moving). The LLM names
@@ -49,7 +50,7 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  if (!s.ready) return <div className="loading">{s.error ? `Could not load the library: ${s.error}` : "Loading the library…"}</div>;
+  if (!s.ready) return <div className="loading">{s.error ? fmt(T.app.load_failed, { error: s.error }) : T.app.loading}</div>;
   return (
     <div className="app">
       <TopBar />

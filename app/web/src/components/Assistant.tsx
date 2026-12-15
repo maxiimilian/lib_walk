@@ -10,14 +10,10 @@ import {
 import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
 import { paperPath } from "../lib/slug";
 import { openPaper, showPaperList, useStore } from "../store";
+import { T, fmt, plural as pick, rich } from "../text";
 import { Help } from "./Help";
 
-const EXAMPLES = [
-  "Compare the methods of the selected papers.",
-  "Which papers estimate Cn2 with machine learning, and what inputs do they use?",
-  "Find papers that use the method of the open paper in other fields.",
-  "What do the papers in the open group disagree on?",
-];
+const EXAMPLES = T.assistant.examples;
 
 function openPaperLink(id: string) {
   const D = useStore.getState().D;
@@ -34,17 +30,13 @@ const MD: Components = {
 };
 const urlTransform = (url: string) => url.startsWith("paper:") ? url : defaultUrlTransform(url);
 
-const TOOL_NAMES: Record<string, string> = {
-  library_overview: "Looked at the topic tree", search_papers: "Searched", similar_papers: "Found similar papers",
-  find_papers: "Listed papers", get_paper: "Read a paper", compare_papers: "Compared papers",
-  get_embeddings: "Got embeddings", show_papers: "Showed papers on the map",
-};
+const TOOL_NAMES: Record<string, string> = T.assistant.tools;
 
 function toolLabel(it: Extract<Item, { kind: "tool" }>) {
   const a = it.input ?? {}, D = useStore.getState().D;
   const title = (id: unknown) => D?.papers[String(id)]?.title ?? String(id);
   const detail = a.query ? `${a.facet ?? "goal"}: “${a.query}”` : a.text ? `“${a.text}”` : a.paper_id ? title(a.paper_id)
-    : a.title ? String(a.title) : Array.isArray(a.paper_ids) ? `${a.paper_ids.length} papers` : "";
+    : a.title ? String(a.title) : Array.isArray(a.paper_ids) ? fmt(T.assistant.n_papers, { n: a.paper_ids.length }) : "";
   return { name: TOOL_NAMES[it.name] ?? it.name, detail };
 }
 
@@ -62,8 +54,8 @@ function ToolRow({ it }: { it: Extract<Item, { kind: "tool" }> }) {
         <pre>{JSON.stringify(it.input, null, 1)}{it.result ? "\n\n" + it.result.slice(0, 4000) + (it.result.length > 4000 ? "\n…" : "") : ""}</pre>
       </details>
       {ids && it.status !== "running" && (
-        <button className="link show-again" title="List these papers in the results panel and circle them on the map again"
-          onClick={() => showPaperList(ids, String(it.input?.title ?? ""))}>Show again</button>
+        <button className="link show-again" title={T.assistant.show_again_title}
+          onClick={() => showPaperList(ids, String(it.input?.title ?? ""))}>{T.assistant.show_again}</button>
       )}
     </div>
   );
@@ -72,28 +64,25 @@ function ToolRow({ it }: { it: Extract<Item, { kind: "tool" }> }) {
 function HistoryView() {
   const s = useChat(useShallow(s => ({ saved: s.saved, chatId: s.chatId })));
   const [armed, setArmed] = useState("");  // a delete waits for a second click
-  if (!s.saved) return <div className="settings"><p className="sub">Loading…</p></div>;
+  if (!s.saved) return <div className="settings"><p className="sub">{T.history.loading}</p></div>;
   const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return (
     <div className="history">
-      <p className="sub">
-        Conversations are saved in this browser after every answer (not on the server). Open one to read it or go on
-        with it, with the LLM chosen now.
-      </p>
-      {!s.saved.length && <p className="sub">No saved conversations yet.</p>}
+      <p className="sub">{T.history.intro}</p>
+      {!s.saved.length && <p className="sub">{T.history.empty}</p>}
       <ul>
         {s.saved.map(c => (
           <li key={c.id} className={c.id === s.chatId ? "on" : ""}>
             <button className="history-open" onClick={() => openSaved(c)}>
               <span className="history-title">{c.title}</span>
               <span className="history-meta">
-                {when(c.updated)} · {plural(c.items.filter(it => it.kind === "user").length, "question", "questions")} · {c.key.split("/").slice(1).join("/")}
+                {when(c.updated)} · {count(c.items.filter(it => it.kind === "user").length, T.history.question)} · {c.key.split("/").slice(1).join("/")}
               </span>
             </button>
-            <button className={`icon small${armed === c.id ? " armed" : ""}`} title={armed === c.id ? "Click again to delete" : "Delete"}
-              aria-label={armed === c.id ? `Confirm: delete “${c.title}”` : `Delete “${c.title}”`}
+            <button className={`icon small${armed === c.id ? " armed" : ""}`} title={armed === c.id ? T.history.confirm : T.history.delete}
+              aria-label={fmt(armed === c.id ? T.history.confirm_label : T.history.delete_label, { title: c.title })}
               onClick={() => { if (armed === c.id) { removeSaved(c.id); setArmed(""); } else setArmed(c.id); }}>
-              {armed === c.id ? "Delete?" : "×"}
+              {armed === c.id ? T.history.delete_armed : "×"}
             </button>
           </li>
         ))}
@@ -126,29 +115,26 @@ function CopyButton({ text }: { text: string }) {
     setTimeout(() => setState(""), 1500);
   };
   return (
-    <button className="copy" onClick={copy} title="Copy this reply as Markdown" aria-label="Copy as Markdown">
+    <button className="copy" onClick={copy} title={T.assistant.copy_title} aria-label={T.assistant.copy}>
       {state === "done" ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
         : <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="12" rx="1.5" /><path d="M6 2.5h4v2H6z" /></svg>}
-      {state === "done" ? "Copied" : state === "failed" ? "Could not copy" : "Copy as Markdown"}
+      {state === "done" ? T.assistant.copied : state === "failed" ? T.assistant.copy_failed : T.assistant.copy}
     </button>
   );
 }
 
 function usageText(u: Usage) {
   const k = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-  return `${k(u.prompt)} tokens in, ${k(u.completion)} out` + (u.cost ? ` · $${u.cost < 0.01 ? u.cost.toFixed(4) : u.cost.toFixed(2)}` : "");
+  return fmt(T.assistant.usage, { in: k(u.prompt), out: k(u.completion) }) + (u.cost ? ` · $${u.cost < 0.01 ? u.cost.toFixed(4) : u.cost.toFixed(2)}` : "");
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const count = (n: number, forms: { one: string; other: string }) => `${n} ${pick(n, forms)}`;
 function setName(kind: SetKind, n: number, label: string) {
-  return kind === "manual" ? plural(n, "selected paper", "selected papers")
-    : kind === "search" ? plural(n, "search result", "search results") : `${plural(n, "paper", "papers")} of ${label}`;
+  return kind === "manual" ? count(n, T.assistant.set_names.manual)
+    : kind === "search" ? count(n, T.assistant.set_names.search)
+    : fmt(T.assistant.set_names.project, { papers: count(n, T.word.paper), label });
 }
-const SET_HELP: Record<SetKind, string> = {
-  manual: "Papers you selected with Cmd/Ctrl+click: their full records go with your message.",
-  search: "The results list on the map (a search, similar papers, or the assistant's own list): titles and goals go with your message.",
-  project: "The papers of the highlighted paper project: titles and goals go with your message.",
-};
+const SET_HELP: Record<SetKind, string> = T.assistant.set_help;
 
 /** The sets of papers that go with the next message, each apart; a click leaves one out (or takes it back in). */
 function ContextChips() {
@@ -159,10 +145,10 @@ function ContextChips() {
   const kinds = SET_KINDS.filter(k => sets[k]);
   if (!kinds.length) return null;
   return (
-    <div className="composer-sets" aria-label="Papers that go with your message">
+    <div className="composer-sets" aria-label={T.assistant.sets_label}>
       {kinds.map(k => (
         <button key={k} type="button" className={`set-chip ${k}${include[k] ? " on" : ""}`} aria-pressed={include[k]}
-          title={`${SET_HELP[k]} ${include[k] ? "Click to leave them out." : "Left out; click to include them."}`}
+          title={`${SET_HELP[k]} ${include[k] ? T.assistant.set_included : T.assistant.set_left_out}`}
           onClick={() => toggleInclude(k)}>
           <i />{setName(k, sets[k]!.ids.length, sets[k]!.label)}
         </button>
@@ -203,20 +189,16 @@ function Chat() {
       <div className="chat" ref={list}>
         {!s.items.length && (
           <div className="chat-empty">
-            <p>
-              Ask about the library. The assistant searches it with the same tools the MCP server offers and can put papers
-              on the map. It sees the papers you select (Cmd/Ctrl+click), the search results and the highlighted project, each
-              apart; the chips above the message box leave a set out.
-            </p>
-            {s.options && !ready && <p>{c ? `${c.backend.name} does not answer right now. ` : "The server has no LLM set up for the assistant. "}
-              <button className="link" onClick={() => setChatView("settings")}>Settings</button></p>}
+            <p>{rich(T.assistant.intro)}</p>
+            {s.options && !ready && <p>{c ? fmt(T.assistant.not_answering, { name: c.backend.name }) : T.assistant.no_llm}
+              <button className="link" onClick={() => setChatView("settings")}>{T.assistant.settings}</button></p>}
             <ul>{EXAMPLES.map(e => <li key={e}><button className="example" onClick={() => submit(e)}>{e}</button></li>)}</ul>
           </div>
         )}
         {s.items.map((it, i) =>
           it.kind === "user" ? (
             <div key={i} className="msg user">{it.text}{it.sets.length > 0 && (
-              <span className="msg-sets">with {it.sets.map(x => setName(x.kind, x.n, x.label)).join(" · ")}</span>
+              <span className="msg-sets">{fmt(T.assistant.with_sets, { sets: it.sets.map(x => setName(x.kind, x.n, x.label)).join(" · ") })}</span>
             )}</div>
           )
           : it.kind === "assistant" ? (
@@ -230,16 +212,16 @@ function Chat() {
           )
           : it.kind === "tool" ? <ToolRow key={i} it={it} />
           : <div key={i} className="msg note">{it.text}</div>)}
-        {s.busy && s.items.at(-1)?.kind !== "assistant" && <div className="typing" aria-label="Working"><i /><i /><i /></div>}
+        {s.busy && s.items.at(-1)?.kind !== "assistant" && <div className="typing" aria-label={T.assistant.working}><i /><i /><i /></div>}
       </div>
       <ContextChips />
       <form className="composer" onSubmit={e => { e.preventDefault(); submit(); }}>
-        <textarea ref={box} rows={1} value={text} placeholder="Ask about the library…" aria-label="Message"
+        <textarea ref={box} rows={1} value={text} placeholder={T.assistant.placeholder} aria-label={T.assistant.message}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {s.busy
-          ? <button type="button" className="send" onClick={stop}>Stop</button>
-          : <button type="submit" className="send primary" disabled={!text.trim()}>Send</button>}
+          ? <button type="button" className="send" onClick={stop}>{T.assistant.stop}</button>
+          : <button type="submit" className="send primary" disabled={!text.trim()}>{T.assistant.send}</button>}
       </form>
     </>
   );
@@ -256,60 +238,54 @@ function SettingsView() {
 
   useEffect(() => {
     if (!openrouter || models) return;
-    setNote("Loading OpenRouter's models…");
-    fetchModels().then(ms => { setModels(ms); setNote(""); }, e => setNote(`Could not list the models: ${(e as Error).message}`));
+    setNote(T.settings.loading_models);
+    fetchModels().then(ms => { setModels(ms); setNote(""); }, e => setNote(fmt(T.settings.models_failed, { error: (e as Error).message })));
   }, [openrouter, models]);
-  const price = (m: ModelInfo) => `$${m.prompt.toFixed(2)} / $${m.completion.toFixed(2)} per M tokens`;
+  const price = (m: ModelInfo) => fmt(T.settings.price, { prompt: m.prompt.toFixed(2), completion: m.completion.toFixed(2) });
   const info = models?.find(m => m.id === c?.model);
 
   return (
     <div className="settings">
       {st.note && <p className="sub">{st.note}</p>}
       {st.options && !st.options.backends.length && (
-        <p className="sub">The server has no LLM for the assistant: name one under <code>llms</code> in its config (a
-          local server, or OpenRouter with its key set).</p>
+        <p className="sub">{rich(T.settings.no_llm)}</p>
       )}
       {c && (
         <label className="field">
-          <span>LLM</span>
+          <span>{T.settings.llm}</span>
           <select value={c.backend.id} onChange={e => patch({ backend: e.target.value as BackendId, model: "" })}>
-            {st.options!.backends.map(b => <option key={b.id} value={b.id}>{b.name} ({b.model}{b.provider === "openrouter" ? ", OpenRouter" : ""}){b.available ? "" : " – not answering"}</option>)}
+            {st.options!.backends.map(b => <option key={b.id} value={b.id}>{b.name} ({b.model}{b.provider === "openrouter" ? T.settings.openrouter : ""}){b.available ? "" : T.settings.not_answering_option}</option>)}
           </select>
           <small>
-            {c.backend.provider === "local" ? <>An LLM server the config names (<code>llms.{c.backend.id}</code>), e.g. Qwen from start_vllm_qwen.sh.
-              It must be started with tool calls on.</>
-              : <>On OpenRouter, with the server's key; any other model with tool calls below. Costs are charged to that key.</>}
-            {!c.backend.available && <> It does not answer right now. <button type="button" className="link" onClick={() => loadOptions(true)}>Check again</button></>}
+            {c.backend.provider === "local" ? rich(T.settings.local_help, { id: c.backend.id }) : rich(T.settings.openrouter_help)}
+            {!c.backend.available && <>{T.settings.not_answering}<button type="button" className="link" onClick={() => loadOptions(true)}>{T.settings.check_again}</button></>}
           </small>
         </label>
       )}
       {openrouter && (
         <>
           <label className="field">
-            <span>Model</span>
-            <input list="openrouter-models" value={own} placeholder={c!.backend.model || "e.g. anthropic/claude-sonnet-5.5"} spellCheck={false}
+            <span>{T.settings.model}</span>
+            <input list="openrouter-models" value={own} placeholder={c!.backend.model || T.settings.model_placeholder} spellCheck={false}
               onChange={e => patch({ backend: c!.backend.id, model: e.target.value.trim() })} />
             <datalist id="openrouter-models">{(models ?? []).map(m => <option key={m.id} value={m.id}>{m.name} · {price(m)}</option>)}</datalist>
-            <small>{info ? `${info.name}: ${price(info)}${info.context ? `, ${Math.round(info.context / 1000)}k context` : ""}.`
-              : own ? "Not in OpenRouter's list of models with tool calls." : `Empty: the LLM's own, ${c!.backend.model}.`}</small>
+            <small>{info ? fmt(T.settings.model_info, { name: info.name, price: price(info), context: info.context ? fmt(T.settings.model_context, { k: Math.round(info.context / 1000) }) : "" })
+              : own ? T.settings.not_listed : fmt(T.settings.own_model, { model: c!.backend.model })}</small>
           </label>
           <label className="field">
-            <span>Reasoning</span>
+            <span>{T.settings.reasoning}</span>
             <select value={settings.effort} onChange={e => patch({ effort: e.target.value as Effort })}>
-              <option value="">model default</option>
+              <option value="">{T.settings.reasoning_default}</option>
               {(["none", "low", "medium", "high"] as const).map(x => <option key={x}>{x}</option>)}
             </select>
-            <small>How long the model thinks before it answers and between tool calls. Higher is slower and costs more.</small>
+            <small>{T.settings.reasoning_help}</small>
           </label>
         </>
       )}
       {note && <p className="sub">{note}</p>}
-      <p className="privacy">
-        The library server talks to the LLM and runs the assistant's tools; API keys stay in its configuration. Your
-        messages, what the app shows and the selected papers' records go to the LLM you pick here.
-      </p>
+      <p className="privacy">{T.settings.privacy}</p>
       <div className="row end">
-        <button type="button" className="primary" onClick={() => setChatView("chat")}>Done</button>
+        <button type="button" className="primary" onClick={() => setChatView("chat")}>{T.settings.done}</button>
       </div>
     </div>
   );
@@ -320,33 +296,24 @@ export function AssistantPanel() {
   if (!s.open) return null;
   const model = choice(s.options, s.settings)?.model;
   return (
-    <aside className="assistant" aria-label="Assistant">
+    <aside className="assistant" aria-label={T.assistant.title}>
       <header className="panel-head">
-        <h2>Assistant</h2>
-        <Help>
-          Ask questions about the library in your own words. The assistant is an LLM of the library server (the local
-          one or an OpenRouter model, ⚙); it searches the library with the MCP server’s tools (search by meaning per
-          facet, find by words and labels, read a paper, compare papers) and can list papers on the map. Click a paper’s
-          title in an answer to open it, and a step like “Searched” to see what it sent and got back. It sees what the
-          map shows (facet, open group, open paper) and gets three sets of papers, kept apart: those you selected
-          (Cmd/Ctrl+click, full records), the search results and the highlighted paper project (titles and goals), so you
-          can ask about them directly. The chips above the message box leave a set out; a set that has not changed since
-          an earlier message is not sent again. Answers rest on the LLM-written summaries, so check the details in the paper.
-        </Help>
+        <h2>{T.assistant.title}</h2>
+        <Help>{rich(T.assistant.help)}</Help>
         <span className="grow" />
         {s.view === "chat" && (
-          <button className="model-chip" title="Provider and model" onClick={() => setChatView("settings")}>
-            {model || "No LLM"}
+          <button className="model-chip" title={T.assistant.model_chip} onClick={() => setChatView("settings")}>
+            {model || T.assistant.no_model}
           </button>
         )}
-        {s.view === "chat" && s.n > 0 && <button className="icon small" title="New conversation" aria-label="New conversation" onClick={newChat}>⟲</button>}
-        <button className={`icon small${s.view === "history" ? " on" : ""}`} title="Saved conversations" aria-label="Saved conversations"
+        {s.view === "chat" && s.n > 0 && <button className="icon small" title={T.assistant.new} aria-label={T.assistant.new} onClick={newChat}>⟲</button>}
+        <button className={`icon small${s.view === "history" ? " on" : ""}`} title={T.assistant.saved} aria-label={T.assistant.saved}
           onClick={() => setChatView(s.view === "history" ? "chat" : "history")}>
           <svg className="history-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" /><path d="M8 4.8V8l2.2 1.6" /></svg>
         </button>
-        <button className={`icon small${s.view === "settings" ? " on" : ""}`} title="Settings" aria-label="Settings"
+        <button className={`icon small${s.view === "settings" ? " on" : ""}`} title={T.assistant.settings} aria-label={T.assistant.settings}
           onClick={() => setChatView(s.view === "settings" ? "chat" : "settings")}>⚙</button>
-        <button className="icon" aria-label="Close the assistant" title="Close" onClick={() => setAssistantOpen(false)}>×</button>
+        <button className="icon" aria-label={T.assistant.close} title={T.assistant.close_title} onClick={() => setAssistantOpen(false)}>×</button>
       </header>
       {s.view === "settings" ? <SettingsView /> : s.view === "history" ? <HistoryView /> : <Chat />}
     </aside>

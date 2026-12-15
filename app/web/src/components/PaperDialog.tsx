@@ -6,11 +6,12 @@ import { intentOf } from "../lib/labels";
 import { nodeTag } from "../lib/topics";
 import { closePaper } from "../router";
 import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
+import { T, fmt, rich } from "../text";
 import { Help } from "./Help";
 import { Label } from "./Label";
 
-const ROLE_NAMES = { proposed: "new here", modified: "modified here", evaluated: "evaluated", used: "used" } as const;
-const FIT = { good: "", partial: "fits partly", poor: "fits poorly" } as const;
+const ROLE_NAMES = T.paper.roles;
+const FIT = T.paper.fit;
 
 export function PaperDialog() {
   const m = useModel();
@@ -38,58 +39,58 @@ export function PaperDialog() {
       {p && s.D && (
         <div className="paper-inner">
           <header>
-            <button className="icon close" aria-label="Close" onClick={() => closePaper()}>×</button>
+            <button className="icon close" aria-label={T.paper.close} onClick={() => closePaper()}>×</button>
             <h2 id="paper-title" tabIndex={-1}>{p.title}</h2>
             <p className="meta">{meta}</p>
             <div className="chips">
               {intent && (
-                <Label kind="intent" large strong title={`Intent: ${intent.definition}`}>
+                <Label kind="intent" large strong title={fmt(T.paper.intent_title, { definition: intent.definition ?? "" })}>
                   {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}
                 </Label>
               )}
               {t && [t.subtopic, ...t.tags].map((x, i) => (
-                <Label key={x} kind="topic" large title={`${i ? "Tag" : "Primary subtopic, what it advances"}: ${x}`}>
+                <Label key={x} kind="topic" large title={fmt(i ? T.paper.tag_title : T.paper.primary_title, { name: x })}>
                   {nodeTag(s.D!.topic_tree, x)}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}
                 </Label>
               ))}
               {p.component?.main && [p.component.main, ...p.component.secondary].map(x => (
-                <Label key={x} kind="comp" large title={`Model component: ${p.component!.about}`}>{x}</Label>
+                <Label key={x} kind="comp" large title={fmt(T.paper.component_title, { about: p.component!.about })}>{x}</Label>
               ))}
               {k >= 0 && m && (
-                <Label kind="group" large title="Its group on the map">{s.D.facet_names[m.clusters[k].facet]} group {groupLabel(m, m.clusters[k])}</Label>
+                <Label kind="group" large title={T.paper.group_title}>{fmt(T.paper.group, { facet: s.D.facet_names[m.clusters[k].facet], group: groupLabel(m, m.clusters[k]) })}</Label>
               )}
             </div>
             <div className="actions">
-              <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>Open in Zotero</a>
-              {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">DOI ↗</a>}
+              <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>{T.paper.open_zotero}</a>
+              {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">{T.paper.doi}</a>}
               {s.project?.ids && p.item_type && (s.project.ids.has(s.id!)
-                ? <Label kind="project" large>In {s.project.name}</Label>
+                ? <Label kind="project" large>{fmt(T.paper.in_project, { name: s.project.name })}</Label>
                 : <button className="primary" disabled={adding?.id === s.id && !adding.err && adding.note === "…"} onClick={() => {
                     const id = s.id!;
                     setAdding({ id, note: "…" });
                     addPaperToProject(id).then(note => setAdding({ id, note }), e => setAdding({ id, note: (e as Error).message, err: true }));
-                  }}>Add to {s.project.name}</button>)}
+                  }}>{fmt(T.paper.add_to_project, { name: s.project.name })}</button>)}
               {adding?.id === s.id && adding.note !== "…" && <span className={adding.err ? "error-text" : "faint"}>{adding.note}</span>}
               <button className={s.picked.includes(s.id!) ? "on" : ""} aria-pressed={s.picked.includes(s.id!)} onClick={() => togglePicked(s.id!)}
-                title="Selected papers go with your messages to the assistant (Cmd/Ctrl+click on the map or in a list)">
-                {s.picked.includes(s.id!) ? "✓ Selected" : "Select"}</button>
-              {isShown(s.id!) ? <button onClick={() => { closePaper(true); showOnMap(s.id!); }}>Show on map</button>
-                : <span className="faint">Not on the map: {s.D.types.find(x => x.key === p.type_group)?.name.toLowerCase()} are hidden</span>}
+                title={T.paper.select_title}>
+                {s.picked.includes(s.id!) ? T.paper.selected : T.paper.select}</button>
+              {isShown(s.id!) ? <button onClick={() => { closePaper(true); showOnMap(s.id!); }}>{T.paper.show_on_map}</button>
+                : <span className="faint">{fmt(T.paper.not_on_map, { types: s.D.types.find(x => x.key === p.type_group)?.name.toLowerCase() ?? "" })}</span>}
             </div>
           </header>
 
           {s.partner && (
             <div className="partner">
-              Unexpected neighbour: <b>{s.D.papers[s.partner].title}</b>
-              <button className="link" onClick={() => openPaper(s.partner!, { partner: s.id })}>Open it</button>
+              {T.paper.neighbour}<b>{s.D.papers[s.partner].title}</b>
+              <button className="link" onClick={() => openPaper(s.partner!, { partner: s.id })}>{T.paper.open_it}</button>
             </div>
           )}
 
           {c && (
             <section>
-              <h3>Contribution <Help>From step 3b, which reads the start and end of the paper and judges what it delivers, not how it describes itself.</Help></h3>
-              <p>{c.new_method ? <>New method{c.method_is_main ? "" : ", besides other results"}: <b>{c.new_method}</b></> : "No new method."}{" "}
-                <span className="faint">Adds knowledge about {c.knowledge}.</span></p>
+              <h3>{T.paper.contribution} <Help>{rich(T.paper.contribution_help)}</Help></h3>
+              <p>{c.new_method ? <>{c.method_is_main ? T.paper.new_method : T.paper.new_method_besides}<b>{c.new_method}</b></> : T.paper.no_new_method}{" "}
+                <span className="faint">{fmt(T.paper.knowledge, { knowledge: c.knowledge })}</span></p>
               {c.evidence && <blockquote>{c.evidence}</blockquote>}
               {c.methods.length > 0 && (
                 <ul className="roles">
@@ -101,33 +102,33 @@ export function PaperDialog() {
 
           {t?.subject && (
             <section>
-              <h3>Subject</h3>
+              <h3>{T.paper.subject}</h3>
               <p>{t.subject}</p>
             </section>
           )}
 
           <section>
-            <h3>Summaries</h3>
+            <h3>{T.paper.summaries}</h3>
             {[s.facet, ...s.D.facet_order.filter(f => f !== s.facet)].map(f => (
               <div key={f} className={`facet${f === s.facet ? " current" : ""}`}>
-                <h4>{s.D!.facet_names[f]}{f === s.facet && <span className="faint"> · the map's facet</span>}</h4>
+                <h4>{s.D!.facet_names[f]}{f === s.facet && <span className="faint">{T.paper.map_facet}</span>}</h4>
                 <p>{p.facets[f] || <span className="faint">—</span>}</p>
               </div>
             ))}
           </section>
 
           <section>
-            <h3>Find similar papers <Help>Ranks the library by how close each paper's summary of that facet is to this one's, and switches the map to that facet.</Help></h3>
+            <h3>{T.paper.similar} <Help>{rich(T.paper.similar_help)}</Help></h3>
             <div className="actions">
               {s.D.facet_order.filter(f => s.D!.facets[f]?.row.has(s.id!)).map(f => (
-                <button key={f} onClick={() => findSimilar(s.id!, f)}>by {s.D!.facet_names[f].toLowerCase()}</button>
+                <button key={f} onClick={() => findSimilar(s.id!, f)}>{fmt(T.paper.similar_by, { facet: s.D!.facet_names[f].toLowerCase() })}</button>
               ))}
             </div>
           </section>
 
           {p.terms.length > 0 && (
             <details>
-              <summary>Vocabulary terms ({p.terms.length})</summary>
+              <summary>{fmt(T.paper.terms, { n: p.terms.length })}</summary>
               <p className="faint">{p.terms.join("; ")}</p>
             </details>
           )}

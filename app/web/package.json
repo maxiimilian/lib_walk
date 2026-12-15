@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit"
+    "text": "node scripts/text.mjs",
+    "dev": "node scripts/text.mjs && vite",
+    "build": "node scripts/text.mjs && tsc --noEmit && vite build",
+    "typecheck": "node scripts/text.mjs && tsc --noEmit"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -20,6 +21,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "yaml": "^2.9.1"
   }
 }

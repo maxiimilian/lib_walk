@@ -8,6 +8,7 @@ import { membership, selectionName } from "../lib/topics";
 import { getModel, isShown, showPaperList, useStore } from "../store";
 import { deleteSaved, listSaved, putSaved, type Saved } from "./saved";
 import { choice, fetchOptions, loadSettings, storeSettings, type Options, type Settings } from "./settings";
+import { T, fmt } from "../text";
 
 export type Usage = { prompt: number; completion: number; cost: number };
 /** The sets of papers that can go with a message, kept apart */
@@ -80,7 +81,7 @@ export async function loadOptions(fresh = false) {
   try {
     set({ options: await fetchOptions(), optionsNote: "" });
   } catch (e) {
-    set({ optionsNote: `Could not ask the server: ${(e as Error).message}` });
+    set({ optionsNote: fmt(T.notes.chat_options_failed, { error: (e as Error).message }) });
   }
 }
 if (storedOpen()) loadOptions();
@@ -105,7 +106,7 @@ async function saveChat() {
   if (!history?.messages.length) return;
   const id = s.chatId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const first = s.items.find(it => it.kind === "user");
-  const title = first?.kind === "user" ? first.text.replace(/\s+/g, " ").slice(0, 120) : "Conversation";
+  const title = first?.kind === "user" ? first.text.replace(/\s+/g, " ").slice(0, 120) : T.notes.chat_untitled;
   const items = s.items.map(it => it.kind === "tool" && it.result && it.result.length > SAVED_RESULT_CHARS
     ? { ...it, result: it.result.slice(0, SAVED_RESULT_CHARS) } : it);
   if (await putSaved<Item, Sent>({ id, title, created: history.created, updated: Date.now(), key: history.key,
@@ -232,7 +233,7 @@ export async function send(text: string) {
   const key = `${c.backend.id}/${c.model}`;
   if (!history) history = { key, messages: [], sent: {}, created: Date.now() };
   else if (history.key !== key) {  // e.g. a saved conversation, or another model picked in the settings
-    if (history.messages.length) push({ kind: "note", text: `Continuing with ${c.model}.` });
+    if (history.messages.length) push({ kind: "note", text: fmt(T.notes.chat_continuing, { model: c.model }) });
     history = { ...history, key, messages: withoutReasoning(history.messages) };
   }
   const conv = history, all = paperSets();
@@ -251,7 +252,7 @@ export async function send(text: string) {
       body: JSON.stringify({ messages: conv.messages, text, view: viewNote(sets), context,
         backend: c.backend.id, model: c.model, effort: c.backend.provider === "openrouter" ? st.settings.effort : "" }),
     });
-    if (!r.ok || !r.body) throw new Error(`The server answered ${r.status}.`);
+    if (!r.ok || !r.body) throw new Error(fmt(T.notes.server_status, { status: r.status }));
     for await (const ev of events(r.body)) {
       if (ev.type === "text") appendText(ev.text);
       else if (ev.type === "tool") push({ kind: "tool", id: ev.id, name: ev.name, input: ev.input, status: "running" });
@@ -268,8 +269,8 @@ export async function send(text: string) {
     // Without "done" the exchange broke off (the error came as a note); the conversation goes on without it.
   } catch (e) {
     const stopped = signal.aborted || (e as Error).name === "AbortError";
-    push({ kind: "note", text: stopped ? "Stopped. This exchange is left out of the conversation."
-      : `The library server could not be reached: ${(e as Error).message}` });
+    push({ kind: "note", text: stopped ? T.notes.chat_stopped
+      : fmt(T.notes.chat_unreachable, { error: (e as Error).message }) });
   } finally {
     set(s => ({ busy: false, items: s.items.map(it => it.kind === "tool" && it.status === "running" ? { ...it, status: "error" } : it) }));
     abort = null;

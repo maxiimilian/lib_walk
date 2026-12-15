@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { groupLabel, llmName } from "../lib/clusterNames";
 import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
 import { openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
+import { T } from "../text";
 
 const TITLE_LIMIT = 120;   // paper titles appear once at most this many papers are in view
 const SHADE_ALPHA = 0.2;
@@ -411,12 +412,12 @@ export function MapView() {
 
   return (
     <div className="map" ref={wrapRef}>
-      <canvas ref={canvasRef} aria-label="Map of the papers; similar papers lie close together" />
+      <canvas ref={canvasRef} aria-label={T.map.canvas} />
       <div className="tip" ref={tipRef} hidden />
       <div className="zoom">
-        <button onClick={() => R.current.zoomBy(1.8)} aria-label="Zoom in" title="Zoom in">+</button>
-        <button onClick={() => R.current.zoomBy(1 / 1.8)} aria-label="Zoom out" title="Zoom out">−</button>
-        <button onClick={showAll} aria-label="Show all papers" title="Show all papers (Esc)">⤢</button>
+        <button onClick={() => R.current.zoomBy(1.8)} aria-label={T.map.zoom_in} title={T.map.zoom_in}>+</button>
+        <button onClick={() => R.current.zoomBy(1 / 1.8)} aria-label={T.map.zoom_out} title={T.map.zoom_out}>−</button>
+        <button onClick={showAll} aria-label={T.map.show_all} title={T.map.show_all_title}>⤢</button>
       </div>
     </div>
   );

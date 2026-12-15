@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadProjects, selectProject, useStore } from "../store";
+import { T, rich } from "../text";
 
 export function ProjectMenu() {
   const s = useStore(useShallow(s => ({ projects: s.projects, project: s.project })));
@@ -22,24 +23,23 @@ export function ProjectMenu() {
   return (
     <div className="types-menu project-menu" ref={box}>
       <button className={p ? "on" : ""} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}
-        title={s.projects.available ? "Highlight the papers of one of your paper projects" : s.projects.reason}>
-        {p ? <><i className="project-dot" aria-hidden="true" /><span className="project-name">{p.name}</span>{p.ids ? ` · ${p.ids.size}` : " …"}</> : "Project"}
+        title={s.projects.available ? T.project.title : s.projects.reason}>
+        {p ? <><i className="project-dot" aria-hidden="true" /><span className="project-name">{p.name}</span>{p.ids ? ` · ${p.ids.size}` : " …"}</> : T.project.button}
         <span className="caret" aria-hidden="true"> ▾</span>
       </button>
       {open && (
-        <div className="types-pop" role="group" aria-label="Paper project">
+        <div className="types-pop" role="group" aria-label={T.project.label}>
           {s.projects.available ? <>
-            <p>Highlights the papers in one of the collections under <b>{s.projects.root}</b> in Zotero (with its
-              subcollections). A paper's details then offer to add it there.</p>
+            <p>{rich(T.project.help, { root: s.projects.root })}</p>
             <ul className="project-list">
-              <li><button className={!p ? "on" : ""} onClick={() => { selectProject(null); setOpen(false); }}>None</button></li>
+              <li><button className={!p ? "on" : ""} onClick={() => { selectProject(null); setOpen(false); }}>{T.project.none}</button></li>
               {s.projects.list.map(x => (
                 <li key={x.key}>
                   <button className={p?.key === x.key ? "on" : ""} onClick={() => { selectProject(x.key); setOpen(false); }}>{x.name}</button>
                 </li>
               ))}
             </ul>
-            <button className="link" onClick={() => loadProjects()}>Reload the list</button>
+            <button className="link" onClick={() => loadProjects()}>{T.project.reload}</button>
           </> : <p>{s.projects.reason}</p>}
         </div>
       )}

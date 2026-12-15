@@ -3,37 +3,21 @@ import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
 import { TARGET_NAMES } from "../api";
 import { setColorBy, setFacet, setQuery, setTopicQuery, showMapPage, showStatus, showTopics, useStore } from "../store";
+import { T, fmt, rich } from "../text";
 import { Help } from "./Help";
 import { ProjectMenu } from "./ProjectMenu";
 import { SearchBox } from "./SearchBox";
 import { TypesMenu } from "./TypesMenu";
 
-const PLACEHOLDER = {
-  words: "Search titles, authors, methods, datasets, terms…",
-  meaning: "Describe what you look for, e.g. closure for stable boundary layers",
-};
-const KEYWORD_HELP = <>
-  <b>Keyword</b> finds papers with every word of your query in their names: title, authors, venue, the methods they
-  propose, modify, evaluate or use, their datasets and vocabulary terms (with the terms' other names; an acronym also
-  finds its long form). Words match where a word starts. A title or a proposed method ranks above a term, and each
-  result says where the words matched.<br />
-</>;
-const HYBRID_HELP = <>
-  Semantic results are also ranked by the query's rarer words in those names, and both rankings are merged, so names
-  that embeddings handle poorly (MYNN, ERA5, Cabauw) still lift the papers that carry them.<br />
-</>;
+const PLACEHOLDER = { words: T.search.placeholder_words, meaning: T.search.placeholder_meaning };
+const SEARCH_PARTS = { hybrid: T.search.hybrid_help, keyword: T.search.keyword_help };
 
 /** The map's search: ranks by the facet on screen; results in the panel on the right and circled on the map. */
 function MapSearch() {
   const query = useStore(s => s.query);
   const kind = query.kind === "similar" ? "meaning" : query.kind === "list" ? "words" : query.kind;
   return (
-    <SearchBox kind={kind} q={"q" in query ? query.q : ""} onSearch={(k, q) => setQuery({ kind: k, q })} placeholder={PLACEHOLDER} help={<>
-      <b>Semantic</b> ranks the papers by how close their summary of the map's facet is in meaning to your
-      description (bge-m3 embeddings), so the same query finds different papers in Goal and in Method.<br />
-      {HYBRID_HELP}{KEYWORD_HELP}
-      Matches are circled on the map. Press / to search.
-    </>} />
+    <SearchBox kind={kind} q={"q" in query ? query.q : ""} onSearch={(k, q) => setQuery({ kind: k, q })} placeholder={PLACEHOLDER} help={rich(T.search.map_help, SEARCH_PARTS)} />
   );
 }
 
@@ -42,17 +26,9 @@ function TopicsSearch() {
   const s = useStore(useShallow(s => ({ D: s.D!, query: s.topicQuery })));
   const targets = [...s.D.facet_order.filter(f => s.D.facets[f]), "contribution", "all"];
   return (
-    <SearchBox kind={s.query.kind} q={s.query.q} onSearch={(kind, q) => setTopicQuery({ kind, q })} placeholder={PLACEHOLDER} help={<>
-      Searches the whole library; the list shows the papers found within the open topic, and the tree's counts follow.<br />
-      <b>Semantic</b> ranks the papers by how close they are in meaning to your description (bge-m3 embeddings): by one
-      facet's summaries, by what they contribute (their new method and the methods they propose or modify, so it finds
-      who proposed something rather than who used it), or by all of them, each paper by its best match. It keeps the
-      best 50 (more under the list's options).<br />
-      {HYBRID_HELP}{KEYWORD_HELP}
-      Press / to search.
-    </>}>
+    <SearchBox kind={s.query.kind} q={s.query.q} onSearch={(kind, q) => setTopicQuery({ kind, q })} placeholder={PLACEHOLDER} help={rich(T.search.topics_help, SEARCH_PARTS)}>
       {s.query.kind === "meaning" && (
-        <select className="search-target" value={s.query.target} onChange={e => setTopicQuery({ target: e.target.value })} aria-label="Search in">
+        <select className="search-target" value={s.query.target} onChange={e => setTopicQuery({ target: e.target.value })} aria-label={T.search.search_in}>
           {targets.map(t => <option key={t} value={t}>{s.D.facet_names[t] ?? TARGET_NAMES[t]}</option>)}
         </select>
       )}
@@ -68,53 +44,45 @@ export function TopBar() {
   const facets = D.facet_order.filter(f => D.facets[f]);
   return (
     <header className="topbar">
-      <div className="brand">LibWalk</div>
+      <div className="brand">{T.topbar.brand}</div>
 
-      <div className="seg" role="radiogroup" aria-label="View">
+      <div className="seg" role="radiogroup" aria-label={T.topbar.view}>
         <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}
-          onClick={() => s.page !== "map" && showMapPage()}>Map</button>
+          onClick={() => s.page !== "map" && showMapPage()}>{T.topbar.pages.map}</button>
         <button role="radio" aria-checked={s.page === "topics"} className={s.page === "topics" ? "on" : ""}
-          onClick={() => s.page !== "topics" && showTopics()}>Topics</button>
+          onClick={() => s.page !== "topics" && showTopics()}>{T.topbar.pages.topics}</button>
         <button role="radio" aria-checked={s.page === "status"} className={s.page === "status" ? "on" : ""}
-          onClick={() => s.page !== "status" && showStatus()}>Status</button>
+          onClick={() => s.page !== "status" && showStatus()}>{T.topbar.pages.status}</button>
       </div>
 
       {s.page === "map" && <>
         <div className="group facets">
-          <div className="seg" role="radiogroup" aria-label="Facet">
+          <div className="seg" role="radiogroup" aria-label={T.topbar.facet}>
             {facets.map(f => (
               <button key={f} role="radio" aria-checked={s.facet === f} className={s.facet === f ? "on" : ""} onClick={() => setFacet(f)}>
                 {D.facet_names[f]}
               </button>
             ))}
           </div>
-          <Help>
-            Each paper has a short summary per facet: what it studies (Goal), how (Method), its named datasets, the kind of
-            data and regime, and its findings. The map places papers with similar summaries of the chosen facet close
-            together, and the clusters follow that facet.
-          </Help>
+          <Help>{rich(T.topbar.facet_help)}</Help>
         </div>
 
         <MapSearch />
 
         <div className="group">
           <label className="select">
-            <span>Color</span>
-            <select value={s.colorBy} onChange={e => setColorBy(e.target.value)} aria-label="Color">
-              <option value="">by cluster</option>
-              <optgroup label="Labels">
-                {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>by {l.name.toLowerCase()}</option>)}
+            <span>{T.topbar.color}</span>
+            <select value={s.colorBy} onChange={e => setColorBy(e.target.value)} aria-label={T.topbar.color}>
+              <option value="">{T.topbar.color_by_cluster}</option>
+              <optgroup label={T.topbar.color_labels}>
+                {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>{fmt(T.topbar.color_by, { name: l.name.toLowerCase() })}</option>)}
               </optgroup>
-              <optgroup label="Another facet's clusters">
-                {facets.filter(f => f !== s.facet).map(f => <option key={f} value={f}>by {D.facet_names[f].toLowerCase()} clusters</option>)}
+              <optgroup label={T.topbar.color_facets}>
+                {facets.filter(f => f !== s.facet).map(f => <option key={f} value={f}>{fmt(T.topbar.color_by_facet, { name: D.facet_names[f].toLowerCase() })}</option>)}
               </optgroup>
             </select>
           </label>
-          <Help>
-            Colors the points by a label (domain, topic, subtopic, intent, new method, kind of knowledge) or by another facet's
-            clusters, while the shading keeps this facet's clusters. A group with many colors holds papers alike in this
-            facet but different in the other: good places to find links between fields. A legend appears on the right.
-          </Help>
+          <Help>{rich(T.topbar.color_help)}</Help>
         </div>
       </>}
 
@@ -126,22 +94,11 @@ export function TopBar() {
       <TypesMenu />
 
       <div className="group toggles">
-        <button className={`assistant-btn${assistant ? " on" : ""}`} aria-pressed={assistant} aria-label="Assistant" title="Assistant"
+        <button className={`assistant-btn${assistant ? " on" : ""}`} aria-pressed={assistant} aria-label={T.topbar.assistant} title={T.topbar.assistant}
           onClick={() => setAssistantOpen(!assistant)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" /></svg><span>Assistant</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" /></svg><span>{T.topbar.assistant}</span>
         </button>
-        <Help label="How to use the map">
-          <b>Explore:</b> scroll or pinch to zoom, drag to pan, double-click to zoom in. Hover a paper for its title,
-          click it for the details. Click a group's name on the map or in the cluster list to open it (top-down split) or
-          zoom to it (distance cut, where Split opens it). Panels close with ×; the buttons at the bottom of the map bring them back.<br />
-          <b>Keys:</b> Esc goes back a level or closes the pop-up; / starts a search.<br />
-          <b>Topics:</b> the topic tree with a plain list of each topic's papers.<br />
-          <b>Status:</b> what the pipeline has not done yet, Zotero items without a PDF, and papers that are probably in
-          the library twice.<br />
-          <b>Select:</b> Cmd+click (Ctrl+click) papers to ask the assistant about them.<br />
-          <b>Assistant:</b> ask an LLM of the library server (the local one or OpenRouter) about the library; it
-          searches with the MCP server's tools and sees your selection, the search results and the highlighted project.
-        </Help>
+        <Help label={T.topbar.usage_label}>{rich(T.topbar.usage_help)}</Help>
       </div>
     </header>
   );

@@ -4,15 +4,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { libraryStatus, markNotDuplicates, type LibraryStatus, type StatusItem } from "../api";
 import { paperPath } from "../lib/slug";
 import { useStore } from "../store";
+import { T, fmt, rich } from "../text";
 import { Help } from "./Help";
 
 const LIST_LIMIT = 8;  // longer lists show this many until unfolded
 
-const TYPE_NAMES: Record<string, string> = {
-  journalArticle: "Journal article", preprint: "Preprint", book: "Book", bookSection: "Book chapter", conferencePaper: "Conference paper",
-  report: "Report", thesis: "Thesis", manuscript: "Manuscript", magazineArticle: "Magazine article", webpage: "Web page",
-  computerProgram: "Software", dataset: "Dataset", presentation: "Presentation", blogPost: "Blog post", standard: "Standard", document: "Document",
-};
+const TYPE_NAMES: Record<string, string> = T.status.types;
 const typeName = (t: string) => TYPE_NAMES[t] ?? t;
 const zoteroLink = (key: string) => `zotero://select/library/items/${key}`;
 
@@ -37,7 +34,7 @@ function Folding<T>({ rows, render }: { rows: T[]; render: (row: T, i: number) =
     <>
       <ul className="st-list">{shown.map(render)}</ul>
       {rows.length > LIST_LIMIT && (
-        <button className="link st-more" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</button>
+        <button className="link st-more" onClick={() => setAll(!all)}>{all ? T.status.show_fewer : fmt(T.status.show_all, { n: rows.length })}</button>
       )}
     </>
   );
@@ -47,7 +44,7 @@ function Section({ title, count, help, children }: { title: string; count: numbe
   return (
     <section className="st-section">
       <h2>{title} <span className="count">{count}</span>{help && <Help>{help}</Help>}</h2>
-      {count ? children : <p className="faint">None.</p>}
+      {count ? children : <p className="faint">{T.status.none}</p>}
     </section>
   );
 }
@@ -56,14 +53,7 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
   const D = useStore(s => s.D)!;
   const [busy, setBusy] = useState("");
   return (
-    <Section title="Possible duplicates" count={st.duplicates.length} help={<>
-      Papers that are probably the same work: the same DOI or title on two Zotero items, similar titles with similar
-      goal summaries (e.g. a preprint renamed when published), or one item with the same paper attached twice. Each
-      group lists first the version most worth keeping: published before preprint, then the newer, then the one with a
-      DOI. To clean up in Zotero: items of the same type merge in “Duplicate Items”; for a preprint and its journal
-      version, move the PDF or notes you want to the journal item and delete the preprint. “Not duplicates” keeps a
-      group off this list (data/not_duplicates.yaml), e.g. two editions of a book.
-    </>}>
+    <Section title={T.status.duplicates} count={st.duplicates.length} help={rich(T.status.duplicates_help)}>
       <ol className="st-dups">
         {st.duplicates.map(g => {
           const key = g.ids.join(",");
@@ -80,12 +70,12 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
                           onClick={e => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openPaper(id); } }}>{p.title}</a>
                         <Meta it={{ ...p, item_type: p.item_type ?? "", byline: p.byline }} />
                         {g.ids.some(o => o !== id && D.papers[o].zotero_key === p.zotero_key) && (
-                          <span className="st-meta st-same">another PDF of the same Zotero item</span>
+                          <span className="st-meta st-same">{T.status.same_item}</span>
                         )}
                       </div>
                       <span className="st-actions">
-                        {i === 0 && <span className="st-keep" title="The version most worth keeping: published, newer, with a DOI">keep</span>}
-                        <a className="btn small" href={zoteroLink(p.zotero_key)}>Zotero</a>
+                        {i === 0 && <span className="st-keep" title={T.status.keep_title}>{T.status.keep}</span>}
+                        <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
                       </span>
                     </li>
                   );
@@ -96,7 +86,7 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
                 <button className="small" disabled={busy === key} onClick={() => {
                   setBusy(key);
                   markNotDuplicates(g.ids).then(onChange).finally(() => setBusy(""));
-                }}>Not duplicates</button>
+                }}>{T.status.not_duplicates}</button>
               </div>
             </li>
           );
@@ -126,32 +116,27 @@ export function StatusView() {
     <main className="status-page">
       <header className="page-bar">
         <div className="page-bar-inner">
-          <h1>Library status</h1>
+          <h1>{T.status.title}</h1>
           <span className="grow" />
-          <button className="link" onClick={() => load(true)} disabled={loading}>{loading ? "Checking…" : "Check again"}</button>
+          <button className="link" onClick={() => load(true)} disabled={loading}>{loading ? T.status.checking : T.status.check_again}</button>
           <p className="page-status">
-            {error ? <span className="error-text">Could not load the status: {error}</span>
-              : st?.available ? `As of the pipeline's last run, ${new Date(st.checked * 1000).toLocaleString()}; its copy of the `
-                + `Zotero library from ${new Date(st.synced * 1000).toLocaleString()}.`
-              : st ? st.reason : "Loading…"}
+            {error ? <span className="error-text">{fmt(T.status.load_failed, { error })}</span>
+              : st?.available ? fmt(T.status.as_of, { checked: new Date(st.checked * 1000).toLocaleString(), synced: new Date(st.synced * 1000).toLocaleString() })
+              : st ? st.reason : T.status.loading}
           </p>
         </div>
       </header>
       {st?.available && (
         <div className="page-body">
           <dl className="st-counts">
-            <div><dt>Zotero items</dt><dd>{st.counts.items}</dd></div>
-            <div><dt>with a PDF</dt><dd>{st.counts.with_pdf}</dd></div>
-            <div><dt>PDFs</dt><dd>{st.counts.pdfs}</dd></div>
-            <div><dt>files found</dt><dd>{st.counts.files}</dd></div>
-            <div><dt>on the map</dt><dd>{st.counts.on_map}</dd></div>
+            {(Object.keys(T.status.counts) as (keyof typeof T.status.counts)[]).map(k => (
+              <div key={k}><dt>{T.status.counts[k]}</dt><dd>{st.counts[k]}</dd></div>
+            ))}
           </dl>
 
           <Duplicates st={st} onChange={setSt} />
 
-          <Section title="PDFs the pipeline has not finished" count={nStuck} help={<>
-            Each PDF attachment in Zotero is listed under the first step it still lacks, with what to do about it.
-          </>}>
+          <Section title={T.status.stuck} count={nStuck} help={rich(T.status.stuck_help)}>
             {stuck.map(x => (
               <div key={x.key} className="st-stage">
                 <h3>{x.label} <span className="count">{x.papers.length}</span></h3>
@@ -163,46 +148,40 @@ export function StatusView() {
                         : <span className="st-title">{p.title}</span>}
                       <span className="st-meta">{[p.byline, p.year && !p.byline ? p.year : null, p.why, p.file].filter(Boolean).join(" · ")}</span>
                     </div>
-                    <a className="btn small" href={zoteroLink(p.zotero_key)}>Zotero</a>
+                    <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
                   </li>
                 )} />
               </div>
             ))}
           </Section>
 
-          <Section title="Items without a PDF" count={st.no_pdf.length} help={<>
-            Zotero items with no PDF attached, so the pipeline cannot read them. Web pages, software, datasets and the
-            like seldom have one; they are listed apart.
-          </>}>
+          <Section title={T.status.no_pdf} count={st.no_pdf.length} help={rich(T.status.no_pdf_help)}>
             <Folding rows={noPdf} render={it => (
               <li key={it.zotero_key}>
                 <span className="st-type">{typeName(it.item_type)}</span>
                 <div className="st-body">
                   <span className="st-title">{it.title}</span>
                   <Meta it={it} />
-                  {it.other.length > 0 && <span className="st-meta">attached: {it.other.join(", ")}</span>}
+                  {it.other.length > 0 && <span className="st-meta">{fmt(T.status.attached, { files: it.other.join(", ") })}</span>}
                 </div>
-                <a className="btn small" href={zoteroLink(it.zotero_key)}>Zotero</a>
+                <a className="btn small" href={zoteroLink(it.zotero_key)}>{T.status.zotero}</a>
               </li>
             )} />
             {noPdfOther.length > 0 && (
               <details className="st-other">
-                <summary>{noPdfOther.length} web pages, software, datasets and the like</summary>
+                <summary>{fmt(T.status.no_pdf_other, { n: noPdfOther.length })}</summary>
                 <Folding rows={noPdfOther} render={it => (
                   <li key={it.zotero_key}>
                     <span className="st-type">{typeName(it.item_type)}</span>
                     <div className="st-body"><span className="st-title">{it.title}</span><Meta it={it} /></div>
-                    <a className="btn small" href={zoteroLink(it.zotero_key)}>Zotero</a>
+                    <a className="btn small" href={zoteroLink(it.zotero_key)}>{T.status.zotero}</a>
                   </li>
                 )} />
               </details>
             )}
           </Section>
 
-          <Section title="Files no longer in Zotero" count={st.orphans.length} help={<>
-            Files among those paths.pdfs matches whose attachment was deleted or trashed in Zotero. Step 4 leaves them
-            out of the map; delete them from the storage copy if you no longer need them.
-          </>}>
+          <Section title={T.status.orphans} count={st.orphans.length} help={rich(T.status.orphans_help)}>
             <Folding rows={st.orphans} render={o => (
               <li key={o.id}><div className="st-body"><span className="st-title">{o.file}</span><span className="st-meta">{o.why}</span></div></li>
             )} />

@@ -23,3 +23,6 @@ config/local.toml
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+
+# Generated from app/web/src/text.yaml at build time
+app/web/src/text.gen.ts

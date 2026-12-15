@@ -2,10 +2,11 @@
 // (Semantic after a pause), / focuses it from anywhere. Each page keeps its own query; `children` adds controls next to
 // the box (the Topics page's choice of what semantic search ranks by).
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { T } from "../text";
 import { Help } from "./Help";
 
 export type SearchKind = "words" | "meaning";
-const KINDS: [SearchKind, string][] = [["meaning", "Semantic"], ["words", "Keyword"]];
+const KINDS: [SearchKind, string][] = [["meaning", T.searchbox.kinds.meaning], ["words", T.searchbox.kinds.words]];
 
 type Props = {
   kind: SearchKind; q: string;
@@ -37,13 +38,13 @@ export function SearchBox({ kind, q, onSearch, placeholder, help, children }: Pr
   };
   return (
     <div className="search">
-      <div className="seg small" role="radiogroup" aria-label="Search by">
+      <div className="seg small" role="radiogroup" aria-label={T.searchbox.by}>
         {KINDS.map(([k, name]) => (
           <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""}
             onClick={() => submit(text, k, 0)}>{name}</button>
         ))}
       </div>
-      <input ref={input} type="search" value={text} placeholder={placeholder[kind]} aria-label="Search"
+      <input ref={input} type="search" value={text} placeholder={placeholder[kind]} aria-label={T.searchbox.search}
         onChange={e => { setText(e.target.value); submit(e.target.value, kind, kind === "meaning" ? 450 : 120); }}
         onKeyDown={e => { if (e.key === "Enter") submit(text, kind, 0); if (e.key === "Escape") { e.stopPropagation(); input.current?.blur(); } }} />
       {children}

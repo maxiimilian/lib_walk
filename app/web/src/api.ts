@@ -1,3 +1,4 @@
+import { T, fmt } from "./text";
 // Data from step_5_cluster_ui.py, and the calls the UI makes to it.
 
 export type MethodRole = { name: string; role: "proposed" | "modified" | "evaluated" | "used" };
@@ -48,11 +49,7 @@ export type Data = {
   acronymsLower: Map<string, string>; // added on load: the same in lower case
 };
 
-const TYPE_NAMES: Record<string, string> = {
-  journalArticle: "Journal articles", book: "Books", preprint: "Preprints", conferencePaper: "Conference papers",
-  report: "Reports", bookSection: "Book chapters", magazineArticle: "Magazine articles", thesis: "Theses",
-  presentation: "Presentations", other: "Other types",
-};
+const TYPE_NAMES: Record<string, string> = T.data.type_groups;
 const RARE_TYPE = 5;  // item types with fewer papers are grouped as "other"
 
 function groupTypes(D: Data) {
@@ -97,7 +94,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 /** What a semantic search ranks: a facet, what papers contribute, or all of them (each paper by its best). */
 export type SearchTarget = string;  // a facet key, "contribution" or "all"
-export const TARGET_NAMES: Record<string, string> = { contribution: "Contribution", all: "All facets" };
+export const TARGET_NAMES: Record<string, string> = T.data.targets;
 
 /** How close each paper of the target is to a text query or (within a facet) to one paper: ids with the score to
  * rank by, the cosine and, for "all", which facet (or "contribution") each matched best. */
@@ -115,7 +112,7 @@ export function unexpectedNeighbours(facet: string, other: string) {
 
 export async function saveClusters(body: object): Promise<string> {
   const r = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new ApiError(r.status, `Saving failed (${r.status})`);
+  if (!r.ok) throw new ApiError(r.status, fmt(T.notes.save_failed, { status: r.status }));
   return (await r.json()).message;
 }
 
@@ -147,7 +144,7 @@ export async function addToProject(key: string, paper: string): Promise<{ added:
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paper }),
   });
   const res = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError(r.status, res.error ?? `Adding failed (${r.status})`);
+  if (!r.ok) throw new ApiError(r.status, res.error ?? fmt(T.notes.add_failed, { status: r.status }));
   return res;
 }
 
@@ -168,6 +165,6 @@ export type LibraryStatus = {
 export const libraryStatus = (fresh = false) => getJson<LibraryStatus>(`/api/status${fresh ? "?fresh=1" : ""}`);
 export async function markNotDuplicates(ids: string[]): Promise<LibraryStatus> {
   const r = await fetch("/api/status/not-duplicates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
-  if (!r.ok) throw new ApiError(r.status, `Saving failed (${r.status})`);
+  if (!r.ok) throw new ApiError(r.status, fmt(T.notes.save_failed, { status: r.status }));
   return r.json();
 }

@@ -5,6 +5,7 @@
 // server's embeddings) is fused with a looser keyword ranking, so names that embeddings handle poorly (MYNN, ERA5,
 // Cabauw) still lift the papers that carry them.
 import { TARGET_NAMES, type Data, type Paper } from "../api";
+import { T, fmt } from "../text";
 
 /** A paper found: its score (cosine for semantic search, null for keywords) and where the words matched. */
 export type Hit = { id: string; score: number | null; why: string[] };
@@ -21,12 +22,12 @@ const indexes = new WeakMap<Data, Map<string, Field[]>>();
 
 function fields(D: Data, p: Paper): Field[] {
   const f: Field[] = [{ text: p.title, weight: 5 }, { text: p.authors.join("; "), weight: 4 }];
-  if (p.venue) f.push({ text: p.venue, weight: 1, why: `venue: ${p.venue}` });
+  if (p.venue) f.push({ text: p.venue, weight: 1, why: fmt(T.match.venue, { v: p.venue }) });
   const c = p.contribution;
-  if (c?.new_method) f.push({ text: c.new_method, weight: 4, why: `new method: ${c.new_method}` });
-  for (const m of c?.methods ?? []) f.push({ text: m.name, weight: ROLE_WEIGHT[m.role], why: `method, ${m.role}: ${m.name}` });
-  for (const d of p.datasets) f.push({ text: d, weight: 2, why: `dataset: ${d}` });
-  for (const t of new Set(p.terms)) f.push({ text: [t, ...(D.aliases?.[t] ?? [])].join("; "), weight: 1.5, why: `term: ${t}` });
+  if (c?.new_method) f.push({ text: c.new_method, weight: 4, why: fmt(T.match.new_method, { v: c.new_method }) });
+  for (const m of c?.methods ?? []) f.push({ text: m.name, weight: ROLE_WEIGHT[m.role], why: fmt(T.match.method, { role: m.role, v: m.name }) });
+  for (const d of p.datasets) f.push({ text: d, weight: 2, why: fmt(T.match.dataset, { v: d }) });
+  for (const t of new Set(p.terms)) f.push({ text: [t, ...(D.aliases?.[t] ?? [])].join("; "), weight: 1.5, why: fmt(T.match.term, { v: t }) });
   return f.map(x => ({ ...x, text: x.text.toLowerCase() }));
 }
 

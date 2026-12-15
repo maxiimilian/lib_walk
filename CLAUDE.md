@@ -378,6 +378,11 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   (its other collections stay). The choice is remembered per browser. Needs `ZOTERO_API_KEY` in the server's
   environment; without it the menu explains why it is off. Top bar at 1440 px: below 1600 px the brand, the "Color"
   label and the Assistant button's text are hidden so search keeps ~250 px.
+- UI texts: every user-facing string (labels, buttons, help pop-ups, titles, notes) is in `app/web/src/text.yaml`, by
+  where it appears; `scripts/text.mjs` turns it into `src/text.gen.ts` (gitignored) before `dev`, `build`, and
+  `typecheck`, so a wrong key fails tsc, and the dev server regenerates it when the YAML changes. `src/text.tsx`:
+  `fmt` fills `{name}`, `rich` renders `code`, **bold**, and newlines, `plural` picks `{one, other}`. Server messages
+  (errors, status hints from the pipeline) are not in it.
 - Switching facet jumps straight to the new layout instead of animating the view: the layouts differ, so a glide
   from the old view would sweep every point across the screen.
 - Every view has a URL and the browser's back and forward move through them (`web/src/router.ts`, History

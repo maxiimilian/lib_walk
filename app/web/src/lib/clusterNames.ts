@@ -10,6 +10,7 @@ import { useChat } from "../assistant/chat";
 import { choice } from "../assistant/settings";
 import { getModel, useStore } from "../store";
 import type { Cluster, Model } from "./model";
+import { T, fmt } from "../text";
 
 export const NAME_DELAY = 1000;  // ms the groups must stay the same before the cache is asked
 
@@ -88,7 +89,7 @@ export async function lookUpClusterNames() {
 export async function nameClustersWithLlm(redo = false) {
   const s = useStore.getState(), m = getModel(), llm = namerOf();
   if (!m || s.naming.busy) return;
-  if (!llm) { useStore.setState({ naming: { busy: false, note: "The assistant's LLM does not answer; pick another one (⚙ in the assistant)." } }); return; }
+  if (!llm) { useStore.setState({ naming: { busy: false, note: T.notes.naming_no_llm } }); return; }
   const todo = redo ? m.clusters.filter(nameable) : unnamed(m, s);
   if (!todo.length) return;
   useStore.setState({ naming: { busy: true, note: "" } });
@@ -98,8 +99,8 @@ export async function nameClustersWithLlm(redo = false) {
       useStore.setState({ llmNames: {}, llmUnnamed: Object.fromEntries(todo.map(c => [clusterKey(m, c), true])) });
     }
     const failed = await ask(m, todo, false, llm);
-    useStore.setState({ naming: { busy: false, note: failed ? `${llm.name} could not name ${failed} of ${todo.length} groups; it may not support structured answers.` : "" } });
+    useStore.setState({ naming: { busy: false, note: failed ? fmt(T.notes.naming_partial, { llm: llm.name, failed, n: todo.length }) : "" } });
   } catch (e) {
-    useStore.setState({ naming: { busy: false, note: `Naming failed: ${(e as Error).message === "503" ? `${llm.name} does not answer` : (e as Error).message}.` } });
+    useStore.setState({ naming: { busy: false, note: fmt(T.notes.naming_failed, { error: (e as Error).message === "503" ? fmt(T.notes.naming_no_answer, { llm: llm.name }) : (e as Error).message }) } });
   }
 }

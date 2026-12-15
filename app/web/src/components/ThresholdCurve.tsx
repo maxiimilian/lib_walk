@@ -1,6 +1,7 @@
 // Number of clusters per distance threshold of the open group's part of the tree; click to set the threshold.
 import { useEffect, useRef } from "react";
 import { thresholdRange } from "../lib/model";
+import { T as TEXT } from "../text";
 
 /** heights: the tree's merge distances, ascending. */
 export function ThresholdCurve({ heights, threshold, onPick }: { heights: number[]; threshold: number; onPick: (t: number) => void }) {
@@ -33,7 +34,7 @@ export function ThresholdCurve({ heights, threshold, onPick }: { heights: number
   }, [heights, threshold, lo, hi]);
 
   return (
-    <canvas ref={ref} className="curve" aria-label="Clusters per distance threshold"
+    <canvas ref={ref} className="curve" aria-label={TEXT.map.curve}
       onClick={e => {
         const w = e.currentTarget.clientWidth;
         onPick(lo + ((hi - lo) * (e.nativeEvent.offsetX - L)) / (w - L - R));

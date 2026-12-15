@@ -5,6 +5,7 @@
 import type { Data, Facet } from "../api";
 import { color, NOISE, type Category, type Labels } from "./labels";
 import { countsUnder, cutTree, leavesOf, splitNode } from "./tree";
+import { T, fmt } from "../text";
 
 export const HIDDEN = -2;    // papers outside the open drill-down group, drawn faintly
 export const EXCLUDED = -3;  // papers of a hidden item type, not shown at all
@@ -42,7 +43,7 @@ export type Model = {
 export const levelsOf = (D: Data, L: Labels, s: Pick<Settings, "levels" | "facet">) =>
   s.levels.filter(k => L[k] || (D.facets[k] && k !== s.facet));
 
-export const levelName = (D: Data, L: Labels, k: string) => (L[k] ? L[k].name : `${D.facet_names[k]} clusters`);
+export const levelName = (D: Data, L: Labels, k: string) => (L[k] ? L[k].name : fmt(T.labels.facet_clusters, { facet: D.facet_names[k] }));
 
 /** The distances a cut can take: from MAX_CLUSTERS clusters to one. h: merge distances, ascending. */
 export function thresholdRange(h: number[]): [number, number] {
