@@ -109,12 +109,6 @@ def find_collection(colls: list[dict], path: str) -> dict | None:
     return next((c for c in colls if norm(paths[c["key"]]) == norm(path)), None)
 
 
-def collection_item_keys(key: str) -> list[str]:
-    """Top-level items of a collection."""
-    zot = client()
-    return [it["key"] for it in zot.everything(zot.collection_items_top(key, limit=100))]
-
-
 # ---------- writing ----------
 def create_collections(specs: list[dict]) -> list[str]:
     """Create collections ({name, parentCollection}); returns their keys in the same order."""

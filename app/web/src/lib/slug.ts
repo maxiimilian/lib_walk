@@ -14,7 +14,7 @@ export function bySlug<T>(items: Iterable<T>, part: string, name: (x: T) => stri
 
 export const paperPath = (id: string) => `/paper/${id.toLowerCase()}`;
 
-/** A paper's attachment key from a URL part: its attachment or Zotero item key, in any case. */
+/** A paper's attachment key from that or its Zotero item key, in any case (URLs have them in lower case). */
 export function paperId(D: Data, part: string): string | undefined {
   if (D.papers[part]) return part;
   const k = part.toLowerCase();

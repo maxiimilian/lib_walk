@@ -2,15 +2,18 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadOptions, useChat } from "../assistant/chat";
-import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, openedGroups, unnamed } from "../lib/clusterNames";
-import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
+import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, openedGroups, unnamed } from "../lib/clusterNames";
+import { clusterTerms, idsOf, levelName, levelsOf, spread, thresholdRange, type Mode } from "../lib/model";
 import {
   openCluster, save, setColorBy, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
+import { Seg } from "./Seg";
 import { ThresholdCurve } from "./ThresholdCurve";
+
+const MODES: [Mode, string][] = [["flat", T.clusters.flat], ["drill", T.clusters.drill]];
 
 function Slider({ label, help, value, min, max, step = 1, shown, onChange }: {
   label: string; help: ReactNode; value: number; min: number; max: number; step?: number; shown?: string; onChange: (v: number) => void;
@@ -26,7 +29,7 @@ function Slider({ label, help, value, min, max, step = 1, shown, onChange }: {
 function Levels() {
   const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, levels: s.levels, facet: s.facet })));
   const active = levelsOf(s.D, s.L, s);
-  const free = [...Object.keys(s.L), ...s.D.facet_order.filter(f => s.D.facets[f] && f !== s.facet)].filter(k => !active.includes(k));
+  const free = [...Object.keys(s.L), ...s.D.facet_order.filter(f => f !== s.facet)].filter(k => !active.includes(k));
   return (
     <div className="levels">
       <div className="row-head">
@@ -59,12 +62,12 @@ function NameGroups() {
   const llm = useChat(st => namerOf(st)?.name ?? "");  // a string: a new object per call would re-render forever
   useEffect(() => { loadOptions(); }, []);
   if (!m) return null;
-  const n = unnamed(m).length;
+  const n = unnamed(m, true).length;
   if (!n && !m.clusters.some(nameable)) return null;
   return (
     <button className={n || s.naming.busy ? "primary name-groups" : "name-groups"} disabled={!llm || !n || s.naming.busy} onClick={() => nameClustersWithLlm()}
       title={llm ? T.names.by + llm : T.names.no_llm}>
-      {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.names.naming}</> : n ? fmt(T.names.name_n, { n, groups: plural(n, T.word.group) }) : notLookedUp(m) ? T.names.looking_up : T.names.all_named}
+      {s.naming.busy ? <><span className="spinner" aria-hidden="true" />{T.names.naming}</> : n ? fmt(T.names.name_n, { n, groups: plural(n, T.word.group) }) : unnamed(m, false).length ? T.names.looking_up : T.names.all_named}
     </button>
   );
 }
@@ -108,7 +111,7 @@ function ColorBy() {
           {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>{l.name}</option>)}
         </optgroup>
         <optgroup label={T.color.facets}>
-          {s.D.facet_order.filter(f => s.D.facets[f] && f !== s.facet).map(f => <option key={f} value={f}>{fmt(T.color.facet, { name: s.D.facet_names[f] })}</option>)}
+          {s.D.facet_order.filter(f => f !== s.facet).map(f => <option key={f} value={f}>{fmt(T.color.facet, { name: s.D.facet_names[f] })}</option>)}
         </optgroup>
       </select>
     </label>
@@ -139,10 +142,7 @@ export function ClusterPanel() {
 
       <div className="panel-section">
         <div className="seg-row">
-          <div className="seg" role="radiogroup" aria-label={T.clusters.clustering}>
-            <button role="radio" aria-checked={!drill} className={!drill ? "on" : ""} onClick={() => setMode("flat")}>{T.clusters.flat}</button>
-            <button role="radio" aria-checked={drill} className={drill ? "on" : ""} onClick={() => setMode("drill")}>{T.clusters.drill}</button>
-          </div>
+          <Seg label={T.clusters.clustering} options={MODES} value={s.mode} onChange={setMode} />
           <Help>{rich(T.clusters.mode_help)}</Help>
           <span className="grow" />
           <button className={`link${adjust ? " on" : ""}`} aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>{T.clusters.adjust}</button>
@@ -200,7 +200,7 @@ export function ClusterPanel() {
                     {c.members.length >= 2 && (
                       <button className="small" title={T.clusters.split_title} onClick={() => splitCluster(c.k)}>{T.clusters.split}</button>
                     )}
-                    <button className="small" title={T.clusters.paper_list_title} onClick={() => showPaperSet(fmt(T.clusters.paper_set, { facet: D.facet_names[c.facet], group: groupLabel(m, c) }), c.members.map(i => m.F.ids[i]))}>{T.clusters.paper_list}</button>
+                    <button className="small" title={T.clusters.paper_list_title} onClick={() => showPaperSet(fmt(T.clusters.paper_set, { facet: D.facet_names[c.facet], group: groupLabel(m, c) }), idsOf(m.F, c.members))}>{T.clusters.paper_list}</button>
                   </div>
                 )}
               </div>

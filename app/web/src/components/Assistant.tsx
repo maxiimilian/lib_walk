@@ -8,24 +8,21 @@ import {
   updateSettings, useChat, type Item, type SetKind, type Usage, type Work,
 } from "../assistant/chat";
 import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
-import { paperPath } from "../lib/slug";
+import { paperId, paperPath } from "../lib/slug";
+import { plainClick } from "../lib/ui";
 import { openPaper, showPaperList, useStore } from "../store";
 import { T, fmt, plural as pick, rich } from "../text";
 import { Help } from "./Help";
 
-const EXAMPLES = T.assistant.examples;
-
 function openPaperLink(id: string) {
-  const D = useStore.getState().D;
-  if (!D) return;
-  const key = D.papers[id] ? id : Object.keys(D.papers).find(k => D.papers[k].zotero_key === id);
+  const D = useStore.getState().D, key = D && paperId(D, id);
   if (key) openPaper(key, { zoom: true });
 }
 
 const MD: Components = {
   a: ({ href, children }) => href?.startsWith("paper:")
     ? <a className="paper-link" href={paperPath(href.slice(6))}
-        onClick={e => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openPaperLink(href.slice(6)); } }}>{children}</a>
+        onClick={e => { if (plainClick(e)) { e.preventDefault(); openPaperLink(href.slice(6)); } }}>{children}</a>
     : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
 };
 const urlTransform = (url: string) => url.startsWith("paper:") ? url : defaultUrlTransform(url);
@@ -64,21 +61,25 @@ function ToolRow({ it }: { it: Extract<Item, { kind: "tool" }> }) {
   );
 }
 
-/** Papers the library lacks, as the assistant suggested them, with links and their DOIs for Zotero. */
-function WorkList({ title, works }: { title: string; works: Work[] }) {
+/** Copies a text; the state says how it went, for a moment. */
+function useCopy() {
   const [state, setState] = useState<"" | "done" | "failed">("");
-  const W = T.assistant.works, dois = works.map(w => w.doi).filter(Boolean);
-  const copy = () => {
-    copyText(dois.join("\n")).then(() => setState("done"), () => setState("failed"));
+  const copy = (text: string) => {
+    copyText(text).then(() => setState("done"), () => setState("failed"));
     setTimeout(() => setState(""), 1500);
   };
+  return { copy, done: state === "done", said: (label: string) => state === "done" ? T.assistant.copied : state === "failed" ? T.assistant.copy_failed : label };
+}
+
+/** Papers the library lacks, as the assistant suggested them, with links and their DOIs for Zotero. */
+function WorkList({ title, works }: { title: string; works: Work[] }) {
+  const { copy, said } = useCopy();
+  const W = T.assistant.works, dois = works.map(w => w.doi).filter(Boolean);
   return (
     <section className="works" aria-label={title || W.title}>
       <header>
         <h3>{title || W.title}</h3>
-        {dois.length > 0 && <button className="link" title={W.copy_title} onClick={copy}>
-          {state === "done" ? T.assistant.copied : state === "failed" ? T.assistant.copy_failed : W.copy}
-        </button>}
+        {dois.length > 0 && <button className="link" title={W.copy_title} onClick={() => copy(dois.join("\n"))}>{said(W.copy)}</button>}
       </header>
       <ol>
         {works.map(w => (
@@ -142,18 +143,14 @@ async function copyText(text: string) {
 }
 
 function CopyButton({ text }: { text: string }) {
-  const [state, setState] = useState<"" | "done" | "failed">("");
-  const copy = () => {
-    // paper:ID links mean nothing outside this page; point them at the paper's URL here
-    const md = text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}${paperPath(id)})`);
-    copyText(md).then(() => setState("done"), () => setState("failed"));
-    setTimeout(() => setState(""), 1500);
-  };
+  const { copy, done, said } = useCopy();
+  // paper:ID links mean nothing outside this page; point them at the paper's URL here
+  const md = () => text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}${paperPath(id)})`);
   return (
-    <button className="copy" onClick={copy} title={T.assistant.copy_title} aria-label={T.assistant.copy}>
-      {state === "done" ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+    <button className="copy" onClick={() => copy(md())} title={T.assistant.copy_title} aria-label={T.assistant.copy}>
+      {done ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
         : <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="12" rx="1.5" /><path d="M6 2.5h4v2H6z" /></svg>}
-      {state === "done" ? T.assistant.copied : state === "failed" ? T.assistant.copy_failed : T.assistant.copy}
+      {said(T.assistant.copy)}
     </button>
   );
 }
@@ -173,10 +170,9 @@ const SET_HELP: Record<SetKind, string> = T.assistant.set_help;
 
 /** The sets of papers that go with the next message, each apart; a click leaves one out (or takes it back in). */
 function ContextChips() {
-  const st = useStore(useShallow(s => ({ D: s.D, picked: s.picked, results: s.results, query: s.query, project: s.project, bookmark: s.bookmark,
-    open: s.panels.results, page: s.page, facet: s.facet })));
-  const include = useChat(s => s.include);
-  const sets = paperSets({ ...useStore.getState(), ...st, panels: { ...useStore.getState().panels, results: st.open } });
+  // What paperSets reads, so that the chips follow it
+  useStore(useShallow(s => [s.D, s.picked, s.results, s.query, s.project, s.bookmark, s.panels.results, s.page, s.facet]));
+  const include = useChat(s => s.include), sets = paperSets();
   const kinds = SET_KINDS.filter(k => sets[k]);
   if (!kinds.length) return null;
   return (
@@ -227,7 +223,7 @@ function Chat() {
             <p>{rich(T.assistant.intro)}</p>
             {s.options && !ready && <p>{c ? fmt(T.assistant.not_answering, { name: c.backend.name }) : T.assistant.no_llm}
               <button className="link" onClick={() => setChatView("settings")}>{T.assistant.settings}</button></p>}
-            <ul>{EXAMPLES.map(e => <li key={e}><button className="example" onClick={() => submit(e)}>{e}</button></li>)}</ul>
+            <ul>{T.assistant.examples.map(e => <li key={e}><button className="example" onClick={() => submit(e)}>{e}</button></li>)}</ul>
           </div>
         )}
         {s.items.map((it, i) =>

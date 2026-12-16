@@ -2,15 +2,18 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel, llmName } from "../lib/clusterNames";
-import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
-import { addPicked, back, newPapers, openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
+import { EXCLUDED, HIDDEN, idsOf, pointColor, rowsOf, type Model } from "../lib/model";
+import { cut } from "../lib/ui";
+import { addPicked, back, newPapers, openCluster, openPaper, showAll, togglePicked, useModel, useStore } from "../store";
 import { T, fmt } from "../text";
+import { popupOpen } from "./Menu";
 
-// Marks papers new in this bundle: a star, as a dot looks like one more paper. Radius 6.5, centered at 0, 0.
+// Marks papers in the Zotero inbox as new: a star, as a dot looks like one more paper. Radius 6.5, centered at 0, 0.
 const STAR = "M" + Array.from({ length: 10 }, (_, k) => {
   const r = k % 2 ? 2.8 : 6.5, a = (k * Math.PI) / 5;
   return `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
 }).join("L") + "Z";
+const STAR_PATH = new Path2D(STAR);
 const TITLE_LIMIT = 120;   // paper titles appear once at most this many papers are in view
 const SHADE_ALPHA = 0.2;
 const DIM_ALPHA = 0.12;
@@ -51,7 +54,7 @@ export function MapView() {
   }, [m, st.gravity]);
   const matches = useMemo(() => {
     if (!m || !st.results?.length) return null;  // no matches leaves the map as it is
-    return new Set(st.results.flatMap(r => { const i = m.F.row.get(r.id); return i === undefined ? [] : [i]; }));
+    return new Set(rowsOf(m.F, st.results.map(r => r.id)));
   }, [m, st.results]);
 
   // Everything the drawing and the event handlers read, kept current on every render.
@@ -223,15 +226,14 @@ export function MapView() {
       // New papers (the Zotero inbox): a star at the upper right, so it combines with every ring and coloring.
       if (st.markNew) {
         ctx.fillStyle = css("--new"); ctx.strokeStyle = bg; ctx.lineWidth = 3; ctx.lineJoin = "round";
-        const star = new Path2D(STAR);
         for (const i of visible) {
           if (!st.inbox.ids.has(m.F.ids[i])) continue;
           const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
-          ctx.save(); ctx.translate(sx + r, sy - r); ctx.stroke(star); ctx.fill(star); ctx.restore();
+          ctx.save(); ctx.translate(sx + r, sy - r); ctx.stroke(STAR_PATH); ctx.fill(STAR_PATH); ctx.restore();
         }
       }
       // Selected papers: an outer ring of their own color.
-      const picked = new Set(st.picked.flatMap(id => { const i = m.F.row.get(id); return i !== undefined && m.labels[i] >= -1 ? [i] : []; }));
+      const picked = new Set(rowsOf(m.F, st.picked).filter(i => m.labels[i] >= -1));
       if (picked.size) {
         const pick = css("--pick");
         picked.forEach(i => ring(i, r + (marked?.has(m.F.ids[i]) && proj?.has(m.F.ids[i]) ? 7.5 : 5.5), pick, 2));
@@ -261,8 +263,7 @@ export function MapView() {
         let x = 0, y = 0;
         c.members.forEach(i => { x += pos[2 * i]; y += pos[2 * i + 1]; });
         const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
-        const name = llmName(m, c) ?? c.short;  // st.llmNames re-renders the map when names arrive
-        const text = name.length > 34 ? name.slice(0, 32) + "…" : name;
+        const text = cut(llmName(m, c) ?? c.short, 34);  // st.llmNames re-renders the map when names arrive
         const w = ctx.measureText(text).width + 22, box = [sx - w / 2, sy - 10, sx + w / 2, sy + 10];
         if (!free(box)) continue;
         taken.push(box);
@@ -284,7 +285,7 @@ export function MapView() {
         ctx.font = "11.5px Inter, system-ui, sans-serif";
         for (const i of titled) {
           const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
-          const t = live.current.st.D!.papers[m.F.ids[i]].title, label = t.length > 48 ? t.slice(0, 46) + "…" : t;
+          const label = cut(st.D!.papers[m.F.ids[i]].title, 48);
           const w = ctx.measureText(label).width, box = [sx + r + 4, sy - 7, sx + r + 4 + w, sy + 7];
           if (!free(box)) continue;
           taken.push(box);
@@ -364,7 +365,7 @@ export function MapView() {
       pointers.set(e.pointerId, local(e));
       if (pointers.size === 1) {
         // This press also closes an open menu or explanation; then that is all the click does on the empty map.
-        drag = { moved: false, x0: e.clientX, y0: e.clientY, closes: !!document.querySelector(".types-pop, .help-pop") };
+        drag = { moved: false, x0: e.clientX, y0: e.clientY, closes: popupOpen() };
         const [x, y] = local(e);
         S.lasso = e.shiftKey && e.button === 0 ? [x, y, x, y] : null;
       } else if (pointers.size === 2) { S.lasso = null; pinch = spread(); if (drag) drag.moved = true; }
@@ -409,7 +410,7 @@ export function MapView() {
         const [mx, my] = local(e), { m } = live.current, add = e.metaKey || e.ctrlKey;  // Cmd/Ctrl+click selects
         const label = labelAt(mx, my);
         if (label >= 0 && m) {
-          if (add) togglePickedMany(m.clusters.find(c => c.k === label)!.members.map(i => m.F.ids[i]));
+          if (add) togglePicked(...idsOf(m.F, m.clusters[label].members));
           else openCluster(label);
         } else {
           const i = nearest(mx, my, e.pointerType === "mouse" ? 10 : 18);
@@ -450,30 +451,18 @@ export function MapView() {
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
     const scheme = matchMedia("(prefers-color-scheme: dark)");
-    scheme.addEventListener("change", draw);
-    canvas.addEventListener("pointerdown", down);
-    canvas.addEventListener("pointermove", move);
-    canvas.addEventListener("pointerup", up);
-    canvas.addEventListener("pointercancel", up);
-    canvas.addEventListener("pointerleave", leave);
-    canvas.addEventListener("wheel", wheel, { passive: false });
-    canvas.addEventListener("dblclick", dblclick);
-    canvas.addEventListener("contextmenu", menu);
-    canvas.addEventListener("mousedown", press);
-    return () => {
-      clearTimeout(upTimer);
-      ro.disconnect();
-      scheme.removeEventListener("change", draw);
-      canvas.removeEventListener("pointerdown", down);
-      canvas.removeEventListener("pointermove", move);
-      canvas.removeEventListener("pointerup", up);
-      canvas.removeEventListener("pointercancel", up);
-      canvas.removeEventListener("pointerleave", leave);
-      canvas.removeEventListener("wheel", wheel);
-      canvas.removeEventListener("dblclick", dblclick);
-      canvas.removeEventListener("contextmenu", menu);
-      canvas.removeEventListener("mousedown", press);
-    };
+    const off = new AbortController(), { signal } = off;  // ends every listener below
+    scheme.addEventListener("change", draw, { signal });
+    canvas.addEventListener("pointerdown", down, { signal });
+    canvas.addEventListener("pointermove", move, { signal });
+    canvas.addEventListener("pointerup", up, { signal });
+    canvas.addEventListener("pointercancel", up, { signal });
+    canvas.addEventListener("pointerleave", leave, { signal });
+    canvas.addEventListener("wheel", wheel, { signal, passive: false });
+    canvas.addEventListener("dblclick", dblclick, { signal });
+    canvas.addEventListener("contextmenu", menu, { signal });
+    canvas.addEventListener("mousedown", press, { signal });
+    return () => { off.abort(); ro.disconnect(); clearTimeout(upTimer); };
   }, []);
 
   useEffect(() => { R.current.draw(); });
@@ -481,7 +470,7 @@ export function MapView() {
   useEffect(() => {
     const { m } = live.current;
     if (!m) return;
-    const rows = st.view.ids?.flatMap(id => { const i = m.F.row.get(id); return i === undefined ? [] : [i]; }) ?? null;
+    const rows = st.view.ids && rowsOf(m.F, st.view.ids);
     // A new facet has a new layout: jump to it, since gliding from the old view would move every point across the screen.
     const animate = fitFor.current === null || fitFor.current === m.F;
     fitFor.current = m.F;

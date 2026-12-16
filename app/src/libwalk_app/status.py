@@ -131,13 +131,13 @@ def duplicates(papers: dict[str, dict], goal: np.ndarray | None, row: dict[str, 
     return sorted(out, key=lambda g: papers[g["ids"][0]]["title"].lower())
 
 
-_cache: dict = {"at": 0.0, "value": None}
+_cache: dict = {"at": 0.0, "papers": None, "value": None}
 
 
 def status(papers: dict[str, dict], goal: np.ndarray | None, row: dict[str, int], fresh: bool = False) -> dict:
-    """The status page's data, recomputed at most every 30 seconds unless `fresh`."""
-    if fresh or not _cache["value"] or time.time() - _cache["at"] > 30:
+    """The status page's data, recomputed at most every 30 seconds unless `fresh` or for another library."""
+    if fresh or _cache["papers"] is not papers or time.time() - _cache["at"] > 30:
         pipeline = bundle.read_json(bundle.STATUS) or {
             "available": False, "reason": "The bundle has no pipeline status: build one with lw bundle (or lw push one here)."}
-        _cache.update(at=time.time(), value={**pipeline, "duplicates": duplicates(papers, goal, row)})
+        _cache.update(at=time.time(), papers=papers, value={**pipeline, "duplicates": duplicates(papers, goal, row)})
     return _cache["value"]

@@ -1,20 +1,22 @@
+// What the app shows and what one can do with it: the state (zustand) and the actions that change it. Zotero's lists and
+// inbox are in zotero.ts, the assistant's conversation in assistant/chat.ts.
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import {
-  addToList, ApiError, createList, fetchLists, inboxItems, listItems, saveClusters, semanticSearch, unexpectedNeighbours, type Data,
-  type ListKind, type Pair, type PaperList,
-} from "./api";
+import { ApiError, saveClusters, semanticSearch, unexpectedNeighbours, type Data, type ListKind, type Pair, type PaperList } from "./api";
+import { fnv } from "./lib/hash";
 import { buildLabels, type Labels } from "./lib/labels";
-import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
+import { computeModel, HIDDEN, idsOf, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
 import { keywordSearch, semanticHits, type Hit } from "./lib/search";
+import { paperId } from "./lib/slug";
+import { loadJson, saveJson } from "./lib/storage";
 import { type FilterKey, type Filters, type Group } from "./lib/topics";
-import { T, fmt } from "./text";
+import { narrow } from "./lib/ui";
+import { T, fmt, plural } from "./text";
 
 export type Query =
   | { kind: "words" | "meaning"; q: string }
   | { kind: "similar"; paper: string }
   | { kind: "list"; ids: string[]; note: string; own?: boolean };  // papers put on the map by the assistant, or (own) by the app; kept across facets
-export type Result = Hit;
 /** Asks the map to show these papers (null: the open group) */
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
 export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the legend shows while coloring)
@@ -23,7 +25,7 @@ export type FoldId = "clusters" | "results" | "legend" | "picked" | "hints";
 /** The highlighted project or bookmark list; ids: its papers here, null while loading */
 export type ActiveList = PaperList & { ids: Set<string> | null };
 export const LIST_KINDS: ListKind[] = ["project", "bookmark"];
-/** The map, the topic tree with a plain list of papers, the editor of the topic tree, or the library's status */
+/** The map, the topic tree with a list of papers, or the library's status */
 export type Page = "map" | "topics" | "status";
 
 type State = {
@@ -45,7 +47,7 @@ type State = {
   selected: string | null; partner: string | null; dialog: boolean;  // the open paper
   picked: string[];  // papers the user selected (Cmd/Ctrl+click), for the assistant; remembered in this browser
   // search
-  query: Query; results: Result[] | null; searchNote: string; expand: boolean; topK: number;
+  query: Query; results: Hit[] | null; searchNote: string; expand: boolean; topK: number;
   bridges: Pair[] | null; bridgesNote: string;
   panels: Record<Panel, boolean>;
   folded: Partial<Record<FoldId, boolean>>;  // remembered in this browser
@@ -54,31 +56,15 @@ type State = {
   // LLM names of flat clusters by membership (lib/clusterNames.ts), and whether the server's LLM answers
   llmNames: Record<string, string>; llmUnnamed: Record<string, true>;  // the second: not in the server's cache either
   naming: { busy: boolean; note: string };  // the LLM naming groups (the assistant's choice), and how the last try went
-  // Your lists in Zotero (collections under zotero.projects_root and bookmarks_root), and the highlighted one of each kind
-  lists: Record<ListKind, { available: boolean; reason: string; root: string; list: PaperList[] }>;
+  // Your lists in Zotero (zotero.ts; collections under zotero.projects_root and bookmarks_root), and the highlighted ones
+  lists: Record<ListKind, { loaded: boolean; reason: string; list: PaperList[] }>;  // reason: why there are none to pick
   project: ActiveList | null; bookmark: ActiveList | null;
   // Papers of zotero.inbox_collection, marked as new: `ids` papers, `items` Zotero items (some may have no paper here)
   inbox: { name: string; reason: string; ids: Set<string>; items: string[] };
   markNew: boolean;  // a star on the map at them
 };
 
-const FOLD_KEY = "folded-panels";
-function storedFolds(): Partial<Record<FoldId, boolean>> {
-  try { const v = JSON.parse(localStorage.getItem(FOLD_KEY) ?? "null"); if (v && typeof v === "object") return v; } catch { /* no storage */ }
-  return {};
-}
-
-const PICKS_KEY = "picked-papers";
-function storedPicks(): string[] {
-  try { const v = JSON.parse(localStorage.getItem(PICKS_KEY) ?? "null"); if (Array.isArray(v)) return v.map(String); } catch { /* no storage */ }
-  return [];
-}
-
-const TYPES_KEY = "hidden-item-types";
-function storedHiddenTypes(): string[] {
-  try { const v = JSON.parse(localStorage.getItem(TYPES_KEY) ?? "null"); if (Array.isArray(v)) return v; } catch { /* no storage */ }
-  return ["book"];  // books are long and broad, so they start hidden
-}
+const FOLD_KEY = "folded-panels", PICKS_KEY = "picked-papers", TYPES_KEY = "hidden-item-types";  // in this browser
 
 export const DEFAULT_LEVELS: string[] = [];  // drill-down splits by the facet's own clusters until levels are added
 
@@ -87,17 +73,17 @@ const initial: State = {
   topicQuery: { kind: "words", q: "", target: "all" }, topicHits: null, topicNote: "", topicK: 50,
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
-  colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: storedHiddenTypes(),
-  selected: null, partner: null, dialog: false, picked: storedPicks(),
+  colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: loadJson(TYPES_KEY, ["book"]),  // books are long and broad, so they start hidden
+  selected: null, partner: null, dialog: false, picked: loadJson<string[]>(PICKS_KEY, []),
   query: { kind: "meaning", q: "" }, results: null, searchNote: "", expand: true, topK: 20,
   bridges: null, bridgesNote: "",
   // On a phone the cluster list would cover half the map, so it starts closed there.
-  panels: { clusters: typeof window === "undefined" || window.innerWidth >= 760, neighbours: false, results: false },
-  folded: storedFolds(),
+  panels: { clusters: !narrow(), neighbours: false, results: false },
+  folded: loadJson(FOLD_KEY, {}),
   view: { seq: 0, ids: null },
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, naming: { busy: false, note: "" },
-  lists: { project: { available: false, reason: "", root: "", list: [] }, bookmark: { available: false, reason: "", root: "", list: [] } },
+  lists: { project: { loaded: false, reason: "", list: [] }, bookmark: { loaded: false, reason: "", list: [] } },
   project: null, bookmark: null, inbox: { name: "", reason: "", ids: new Set(), items: [] }, markNew: true,
 };
 
@@ -137,6 +123,7 @@ export function setTopicQuery(patch: Partial<TopicQuery> & { topicK?: number }) 
   const { topicK, ...q } = patch;
   set(s => ({ topicQuery: { ...s.topicQuery, ...q }, topicK: topicK ?? s.topicK }));  // the Topics page runs the search
 }
+export const TOP_KS = [20, 50, 100, 200];  // how many hits of a semantic search the list can keep
 let topicSeq = 0;
 export async function runTopicSearch() {
   const s = get(), Q = s.topicQuery, seq = ++topicSeq;
@@ -155,8 +142,13 @@ export async function runTopicSearch() {
       topicNote: r.query && r.query !== Q.q ? fmt(T.notes.searched_for, { query: r.query }) : "" });
   } catch (e) {
     if (seq !== topicSeq) return;
-    set({ topicHits: null, topicNote: e instanceof ApiError && e.status === 503 ? T.notes.model_loading : T.notes.search_failed });
+    set({ topicHits: null, topicNote: searchError(e) });
   }
+}
+/** Why a semantic search gave nothing, for the user. */
+function searchError(e: unknown) {
+  const status = e instanceof ApiError ? e.status : 0;
+  return status === 503 ? T.notes.model_loading : status === 404 ? T.notes.no_summary : T.notes.search_failed;
 }
 
 export function showMapPage() {
@@ -169,15 +161,10 @@ const showPapers = (ids: string[], closeUp = false) => set(s => ({ view: { seq: 
 
 // ---------- distance cuts remembered in this browser: the whole map's per facet, and each opened group's ----------
 const CUTS_KEY = "group-cuts", MAX_CUTS = 300;
-let groupCuts: Record<string, number> = {};  // by groupCutKey, oldest first
-try { groupCuts = JSON.parse(localStorage.getItem(CUTS_KEY) ?? "{}") ?? {}; } catch { /* no storage */ }
+const groupCuts = loadJson<Record<string, number>>(CUTS_KEY, {});  // by groupCutKey, oldest first
 /** A group by its facet and papers (rows of the facet), so it is found again however it was reached; null: the whole map. */
-function groupCutKey(facet: string, members: number[] | null) {
-  if (!members) return `${facet}:all`;
-  let h = 2166136261;
-  for (const i of [...members].sort((a, b) => a - b)) { h ^= i; h = Math.imul(h, 16777619); }
-  return `${facet}:${members.length}:${(h >>> 0).toString(16)}`;
-}
+const groupCutKey = (facet: string, members: number[] | null) =>
+  members ? `${facet}:${members.length}:${fnv([...members].sort((a, b) => a - b))}` : `${facet}:all`;
 function rememberCut(s: State, threshold: number | null) {
   if (s.mode !== "flat") return;
   const key = groupCutKey(s.facet, s.path.at(-1)?.members ?? null);
@@ -185,7 +172,7 @@ function rememberCut(s: State, threshold: number | null) {
   if (threshold !== null) groupCuts[key] = threshold;
   const keys = Object.keys(groupCuts);
   keys.slice(0, Math.max(0, keys.length - MAX_CUTS)).forEach(k => delete groupCuts[k]);
-  try { localStorage.setItem(CUTS_KEY, JSON.stringify(groupCuts)); } catch { /* no storage: kept until the page reloads */ }
+  saveJson(CUTS_KEY, groupCuts);
 }
 
 /** The distance last set for the facet's whole map (members null) or for one of its groups; null: the default. */
@@ -196,121 +183,30 @@ const closeGroups = (s: State) => ({ path: [] as Crumb[], threshold: s.path[0]?.
 
 // ---------- actions ----------
 export function init(D: Data) {
-  const facet = D.facet_order.find(f => D.facets[f])!;
+  const facet = D.facet_order[0];
   set(s => ({ D, L: buildLabels(D), facet, threshold: savedCut(facet, null), picked: s.picked.filter(id => D.papers[id]) }));
   showOpenGroup();
-  loadLists();
-  watchInbox();
 }
 
 // ---------- the selection: papers picked with Cmd/Ctrl+click or Shift+drag, to add to a list or ask the assistant about ----------
 function setPicked(picked: string[]) {
-  try { localStorage.setItem(PICKS_KEY, JSON.stringify(picked)); } catch { /* no storage */ }
+  const more = picked.length > get().picked.length;
+  saveJson(PICKS_KEY, picked);
   set({ picked });
-}
-/** Select a paper, or drop it from the selection. */
-export const togglePicked = (id: string) => {
-  const now = get().picked;
-  setPicked(now.includes(id) ? now.filter(x => x !== id) : [...now, id]);
-  if (!now.includes(id) && get().folded.picked) toggleFold("picked", false);
-};
-/** Select all of these papers, or, if all are selected already, drop them. */
-export function togglePickedMany(ids: string[]) {
-  const now = get().picked, all = ids.every(id => now.includes(id));
-  setPicked(all ? now.filter(x => !ids.includes(x)) : [...now, ...ids.filter(id => !now.includes(id))]);
+  if (more && get().folded.picked) toggleFold("picked", false);
 }
 /** Add these papers to the selection (a box drawn on the map). */
-export function addPicked(ids: string[]) {
-  if (!ids.length) return;
-  setPicked([...new Set([...get().picked, ...ids])]);
-  if (get().folded.picked) toggleFold("picked", false);
+export const addPicked = (ids: string[]) => { if (ids.length) setPicked([...new Set([...get().picked, ...ids])]); };
+/** Select all of these papers (one, or a group's), or, if all are selected already, drop them. */
+export function togglePicked(...ids: string[]) {
+  const now = new Set(get().picked);
+  if (ids.every(id => now.has(id))) setPicked([...now].filter(id => !ids.includes(id))); else addPicked(ids);
 }
 export const clearPicked = () => setPicked([]);
 export const showPicked = () => showPapers(get().picked);
 /** A click on a paper in a list or on the map: with Cmd or Ctrl it selects the paper, otherwise opens it. */
 export function clickPaper(e: { metaKey: boolean; ctrlKey: boolean }, id: string, open: () => void) {
   if (e.metaKey || e.ctrlKey) togglePicked(id); else open();
-}
-
-// ---------- new papers: what the Zotero inbox collection holds now ----------
-const INBOX_EVERY = 15_000;  // ms between looks while the page is on screen
-
-async function loadInbox() {
-  const D = get().D;
-  if (!D || document.hidden) return;
-  try {
-    const r = await inboxItems(), now = get().inbox, reason = r.reason ?? "";
-    if (r.name === now.name && reason === now.reason && r.items.join() === now.items.join()) return;  // nothing to redraw
-    const keys = new Set(r.items);
-    const ids = new Set(Object.keys(D.papers).filter(id => keys.has(D.papers[id].zotero_key)));
-    set({ inbox: { name: r.name, reason, ids, items: r.items } });
-  } catch { /* the server or Zotero is out of reach: the marks stay as they were */ }
-}
-let watching = false;
-/** Keeps the marks in step with Zotero: at once when the page comes back on screen, else every few seconds. */
-function watchInbox() {
-  loadInbox();
-  if (watching) return;
-  watching = true;
-  setInterval(loadInbox, INBOX_EVERY);
-  document.addEventListener("visibilitychange", loadInbox);
-  window.addEventListener("focus", loadInbox);
-}
-
-// ---------- your lists in Zotero: paper projects and bookmarks ----------
-const LIST_KEYS: Record<ListKind, string> = { project: "highlight-project", bookmark: "highlight-bookmark" };  // per browser
-const setActive = (kind: ListKind, active: ActiveList | null) => set(kind === "project" ? { project: active } : { bookmark: active });
-
-/** The lists of both kinds; reselects the ones this browser had highlighted. */
-export const loadLists = () => Promise.all(LIST_KINDS.map(async kind => {
-  const put = (x: State["lists"][ListKind]) => set(s => ({ lists: { ...s.lists, [kind]: x } }));
-  try {
-    const r = await fetchLists(kind);
-    put({ available: r.available, reason: r.reason ?? "", root: r.root, list: r.lists });
-    let saved: string | null = null;
-    try { saved = localStorage.getItem(LIST_KEYS[kind]); } catch { /* no storage */ }
-    if (saved && r.lists.some(x => x.key === saved)) await selectList(kind, saved);
-  } catch {
-    put({ available: false, reason: T.notes.no_answer, root: "", list: [] });
-  }
-}));
-
-/** Highlight a list's papers (null: none); remembered in this browser. */
-export async function selectList(kind: ListKind, key: string | null) {
-  try { if (key) localStorage.setItem(LIST_KEYS[kind], key); else localStorage.removeItem(LIST_KEYS[kind]); } catch { /* no storage */ }
-  const x = get().lists[kind].list.find(x => x.key === key);
-  if (!x) { setActive(kind, null); return; }
-  setActive(kind, { ...x, ids: null });
-  try {
-    const { items } = await listItems(kind, x.key);
-    if (get()[kind]?.key === x.key) setActive(kind, { ...x, ids: papersOf(items) });
-  } catch { /* its papers stay unmarked; Reload in the menu asks again */ }
-}
-
-/** The papers here of these Zotero items: every attachment of an item. */
-function papersOf(items: string[]) {
-  const keys = new Set(items), D = get().D!;
-  return new Set(Object.keys(D.papers).filter(id => keys.has(D.papers[id].zotero_key)));
-}
-
-/** Add papers to the highlighted list of a kind in Zotero; how many are in it now and how many are not. */
-export async function addPapers(kind: ListKind, papers: string[]): Promise<{ added: number; failed: number }> {
-  const x = get()[kind];
-  if (!x) return { added: 0, failed: papers.length };
-  const inside = papersOf((await addToList(kind, x.key, papers)).items), now = get()[kind];
-  if (now?.key === x.key && now.ids) setActive(kind, { ...now, ids: new Set([...now.ids, ...inside]) });
-  const added = papers.filter(id => inside.has(id)).length;
-  return { added, failed: papers.length - added };
-}
-
-/** Make a new bookmark list in Zotero and highlight it. */
-export async function newBookmarkList(name: string) {
-  const made = await createList(name), b = get().lists.bookmark;
-  if (!b.list.some(x => x.key === made.key)) {
-    const list = [...b.list, made].sort((p, q) => p.name.localeCompare(q.name));
-    set(s => ({ lists: { ...s.lists, bookmark: { ...b, list } } }));
-  }
-  await selectList("bookmark", made.key);
 }
 
 export function setFacet(facet: string) {
@@ -321,7 +217,7 @@ export function setFacet(facet: string) {
     facet, path: [], focus: -1, legendCat: null, partner: null, bridges: null, bridgesNote: "",
     colorBy: s.colorBy === facet ? "" : s.colorBy, threshold: savedCut(facet, null),
   });
-  if (s.query.kind !== "words") runSearch(); else refreshWordSearch();
+  runSearch();
   showOpenGroup();
 }
 
@@ -339,14 +235,22 @@ export function setLevels(levels: string[]) {
 /** Show or hide papers of one item type everywhere; remembered in this browser. */
 export function toggleType(key: string) {
   const s = get(), hiddenTypes = s.hiddenTypes.includes(key) ? s.hiddenTypes.filter(t => t !== key) : [...s.hiddenTypes, key];
-  try { localStorage.setItem(TYPES_KEY, JSON.stringify(hiddenTypes)); } catch { /* no storage */ }
+  saveJson(TYPES_KEY, hiddenTypes);
   set({ hiddenTypes, ...closeGroups(s), focus: -1, legendCat: null });
-  if (s.query.kind === "words") refreshWordSearch(); else runSearch();
+  runSearch();
   showOpenGroup();
 }
+/** The names of the hidden item types, in lower case for a sentence. */
+export const hiddenTypeNames = (s: State = get()) =>
+  (s.D?.types ?? []).filter(t => s.hiddenTypes.includes(t.key)).map(t => t.name.toLowerCase());
 /** The papers marked as new, without hidden item types. */
 export const newPapers = (s: State = get()) => [...s.inbox.ids].filter(id => isShown(id, s));
-export const isShown = (id: string, s: State = get()) => !!s.D && !s.hiddenTypes.includes(s.D.papers[id].type_group);
+/** Whether the app shows a paper: its item type is not hidden, and it was there when the page loaded (the server may
+ * have a newer library by now). */
+export function isShown(id: string, s: State = get()) {
+  const p = s.D?.papers[id];
+  return !!p && !s.hiddenTypes.includes(p.type_group);
+}
 
 export function setSetting(patch: Partial<Pick<State, "perLevel" | "minSize" | "threshold" | "gravity" | "expand" | "topK">>) {
   if (patch.threshold !== undefined) rememberCut(get(), patch.threshold);
@@ -360,7 +264,7 @@ export function openCluster(k: number) {
   if (s.mode === "flat") {
     const focus = s.focus === k ? -1 : k;
     set({ focus });
-    if (focus < 0) showOpenGroup(); else showPapers(m.clusters[k].members.map(i => m.F.ids[i]));
+    if (focus < 0) showOpenGroup(); else showPapers(idsOf(m.F, m.clusters[k].members));
     return;
   }
   splitCluster(k);
@@ -385,9 +289,12 @@ export function goUp(level: number) {
   set({ path: s.path.slice(0, level), focus: -1, ...(cut !== undefined ? { threshold: cut } : {}) });
   showOpenGroup();
 }
-/** Esc on the map, or a click on its empty part while a group is open or picked out: unfocus, then go up a level, then show everything. */
+/** Esc, or a click on the empty map while a group is open or picked out: on the map unfocus, then go up a level, then
+ * show everything; on the Topics page go up the tree. */
 export function back() {
   const s = get();
+  if (s.page === "topics" && s.topicSel.length) showTopics(s.topicSel.slice(0, -1));
+  if (s.page !== "map") return;
   if (s.focus >= 0) { set({ focus: -1 }); showOpenGroup(); }
   else if (s.path.length) goUp(s.path.length - 1);
   else showOpenGroup();
@@ -404,12 +311,13 @@ export const togglePanel = (p: Panel, open?: boolean) => set(s => ({ panels: { .
 /** Fold a panel to its header, or unfold it; remembered in this browser. */
 export function toggleFold(id: FoldId, folded?: boolean) {
   const next = { ...get().folded, [id]: folded ?? !get().folded[id] };
-  try { localStorage.setItem(FOLD_KEY, JSON.stringify(next)); } catch { /* no storage */ }
+  saveJson(FOLD_KEY, next);
   set({ folded: next });
 }
-const unfoldResults = () => { if (get().folded.results) toggleFold("results", false); };  // new results are shown
 
-/** Select a paper and show its details; opens the whole facet if the paper is outside the open group. */
+/** Show a paper's details, whatever the map shows. */
+export const openDetails = (id: string) => set({ selected: id, partner: null, dialog: true });
+/** Select a paper on the map and show its details; opens the whole facet if the paper is outside the open group. */
 export function openPaper(id: string, opts: { zoom?: boolean; partner?: string | null } = {}) {
   const m = getModel(), s = get();
   if (!m) return;
@@ -419,7 +327,6 @@ export function openPaper(id: string, opts: { zoom?: boolean; partner?: string |
   set({ selected: id, partner: opts.partner ?? null, dialog: true });
   if (opts.zoom) showPapers(opts.partner ? [id, opts.partner] : [id], !opts.partner);
 }
-export const closeDialog = () => set({ dialog: false });
 export function showOnMap(id: string) {
   set({ dialog: false, selected: id, page: "map" });
   const m = getModel();
@@ -431,19 +338,14 @@ export function showOnMap(id: string) {
 /** A list of papers from the assistant, or (own) from the app itself: shown like search results and circled on the map. Takes attachment or Zotero item keys. */
 export function showPaperList(ids: string[], note: string, own = false) {
   const s = get(), m = getModel();
-  if (!s.D || !m) return { shown: 0, missing: ids };
-  const byItem = new Map<string, string>();
-  for (const [id, p] of Object.entries(s.D.papers)) if (!byItem.has(p.zotero_key)) byItem.set(p.zotero_key, id);
-  const known = [...new Set(ids.flatMap(raw => { const id = s.D!.papers[raw] ? raw : byItem.get(raw); return id ? [id] : []; }))];
+  if (!s.D || !m) return;
+  const D = s.D, known = [...new Set(ids.flatMap(raw => paperId(D, raw) ?? []))];
   const found = known.filter(id => m.F.row.has(id) && isShown(id, s));
-  const missing = ids.filter(raw => !found.includes(raw) && !found.includes(byItem.get(raw) ?? ""));
   searchSeq++;
   if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ ...closeGroups(s), focus: -1 });
-  set(st => ({ page: "map", query: { kind: "list", ids: known, note, own }, panels: { ...st.panels, results: true, clusters: st.panels.clusters && !narrow() } }));
-  unfoldResults();
+  showResults({ page: "map", query: { kind: "list", ids: known, note, own } });
   refreshList();
   if (found.length) showPapers(found);
-  return { shown: found.length, missing };
 }
 
 // ---------- search ----------
@@ -452,7 +354,7 @@ function refreshWordSearch() {
   const s = get(), q = s.query.kind === "words" ? s.query.q.trim().toLowerCase() : "";
   if (!s.D || !q) { set({ results: null, searchNote: "" }); return; }
   const results = keywordSearch(s.D, s.D.facets[s.facet].ids.filter(id => isShown(id, s)), q);
-  set({ results, searchNote: `${results.length} papers match` });
+  set({ results, searchNote: fmt(T.notes.matching, { n: results.length, papers: plural(results.length, T.word.paper) }) });
 }
 
 /** The assistant's list, restricted to the papers on this facet's map. */
@@ -462,17 +364,20 @@ function refreshList() {
   const F = s.D.facets[s.facet];
   const results = Q.ids.filter(id => F.row.has(id) && isShown(id, s)).map(id => ({ id, score: null, why: [] }));
   const off = Q.ids.length - results.length;
-  set({ results, searchNote: Q.note + (off ? ` (${off} of ${Q.ids.length} not on this map)` : "") });
+  set({ results, searchNote: Q.note + (off ? fmt(T.notes.off_map, { off, n: Q.ids.length }) : "") });
 }
 
-const narrow = () => window.innerWidth < 760;
-
+/** Search results are shown: their panel opens, on a phone in place of the cluster list. */
+const showResults = (patch: Partial<State>) => {
+  set(s => ({ ...patch, panels: { ...s.panels, results: true, clusters: s.panels.clusters && !narrow() } }));
+  if (get().folded.results) toggleFold("results", false);
+};
 export function setQuery(query: Query) {
-  set(s => ({ query, panels: { ...s.panels, results: true, clusters: s.panels.clusters && !narrow() } }));
-  unfoldResults();
+  showResults({ query });
   runSearch();
 }
 
+/** Search again, e.g. for another facet or after hiding an item type. */
 export async function runSearch() {
   const s = get(), Q = s.query, seq = ++searchSeq;
   if (Q.kind === "words") { refreshWordSearch(); return; }
@@ -488,9 +393,7 @@ export async function runSearch() {
     set({ results, searchNote: r.query && Q.kind === "meaning" && r.query !== Q.q ? fmt(T.notes.searched_facet_for, { facet: name, query: r.query }) : fmt(T.notes.closest_by, { facet: name }) });
   } catch (e) {
     if (seq !== searchSeq) return;
-    const status = e instanceof ApiError ? e.status : 0;
-    set({ results: null, searchNote: status === 503 ? T.notes.model_loading
-      : status === 404 ? T.notes.no_summary : T.notes.search_failed });
+    set({ results: null, searchNote: searchError(e) });
   }
 }
 

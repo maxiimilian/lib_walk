@@ -1,14 +1,17 @@
 // The bar above the map: page, facet, search, your collections, item types, and the assistant.
 import { useShallow } from "zustand/react/shallow";
 import { setAssistantOpen, useChat } from "../assistant/chat";
-import { TARGET_NAMES } from "../api";
-import { setFacet, setQuery, setTopicQuery, showMapPage, showStatus, showTopics, useStore } from "../store";
+import { searchTargets, targetName } from "../api";
+import { setFacet, setQuery, setTopicQuery, showMapPage, showStatus, showTopics, useStore, type Page } from "../store";
 import { T, rich } from "../text";
 import { CollectionsMenu } from "./CollectionsMenu";
 import { Help } from "./Help";
 import { SearchBox } from "./SearchBox";
+import { Seg } from "./Seg";
 import { TypesMenu } from "./TypesMenu";
 
+const PAGES: [Page, string][] = [["map", T.topbar.pages.map], ["topics", T.topbar.pages.topics], ["status", T.topbar.pages.status]];
+const SHOW: Record<Page, () => void> = { map: showMapPage, topics: () => showTopics(), status: showStatus };
 const PLACEHOLDER = { words: T.search.placeholder_words, meaning: T.search.placeholder_meaning };
 const SEARCH_PARTS = { hybrid: T.search.hybrid_help, keyword: T.search.keyword_help };
 
@@ -24,12 +27,11 @@ function MapSearch() {
 /** The Topics page's search: keyword by default; semantic ranks by a facet, what papers contribute, or all. */
 function TopicsSearch() {
   const s = useStore(useShallow(s => ({ D: s.D!, query: s.topicQuery })));
-  const targets = [...s.D.facet_order.filter(f => s.D.facets[f]), "contribution", "all"];
   return (
     <SearchBox kind={s.query.kind} q={s.query.q} onSearch={(kind, q) => setTopicQuery({ kind, q })} placeholder={PLACEHOLDER} help={rich(T.search.topics_help, SEARCH_PARTS)}>
       {s.query.kind === "meaning" && (
         <select className="search-target" value={s.query.target} onChange={e => setTopicQuery({ target: e.target.value })} aria-label={T.search.search_in}>
-          {targets.map(t => <option key={t} value={t}>{s.D.facet_names[t] ?? TARGET_NAMES[t]}</option>)}
+          {searchTargets(s.D).map(t => <option key={t} value={t}>{targetName(s.D, t)}</option>)}
         </select>
       )}
     </SearchBox>
@@ -41,29 +43,15 @@ export function TopBar() {
   const assistant = useChat(s => s.open);
   if (!s.D) return null;
   const D = s.D;
-  const facets = D.facet_order.filter(f => D.facets[f]);
   return (
     <header className="topbar">
       <div className="brand">{T.topbar.brand}</div>
 
-      <div className="seg" role="radiogroup" aria-label={T.topbar.view}>
-        <button role="radio" aria-checked={s.page === "map"} className={s.page === "map" ? "on" : ""}
-          onClick={() => s.page !== "map" && showMapPage()}>{T.topbar.pages.map}</button>
-        <button role="radio" aria-checked={s.page === "topics"} className={s.page === "topics" ? "on" : ""}
-          onClick={() => s.page !== "topics" && showTopics()}>{T.topbar.pages.topics}</button>
-        <button role="radio" aria-checked={s.page === "status"} className={s.page === "status" ? "on" : ""}
-          onClick={() => s.page !== "status" && showStatus()}>{T.topbar.pages.status}</button>
-      </div>
+      <Seg label={T.topbar.view} options={PAGES} value={s.page} onChange={p => { if (p !== s.page) SHOW[p](); }} />
 
       {s.page === "map" && <>
         <div className="group facets">
-          <div className="seg" role="radiogroup" aria-label={T.topbar.facet}>
-            {facets.map(f => (
-              <button key={f} role="radio" aria-checked={s.facet === f} className={s.facet === f ? "on" : ""} onClick={() => setFacet(f)}>
-                {D.facet_names[f]}
-              </button>
-            ))}
-          </div>
+          <Seg label={T.topbar.facet} options={D.facet_order.map(f => [f, D.facet_names[f]] as const)} value={s.facet} onChange={setFacet} />
           <Help>{rich(T.topbar.facet_help)}</Help>
         </div>
 

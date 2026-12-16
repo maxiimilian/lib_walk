@@ -2,7 +2,7 @@
 
 import pytest
 
-from libwalk_app import paper_lists
+from libwalk_app import paper_lists, zotero_live
 
 
 def coll(key, name, parent=False):
@@ -29,14 +29,14 @@ def zotero(monkeypatch):
     api = paper_lists.zotero_api
     monkeypatch.setattr(api, "api_key", lambda: "test")
     monkeypatch.setattr(api, "collections", lambda: fake["colls"])
-    monkeypatch.setattr(api, "collection_item_keys", lambda k: [i for i, cs in fake["items"].items() if k in cs])
+    monkeypatch.setattr(zotero_live, "item_keys", lambda k: ([i for i, cs in fake["items"].items() if k in cs], "1"))
     monkeypatch.setattr(api, "items", lambda keys: [{"key": k, "version": 1, "data": {"collections": fake["items"][k]}}
                                                     for k in keys if k in fake["items"]])
     monkeypatch.setattr(api, "set_item_collections", set_item_collections)
     monkeypatch.setattr(api, "create_collections", create_collections)
-    monkeypatch.setattr(paper_lists.cfg.zotero, "projects_root", "PROJECTS")
-    monkeypatch.setattr(paper_lists.cfg.zotero, "bookmarks_root", "BOOKMARKS")
-    monkeypatch.setattr(paper_lists, "_collections", {"at": 0.0, "list": []})
+    monkeypatch.setattr(zotero_live.cfg.zotero, "projects_root", "PROJECTS")
+    monkeypatch.setattr(zotero_live.cfg.zotero, "bookmarks_root", "BOOKMARKS")
+    monkeypatch.setattr(zotero_live, "_collections", {"at": 0.0, "list": []})
     return fake
 
 
@@ -51,7 +51,7 @@ def test_items_include_subcollections(zotero):
 
 def test_a_list_must_be_of_its_kind(zotero):
     for kind, key in (("bookmark", "P1"), ("project", "B1"), ("bookmark", "X"), ("bookmark", "B")):
-        with pytest.raises(paper_lists.NoList):
+        with pytest.raises(paper_lists.NoCollection):
             paper_lists.add(kind, key, ["I1"])
     assert zotero["items"]["I1"] == ["X"]
 
@@ -69,14 +69,21 @@ def test_new_bookmark_list(zotero):
     assert paper_lists.create("bookmark", "METHODS")["key"] == "B1"  # the one there is
     with pytest.raises(ValueError):
         paper_lists.create("bookmark", " ")
-    with pytest.raises(paper_lists.NoList):
+    with pytest.raises(paper_lists.NoCollection):
         paper_lists.create("project", "Book")
 
 
 def test_reasons_when_there_are_none(zotero, monkeypatch):
-    monkeypatch.setattr(paper_lists.cfg.zotero, "bookmarks_root", "NOWHERE")
-    with pytest.raises(paper_lists.NoList, match="NOWHERE"):
+    monkeypatch.setattr(zotero_live.cfg.zotero, "bookmarks_root", "NOWHERE")
+    with pytest.raises(paper_lists.NoCollection, match="NOWHERE"):
         paper_lists.lists("bookmark")
-    monkeypatch.setattr(paper_lists.cfg.zotero, "bookmarks_root", "")
-    with pytest.raises(paper_lists.NoList, match="bookmarks_root"):
+    monkeypatch.setattr(zotero_live.cfg.zotero, "bookmarks_root", "")
+    with pytest.raises(paper_lists.NoCollection, match="bookmarks_root"):
         paper_lists.lists("bookmark")
+
+
+def test_reload_sees_a_list_made_in_zotero(zotero):
+    assert len(paper_lists.lists("bookmark")) == 2
+    zotero["colls"] = [*zotero["colls"], coll("B3", "Anisotropy", "B")]
+    assert len(paper_lists.lists("bookmark")) == 2  # the list of collections is kept for a while
+    assert len(paper_lists.lists("bookmark", max_age=0)) == 3

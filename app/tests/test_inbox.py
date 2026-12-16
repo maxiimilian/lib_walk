@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from libwalk_app import inbox
+from libwalk_app import inbox, zotero_live
 
 
 @pytest.fixture
@@ -22,13 +22,15 @@ def api(monkeypatch):
         if headers.get("If-Modified-Since-Version") == version:
             return httpx.Response(304, request=req)
         return httpx.Response(200, text="\n".join(items), headers={"Last-Modified-Version": version}, request=req)
-    monkeypatch.setattr(inbox.httpx, "get", get)
-    monkeypatch.setattr(inbox.zotero_api, "library_id", lambda: "1")
-    monkeypatch.setattr(inbox.zotero_api, "api_key", lambda: "test")
-    monkeypatch.setattr(inbox.cfg.zotero, "inbox_collection", "_INBOX")
+    monkeypatch.setattr(zotero_live.httpx, "get", get)
+    monkeypatch.setattr(zotero_live.zotero_api, "library_id", lambda: "1")
+    monkeypatch.setattr(zotero_live.zotero_api, "api_key", lambda: "test")
+    monkeypatch.setattr(zotero_live.zotero_api, "collections", lambda: fake["colls"])
+    monkeypatch.setattr(zotero_live, "_collections", {"at": 0.0, "list": []})
+    monkeypatch.setattr(zotero_live.cfg.zotero, "inbox_collection", "_INBOX")
     monkeypatch.setattr(inbox, "FRESH", 0)
     monkeypatch.setattr(inbox, "_state", {"at": 0.0, "collection": "", "version": "", "items": []})
-    fake["read"] = lambda: inbox.item_keys(lambda: fake["colls"])
+    fake["read"] = inbox.item_keys
     return fake
 
 
@@ -54,7 +56,7 @@ def test_a_replaced_collection_is_found_again(api):
     assert api["read"]() == ["C"]
     api["data"], api["colls"] = {}, []
     for _ in range(2):
-        with pytest.raises(inbox.NoInbox):
+        with pytest.raises(zotero_live.NoCollection):
             api["read"]()
 
 
@@ -68,9 +70,9 @@ def test_an_outage_is_no_empty_inbox(api):
 
 
 def test_without_a_collection_or_key(api, monkeypatch):
-    monkeypatch.setattr(inbox.zotero_api, "api_key", lambda: "")
-    with pytest.raises(inbox.NoInbox):
+    monkeypatch.setattr(zotero_live.zotero_api, "api_key", lambda: "")
+    with pytest.raises(zotero_live.NoCollection):
         api["read"]()
-    monkeypatch.setattr(inbox.cfg.zotero, "inbox_collection", "")
-    with pytest.raises(inbox.NoInbox):
+    monkeypatch.setattr(zotero_live.cfg.zotero, "inbox_collection", "")
+    with pytest.raises(zotero_live.NoCollection):
         api["read"]()

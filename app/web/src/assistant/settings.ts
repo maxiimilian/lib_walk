@@ -1,7 +1,7 @@
 // The assistant's settings: which of the server's LLMs to chat with (by their names under llms in the server's config,
 // which holds the API keys), for an OpenRouter one another model and the reasoning effort. Remembered in this browser.
-import { T, fmt } from "../text";
-
+import { getJson } from "../api";
+import { loadJson, saveJson, saveText } from "../lib/storage";
 
 export type BackendId = string;
 export type Provider = "local" | "openrouter";
@@ -15,18 +15,13 @@ export type Settings = { backend: BackendId; model: string; effort: Effort };
 const KEY = "assistant-settings";
 
 export function loadSettings(): Settings {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    // Settings of the old assistant, which called the providers from the browser, held API keys: drop them.
-    if (v?.providers) localStorage.removeItem(KEY);
-    else if (v) return { backend: v.backend ?? "", model: v.model ?? "", effort: v.effort ?? "" };
-  } catch { /* no storage */ }
-  return { backend: "", model: "", effort: "" };
+  const none: Settings = { backend: "", model: "", effort: "" }, v = loadJson<Partial<Settings> & { providers?: unknown }>(KEY, none);
+  // Settings of the old assistant, which called the providers from the browser, held API keys: drop them.
+  if (v.providers) { saveText(KEY, null); return none; }
+  return { ...none, ...v };
 }
 
-export function storeSettings(s: Settings) {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* no storage: kept until the page reloads */ }
-}
+export const storeSettings = (s: Settings) => saveJson(KEY, s);
 
 /** The LLM and model the next message (and the group names) go to: the one picked in the settings if the server
  * offers it, else the server's default if it answers, else the first that answers. A choice the server no longer
@@ -39,16 +34,10 @@ export function choice(o: Options | null, s: Settings): { backend: Backend; mode
   return { backend: b, model: b.provider === "openrouter" && s.backend === b.id ? s.model || b.model : b.model };
 }
 
-export async function fetchOptions(): Promise<Options> {
-  const r = await fetch("/api/chat");
-  if (!r.ok) throw new Error(fmt(T.notes.server_status, { status: r.status }));
-  return r.json();
-}
+export const fetchOptions = () => getJson<Options>("/api/chat");
 
 export async function fetchModels(): Promise<ModelInfo[]> {
-  const r = await fetch("/api/chat/models");
-  if (!r.ok) throw new Error(fmt(T.notes.server_status, { status: r.status }));
-  const body: { models: ModelInfo[]; error?: string } = await r.json();
+  const body = await getJson<{ models: ModelInfo[]; error?: string }>("/api/chat/models");
   if (body.error) throw new Error(body.error);
   return body.models;
 }

@@ -82,6 +82,7 @@ search:
 
 clusters:
   title: Clusters
+  open: Clusters {n}
   hide: Hide
   help_drill: Click a group to open it.
   help_flat: Click a group to zoom; Split cuts it again, Paper list lists it.
@@ -167,6 +168,7 @@ topics:
   set_only: "Only "
   set_help: The list and the counts are limited to this map group.
   back_to_map: Back to the map
+  map_group: a group of the map
   show_all: Show all papers
   count: "{n} {papers}"
   tagged_count: ", {n} tagged"
@@ -517,6 +519,8 @@ labels:
 
 notes:
   searching: Searching…
+  matching: "{n} {papers} match"
+  off_map: " ({off} of {n} not on this map)"
   searched_for: "Searched for: {query}"
   searched_facet_for: "{facet}: {query}"
   closest_by: By {facet}
@@ -528,6 +532,7 @@ notes:
   saving: Saving…
   save_failed: Saving failed ({status})
   add_failed: Adding failed ({status})
+  create_failed: Creating failed ({status})
   naming_no_llm: "No LLM answers: pick one under ⚙ in the assistant."
   naming_partial: "{llm} failed on {failed} of {n} groups (structured outputs?)."
   naming_failed: "Naming failed: {error}."
@@ -544,6 +549,7 @@ match:
   method: "method, {role}: {v}"
   dataset: "dataset: {v}"
   term: "term: {v}"
+  closest: closest in {facet}
 
 data:
   type_groups:

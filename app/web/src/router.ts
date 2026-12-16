@@ -10,9 +10,11 @@
 //   /paper/<attachment key>   the details of one paper, over the view it was opened from
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
 // ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
-import { DEFAULT_LEVELS, getModel, savedCut, setColorBy, setFacet, showOpenGroup, useStore } from "./store";
+import { searchTargets } from "./api";
+import { DEFAULT_LEVELS, getModel, openDetails, savedCut, setColorBy, setFacet, showOpenGroup, TOP_KS, useStore } from "./store";
 import type { Crumb, Mode } from "./lib/model";
 import { bySlug, paperId, paperPath, slug } from "./lib/slug";
+import { T } from "./text";
 import { allValues, FILTER_KEYS, GROUPS, validSelection, type Filters, type Group } from "./lib/topics";
 
 type State = ReturnType<typeof useStore.getState>;
@@ -23,8 +25,8 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 const keySlug = (s: State, k: string) => slug(s.L[k]?.name ?? k);
 /** A label or facet from a URL part; also takes the plain keys of older links. */
 const keyOf = (s: State, part: string) =>
-  bySlug([...Object.keys(s.L), ...s.D!.facet_order.filter(f => s.D!.facets[f])], part, k => s.L[k]?.name ?? k)
-  ?? bySlug([...Object.keys(s.L)], part, k => k);
+  bySlug([...Object.keys(s.L), ...s.D!.facet_order], part, k => s.L[k]?.name ?? k)
+  ?? bySlug(Object.keys(s.L), part, k => k);
 
 function mapUrl(s: State) {
   const q = new URLSearchParams();
@@ -73,7 +75,7 @@ function apply() {
     if (segs[0] === "paper") {
       // A paper opens over whatever view is on screen (the default one on a fresh load).
       const id = paperId(D, segs[1] ?? "");
-      if (id) useStore.setState({ selected: id, partner: null, dialog: true });
+      if (id) openDetails(id);
       return;
     }
     if (segs[0] === "status") {
@@ -91,17 +93,16 @@ function apply() {
       const g = q.get("group") ?? "", topicGroup = (g in GROUPS ? g : "") as Group;
       const ids = q.get("papers")?.split(",").filter(id => D.papers[id]) ?? [];
       const old = s.topicSet, same = old && old.label === q.get("set") && sameList(old.ids, ids);
-      const topicSet = ids.length ? (same ? old : { label: q.get("set") || "a group of the map", ids }) : null;
-      const targets = [...D.facet_order.filter(f => D.facets[f]), "contribution", "all"];
+      const topicSet = ids.length ? (same ? old : { label: q.get("set") || T.topics.map_group, ids }) : null;
       const topicQuery = { kind: q.get("by") === "semantic" ? "meaning" as const : "words" as const, q: q.get("q") ?? "",
-        target: bySlug(targets, q.get("in") ?? "all", t => t) ?? "all" };
-      const n = +(q.get("n") ?? 50), topicK = [20, 50, 100, 200].includes(n) ? n : 50;
+        target: bySlug(searchTargets(D), q.get("in") ?? "all", t => t) ?? "all" };
+      const n = +(q.get("n") ?? 50), topicK = TOP_KS.includes(n) ? n : 50;
       useStore.setState({ dialog: false, page: "topics", topicSel: validSelection(D.topic_tree, segs.slice(1)), topicFilters, topicGroup,
         topicSet, topicQuery, topicK });
       return;
     }
     const q = new URLSearchParams(location.search);
-    const facet = bySlug(D.facet_order.filter(f => D.facets[f]), segs[0] ?? "", f => f) ?? s.facet;
+    const facet = bySlug(D.facet_order, segs[0] ?? "", f => f) ?? s.facet;
     const mode: Mode = segs[1] === "flat" || segs[1] === "drill" ? segs[1] : s.mode;
     const levels = q.get("levels")?.split(",").flatMap(x => keyOf(s, x) ?? []) ?? DEFAULT_LEVELS;
     const cuts = mode === "flat" ? (q.get("cut") ?? "").split(",").map(x => (x && isFinite(+x) ? +x : null)) : [];

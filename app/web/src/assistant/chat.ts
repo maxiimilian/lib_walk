@@ -1,9 +1,10 @@
 // The assistant's conversation. The library server talks to the LLM (chat.py, /api/chat) and runs its tools; this
 // keeps the conversation, sends each message with a note of what the app shows and the sets of papers the app picks out
-// (selected by hand, the search results, the highlighted project and bookmarks; each apart), and shows the events the server streams
-// back: text, tool calls, and show_papers, which the app carries out.
+// (selected by hand, the search results, the highlighted project, and the bookmarks; each apart), and shows the events the
+// server streams back: text, tool calls, and show_papers, which the app carries out.
 import { create } from "zustand";
 import { llmName } from "../lib/clusterNames";
+import { loadText, saveText } from "../lib/storage";
 import { membership, selectionName } from "../lib/topics";
 import { getModel, isShown, showPaperList, useStore } from "../store";
 import { deleteSaved, listSaved, putSaved, type Saved } from "./saved";
@@ -57,9 +58,7 @@ type Event =
 
 const OPEN_KEY = "assistant-open";
 
-function storedOpen() {
-  try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; }
-}
+const storedOpen = () => loadText(OPEN_KEY) === "1";
 
 export const useChat = create<ChatState>(() => ({
   open: storedOpen(), focus: 0, view: "chat", settings: loadSettings(), options: null, optionsNote: "", items: [], busy: false, chatId: null, saved: null,
@@ -69,7 +68,7 @@ const set = useChat.setState, get = useChat.getState;
 
 /** Open or close the panel; `focus` puts the cursor in the message box. */
 export function setAssistantOpen(open: boolean, focus = false) {
-  try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* no storage */ }
+  saveText(OPEN_KEY, open ? "1" : "0");
   set(s => ({ open, focus: focus ? s.focus + 1 : s.focus, view: focus ? "chat" : s.view }));
   if (open) loadOptions();
 }
@@ -152,7 +151,7 @@ export function paperSets(s: AppState = useStore.getState()): PaperSets {
     const Q = s.query, facet = s.D.facet_names[s.facet]?.toLowerCase();
     const label = Q.kind === "list" && Q.own ? `listed by the user: ${Q.note}` : Q.kind === "list" ? `listed by you with show_papers: ${Q.note}`
       : Q.kind === "similar" ? `closest by ${facet} to ${Q.paper} '${s.D.papers[Q.paper]?.title}'`
-      : Q.kind === "meaning" ? `closest by ${facet} to '${Q.q}'` : `titles, authors or new methods containing '${Q.q}'`;
+      : Q.kind === "meaning" ? `closest by ${facet} to '${Q.q}'` : `papers with every word of '${Q.q}' in their title, authors, venue, methods, datasets, or terms`;
     out.search = { ids: s.results.map(r => r.id), label };
   }
   if (s.project?.ids?.size) out.project = { ids: [...s.project.ids], label: s.project.name };
@@ -172,10 +171,11 @@ function setLines(sets: PaperSets) {
 function viewNote(sets: PaperSets) {
   const s = useStore.getState(), m = getModel();
   if (!s.D || !m) return "";
-  if (s.page === "status") {
-    const what = "the library's status (possible duplicates, PDFs the pipeline has not finished, items without a PDF)";
-    return `\n\n<view>${[`page: ${what}`, ...setLines(sets)].join("\n")}</view>`;
-  }
+  const common: string[] = [];  // last, whatever the page
+  if (s.hiddenTypes.length) common.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
+  if (s.dialog && s.selected) common.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
+  const note = (parts: string[]) => `\n\n<view>${[...parts, ...common, ...setLines(sets)].join("\n")}</view>`;
+  if (s.page === "status") return note(["page: the library's status (possible duplicates, PDFs the pipeline has not finished, items without a PDF)"]);
   if (s.page === "topics") {
     const n = Object.entries(s.D.papers).filter(([id, p]) => isShown(id) && (!s.topicSet || s.topicSet.ids.includes(id)) && membership(p, s.topicSel) === "main").length;
     const parts = [`page: topic list (no map)`, `open node: ${selectionName(s.topicSel)} (${n} papers before filters)`];
@@ -185,18 +185,14 @@ function viewNote(sets: PaperSets) {
     if (s.topicGroup) parts.push(`grouped by ${s.topicGroup}`);
     const Q = s.topicQuery;
     if (Q.q.trim() && s.topicHits) parts.push(`list limited to a ${Q.kind === "words" ? "keyword" : `semantic (${Q.target})`} search for "${Q.q.trim()}": ${s.topicHits.length} papers`);
-    if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
-    if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
-    return `\n\n<view>${[...parts, ...setLines(sets)].join("\n")}</view>`;
+    return note(parts);
   }
   const parts = [`facet: ${s.D.facet_names[s.facet]}`, `mode: ${s.mode === "drill" ? "top-down split (a set number of groups per level)" : `distance cut at ${m.threshold.toFixed(2)}`}`];
   parts.push(`open group: ${s.path.length ? s.path.map(p => p.name).join(" › ") + ` (${s.path.at(-1)!.members.length} papers)` : `all ${m.kept} papers`}`);
   if (s.mode === "drill") parts.push(`its groups: ${m.clusters.slice(0, 12).map(c => `${c.name}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   else parts.push(`groups of the cut: ${m.clusters.slice(0, 20).map(c => `${c.short}${llmName(m, c) ? ` "${llmName(m, c)}"` : ""} (${c.members.length})`).join("; ")}`);
   if (s.colorBy) parts.push(`colored by: ${s.L[s.colorBy]?.name ?? s.D.facet_names[s.colorBy] + " clusters"}`);
-  if (s.hiddenTypes.length) parts.push(`hidden item types: ${s.hiddenTypes.join(", ")}`);
-  if (s.dialog && s.selected) parts.push(`paper open: ${s.selected} "${s.D.papers[s.selected]?.title}"`);
-  return `\n\n<view>${[...parts, ...setLines(sets)].join("\n")}</view>`;
+  return note(parts);
 }
 
 // ---------- sending a message ----------

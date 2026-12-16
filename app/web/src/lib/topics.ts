@@ -2,13 +2,11 @@
 // [domain, topic, subtopic], or [UNASSIGNED] for papers step 3c has not assigned to the current tree. A paper has one
 // primary subtopic and up to three tags, each a node at any level, like Zotero collections.
 import type { Data, Paper, TreeDomain } from "../api";
-import { intentOf, type Labels } from "./labels";
+import { intentOf, SEP, type Labels } from "./labels";
 import { bySlug, slug } from "./slug";
 import { T } from "../text";
 
 export const UNASSIGNED = T.topics.unassigned;
-export const SEP = " › ";
-
 const within = (path: string, node: string) => path === node || path.startsWith(node + SEP);
 
 /** "main" if the node holds the paper's primary subtopic, "also" if it holds one of its tags. */
@@ -97,7 +95,7 @@ export type Group = keyof typeof GROUPS;
 
 export function valuesOf(L: Labels, p: Paper, key: FilterKey): string[] {
   if (key === "intent") { const c = intentOf(L, p); return c ? [c.name] : []; }
-  if (key === "component") { const k = p.component; return !k ? [] : k.main ? [k.main, ...k.secondary] : [NO_COMPONENT]; }
+  if (key === "component") return !p.component ? [] : p.component.main ? componentsOf(p) : [NO_COMPONENT];
   return key === "term" ? p.terms : p.datasets;
 }
 
@@ -113,12 +111,18 @@ export function passes(L: Labels, p: Paper, filters: Filters, skip: FilterKey[] 
 
 export const hasFilters = (f: Filters) => FILTER_KEYS.some(k => f[k]?.length);
 
+/** A paper of a list, with its id */
+export type Entry = [string, Paper];
+
+/** A paper's model components, the main one first; none if it works on no component. */
+export const componentsOf = (p: Paper) => (p.component?.main ? [p.component.main, ...p.component.secondary] : []);
+
 /** Every value a kind of filter can take, for reading them back from a URL. */
 export function allValues(D: Data, L: Labels, key: FilterKey): string[] {
   if (key === "intent") return L["@intent"].cats.map(c => c.name);
   if (key === "component") return [...(D.components ?? []).map(c => c.name), NO_COMPONENT];
   const all = new Set<string>();
-  for (const p of Object.values(D.papers)) for (const v of key === "term" ? p.terms : p.datasets) all.add(v);
+  for (const p of Object.values(D.papers)) for (const v of valuesOf(L, p, key)) all.add(v);
   return [...all];
 }
 

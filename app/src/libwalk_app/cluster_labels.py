@@ -1,8 +1,8 @@
 """Short LLM names for the clusters of a flat cut: what a cluster's papers have in common in one facet.
 
 Asked of the LLM the app's assistant has chosen (the local server or an OpenRouter model, sent with the request), only on
-request (the "Name groups" button in the app's Adjust panel). "Redo all" clears the cache and names the groups anew. Each cluster is named from the facet summaries of
-its papers closest to its centre. Names are cached on disk by facet and members; a cluster that differs from a named
+request ("Name N groups" below the app's cluster list; "Redo all" clears the cache first). Each cluster is named from the
+facet summaries of papers spread over it and the terms more common in it than in the library. Names are cached on disk by facet and members; a cluster that differs from a named
 one by a few papers (Jaccard >= REUSE_JACCARD) keeps that name, so moving the threshold renames only the clusters
 that really changed.
 """
@@ -24,7 +24,7 @@ from libwalk_core import llm
 
 CACHE_PATH = STATE_DIR / "llm_labels.json"
 # Reading the prompts dominates (~0.8 s per cluster of 19 on one A6000 at these sizes); more summaries gave no better names.
-SAMPLE = 10            # summaries shown per cluster: the ones closest to its centre
+SAMPLE = 10            # summaries shown per cluster, of papers spread over it (representatives)
 MAX_CHARS = 350        # per summary
 REUSE_JACCARD = 0.8    # a cached cluster this similar in members lends its name
 MAX_TOKENS = 60
@@ -71,6 +71,8 @@ def _load() -> dict[str, dict]:
     if _cache is None:
         data = json.loads(CACHE_PATH.read_text(encoding="utf-8")) if CACHE_PATH.exists() else {}
         _cache = data.get("labels", {}) if data.get("version") == VERSION else {}
+        for e in _cache.values():  # names cached before the rule
+            e["label"] = no_ampersand(e["label"])
     return _cache
 
 
@@ -95,7 +97,7 @@ def _cached(facet: str, ids: list[str]) -> str | None:
     """An exact match, or the name of the most similar cached cluster of the facet if it is similar enough."""
     cache = _load()
     if (hit := cache.get(_key(facet, ids))) is not None:
-        return no_ampersand(hit["label"])
+        return hit["label"]
     members, best, best_j = set(ids), None, REUSE_JACCARD
     for e in cache.values():
         if e["facet"] != facet:
@@ -147,7 +149,7 @@ def _ask(facet_name: str, ids: list[str], texts: dict[str, str], emb: np.ndarray
 
 
 def no_ampersand(label: str) -> str:
-    """Names say 'and', never '&' (CLAUDE.md); also for names cached before the rule."""
+    """Names say 'and', never '&' (CLAUDE.md)."""
     return re.sub(r"\s*&\s*", " and ", label)
 
 

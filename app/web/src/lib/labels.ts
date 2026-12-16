@@ -3,7 +3,10 @@
 import type { Data, Paper } from "../api";
 import { T } from "../text";
 
-export const PALETTE = [
+/** Between the parts of a topic tree path, e.g. 'Optics › Imaging'. */
+export const SEP = " › ";
+
+const PALETTE = [
   "#4e79a7", "#f28e2b", "#e15759", "#59a14f", "#b07aa1", "#edc948", "#76b7b2", "#ff9da7", "#9c755f", "#499894",
   "#d37295", "#86bcb6", "#b6992d", "#a0cbe8", "#8cd17d", "#f1ce63", "#d4a6c8", "#79706e", "#fabfd2", "#ffbe7d",
 ];
@@ -40,8 +43,8 @@ export function buildLabels(D: Pick<Data, "topic_tree" | "components">): Labels 
   if (tree) {
     const topics = tree.flatMap(d => d.topics.map(t => ({ d, t })));
     const subs = topics.flatMap(({ d, t }) => t.subtopics.map(s => ({ d, t, s })));
-    const topicPaths = topics.map(({ d, t }) => `${d.name} › ${t.name}`);
-    const subPaths = subs.map(({ d, t, s }) => `${d.name} › ${t.name} › ${s.name}`);
+    const topicPaths = topics.map(({ d, t }) => d.name + SEP + t.name);
+    const subPaths = subs.map(({ d, t, s }) => [d.name, t.name, s.name].join(SEP));
     L["@domain"] = {
       name: T.labels.domain,
       help: T.labels.domain_help,
@@ -57,7 +60,7 @@ export function buildLabels(D: Pick<Data, "topic_tree" | "components">): Labels 
     L["@subtopic"] = {
       name: T.labels.subtopic,
       help: T.labels.subtopic_help,
-      cats: subs.map(({ t, s }, j) => cat(`${t.name} › ${s.name}`, color(j), s.definition, s.short || s.name)),
+      cats: subs.map(({ t, s }, j) => cat(t.name + SEP + s.name, color(j), s.definition, s.short || s.name)),
       of: p => (p.topic ? subPaths.indexOf(p.topic.subtopic) : -1),
     };
   }
@@ -98,6 +101,10 @@ export function buildLabels(D: Pick<Data, "topic_tree" | "components">): Labels 
   };
   return L;
 }
+
+/** The intent with the method it develops, if that is the paper's main contribution: 'develops: ANN-MOST'. */
+export const intentText = (intent: Category, p: Paper) =>
+  intent.name + (p.contribution?.new_method && p.contribution.method_is_main ? `: ${p.contribution.new_method}` : "");
 
 export const intentOf = (L: Labels, p: Paper): Category | null => {
   const j = L["@intent"].of(p);

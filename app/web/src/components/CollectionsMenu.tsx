@@ -1,11 +1,13 @@
 // Your lists in Zotero: one paper project (collections under zotero.projects_root) and one bookmark list (under
 // zotero.bookmarks_root) at a time. Their papers are marked on the map and in the topic list, and "Add to" (AddTo.tsx)
 // puts papers into them. Remembered in this browser. New bookmark lists can be made here; the rest happens in Zotero.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { ListKind } from "../api";
-import { LIST_KINDS, loadLists, newBookmarkList, selectList, useStore } from "../store";
+import { LIST_KINDS, useStore } from "../store";
 import { T, fmt, rich } from "../text";
+import { loadLists, newBookmarkList, selectList } from "../zotero";
+import { Menu } from "./Menu";
 
 function NewList({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState<string | null>(null);  // null: not asked for yet
@@ -30,7 +32,7 @@ function Section({ kind, onDone }: { kind: ListKind; onDone: () => void }) {
   return (
     <section>
       <h3>{T.lists.kinds[kind]}</h3>
-      {s.lists.available ? (
+      {!s.lists.reason ? (
         <ul className="project-list" role="radiogroup" aria-label={T.lists.kinds[kind]}>
           {[null, ...s.lists.list].map(x => {
             // A click on the highlighted one ends its highlighting, like None.
@@ -46,41 +48,28 @@ function Section({ kind, onDone }: { kind: ListKind; onDone: () => void }) {
           })}
         </ul>
       ) : <p>{s.lists.reason}</p>}
-      {kind === "bookmark" && s.lists.available && <NewList onDone={onDone} />}
+      {kind === "bookmark" && !s.lists.reason && <NewList onDone={onDone} />}
     </section>
   );
 }
 
 export function CollectionsMenu() {
   const s = useStore(useShallow(s => ({ lists: s.lists, project: s.project, bookmark: s.bookmark })));
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", close);
-    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
-  }, [open]);
-  if (LIST_KINDS.every(k => !s.lists[k].available && !s.lists[k].reason)) return null;  // not asked yet
+  if (!LIST_KINDS.some(k => s.lists[k].loaded)) return null;
   const active = LIST_KINDS.filter(k => s[k]);
   return (
-    <div className="types-menu project-menu" ref={box}>
-      <button className={active.length ? "on" : ""} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}
-        title={active.length ? active.map(k => fmt(T.lists.active[k], { name: s[k]!.name, n: s[k]!.ids?.size ?? "…" })).join("\n") : T.lists.title}>
+    <Menu className="collections" on={active.length > 0}
+      title={active.map(k => fmt(T.lists.active[k], { name: s[k]!.name, n: s[k]!.ids?.size ?? "…" })).join("\n") || T.lists.title}
+      button={<>
         {active.length ? active.map(k => <span key={k} className="project-item"><i className={`list-mark ${k}`} aria-hidden="true" /><span className="project-name">{s[k]!.name}</span></span>)
           : T.lists.button}
         <span className="caret" aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <div className="types-pop" role="group" aria-label={T.lists.button}>
-          <p>{rich(T.lists.help)}</p>
-          {LIST_KINDS.map(k => <Section key={k} kind={k} onDone={() => setOpen(false)} />)}
-          <button className="link" onClick={() => loadLists()}>{T.lists.reload}</button>
-        </div>
-      )}
-    </div>
+      </>}>
+      {close => <>
+        <p>{rich(T.lists.help)}</p>
+        {LIST_KINDS.map(k => <Section key={k} kind={k} onDone={close} />)}
+        <button className="link" onClick={() => loadLists(true)}>{T.lists.reload}</button>
+      </>}
+    </Menu>
   );
 }

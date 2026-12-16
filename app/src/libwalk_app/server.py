@@ -20,6 +20,7 @@ not be reachable from the browser.
 """
 
 import base64
+import functools
 import gzip
 import hmac
 import json
@@ -27,12 +28,12 @@ import os
 from pathlib import Path
 import re
 from threading import Lock, Thread
-import time
 
 # config first: it picks the GPUs before torch is imported
 from libwalk_core.config import STATE_DIR as OUTPUT_DIR, cfg, secret
 from flask import Flask, Response, abort, request, send_from_directory
 import numpy as np
+from werkzeug.exceptions import HTTPException
 
 from libwalk_core import bundle, llm
 from libwalk_core.components import load_components
@@ -42,6 +43,7 @@ from libwalk_core.topic_tree import load_tree
 from . import chat, cluster_labels, inbox, mcp_server, paper_lists
 from . import status as library_status
 from .acronyms import expand
+from .zotero_live import NoCollection
 
 # The UI, built with `npm run build` in app/web/ (LIBWALK_WEB: elsewhere)
 WEB_DIST = Path(os.environ.get("LIBWALK_WEB") or Path(__file__).resolve().parents[2] / "web" / "dist")
@@ -105,24 +107,17 @@ def term_aliases(papers: dict[str, dict]) -> dict[str, list[str]]:
 
 
 app = Flask(__name__)
-# Taken over from mcp_server whenever it (re)loads the library (sync())
+# Taken over from mcp_server whenever it (re)loads the library (sync()). Embeddings, acronyms, and the embedding model are
+# read from mcp_server directly, which the assistant's tools use too.
 payload_gz = b""
-embeddings: dict[str, np.ndarray] = {}    # facet -> normalized bge-m3 embeddings, rows in payload order
-row_of: dict[str, dict[str, int]] = {}    # facet -> paper id -> row
-acronyms: dict[str, str] = {}               # short form -> long form, from the summaries and vocabulary
-paper_parent: dict[str, str] = {}           # paper id -> Zotero item key (chapters share their book's)
-library: dict[str, dict] = {}               # library.load_library(), shared with the assistant's tools
-synced = None                               # mcp_server.version of the above
+library: dict[str, dict] = {}  # library.load_library()
+synced = None                  # mcp_server.version of the above
 _sync_lock = Lock()
-encoder = None                              # SentenceTransformer, loaded in the background at startup
 
 
-def load_encoder() -> None:
-    global encoder
-    from sentence_transformers import SentenceTransformer  # slow to import; the page is served meanwhile
-    encoder = SentenceTransformer(cfg.embed.model, device=cfg.embed.search_device)
-    mcp_server.encoder = encoder  # the assistant's tools search with the same model
-    mcp_server.encoder_ready.set()
+def has_facet(facet) -> bool:
+    """Whether it is a facet with embeddings (what papers contribute has some too, but no map)."""
+    return facet in FACETS and facet in mcp_server.emb
 
 
 @app.get("/")
@@ -164,18 +159,18 @@ def search():
     if target not in mcp_server.emb and target != "all":
         abort(400)
     if paper := request.args.get("paper"):
-        if target not in embeddings or paper not in row_of[target]:
+        if not has_facet(target) or paper not in mcp_server.row[target]:
             abort(404)
-        query, reply = embeddings[target][row_of[target][paper]], {}
+        query, reply = mcp_server.emb[target][mcp_server.row[target][paper]], {}
     else:
         q = request.args.get("q", "").strip()
         if not q:
             abort(400)
-        if encoder is None:
+        if not mcp_server.encoder_ready.is_set():
             abort(503)  # still loading
         if request.args.get("expand") == "1":
-            q = expand(q, acronyms)
-        query, reply = encoder.encode(q, normalize_embeddings=True), {"query": q}
+            q = expand(q, mcp_server.acronyms)
+        query, reply = mcp_server.encode([q])[0], {"query": q}
     ids, rank, cos, best = mcp_server.target_scores(target, query)
     return {**reply, "ids": ids, "scores": np.round(rank.astype(float), 4).tolist(),
             "cosine": np.round(cos.astype(float), 4).tolist(), **({"matched": best} if best else {})}
@@ -183,12 +178,12 @@ def search():
 
 @app.post("/api/cluster-labels")
 def cluster_labels_names():
-    """Names for groups of papers, {facet, clusters: [[paper id, ...], ...], cached_only, backend, model} -> {labels: [name
+    """Names for groups of papers: {facet, clusters: [[paper id, ...], ...], cached_only, backend, model} -> {labels: [name
     or null]}. cached_only answers from the cache alone; otherwise the LLM `backend` (the assistant's choice: a name under
     llms in the config, with `model` for an OpenRouter one) names the rest."""
     body = request.get_json(silent=True) or {}
     facet, clusters = body.get("facet"), body.get("clusters")
-    if facet not in embeddings or not isinstance(clusters, list) or len(clusters) > 200:
+    if not has_facet(facet) or not isinstance(clusters, list) or len(clusters) > 200:
         abort(400)
     clusters = [[i for i in c if i in library] for c in clusters]
     if body.get("cached_only"):
@@ -197,10 +192,11 @@ def cluster_labels_names():
     if backend not in llm.names() or not llm.available(backend):
         abort(503)
     texts = {i: facet_text(library[i], facet) for c in clusters for i in c}
-    terms = {i: facet_terms(library[i], facet) for i in row_of[facet]}
+    row = mcp_server.row[facet]
+    terms = {i: facet_terms(library[i], facet) for i in row}
     model = str(body.get("model") or "") if llm.backend(backend).provider == "openrouter" else ""
-    return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts, embeddings[facet],
-                                                   row_of[facet], terms, backend, model)}
+    return {"labels": cluster_labels.name_clusters(facet, FACET_NAMES[facet], clusters, texts,
+                                                   mcp_server.emb[facet], row, terms, backend, model)}
 
 
 @app.delete("/api/cluster-labels")
@@ -209,67 +205,68 @@ def cluster_labels_clear():
     return {"cleared": cluster_labels.clear()}
 
 
-# ---------- paper projects and bookmark lists: Zotero collections, live through the web API (paper_lists.py) ----------
+# ---------- Zotero, live through its web API: your lists (paper_lists.py) and the inbox (inbox.py) ----------
+def asks_zotero(route):
+    """The reason as {error} when there is no such collection (404) or Zotero fails (502)."""
+    @functools.wraps(route)
+    def answer(**args):
+        try:
+            return route(**args)
+        except HTTPException:  # abort()
+            raise
+        except NoCollection as e:
+            return {"error": str(e)}, 404
+        except (Exception, SystemExit) as e:  # SystemExit: the settings are incomplete
+            return {"error": f"Zotero did not answer, or refused: {str(e)[:300] or type(e).__name__}"}, 502
+    return answer
+
+
 @app.get("/api/lists/<any(project, bookmark):kind>")
+@asks_zotero
 def list_collections(kind: str):
-    """The lists of a kind: the collections under its root in Zotero."""
-    root = paper_lists.root_name(kind)
-    try:
-        return {"available": True, "root": root, "lists": paper_lists.lists(kind)}
-    except paper_lists.NoList as e:
-        return {"available": False, "root": root, "reason": str(e), "lists": []}
-    except Exception as e:
-        return {"available": False, "root": root, "reason": f"Zotero did not answer: {type(e).__name__}", "lists": []}
+    """The lists of a kind: the collections under its root in Zotero; with fresh=1 as they are now."""
+    age = {"max_age": 2} if request.args.get("fresh") == "1" else {}  # not 0: the app asks for both kinds at once
+    return {"lists": paper_lists.lists(kind, **age)}
 
 
 @app.post("/api/lists/<any(project, bookmark):kind>")
+@asks_zotero
 def list_create(kind: str):
     """Make a new list (bookmarks only): {name} -> {key, name}."""
-    name = (request.get_json(silent=True) or {}).get("name")
-    try:
-        return paper_lists.create(kind, str(name or "")[:200])
-    except (paper_lists.NoList, ValueError) as e:
-        return {"error": str(e)}, 400
-    except Exception as e:
-        return {"error": f"Zotero refused: {e}"}, 502
+    name = str((request.get_json(silent=True) or {}).get("name") or "").strip()
+    if not name:
+        abort(400)
+    return paper_lists.create(kind, name[:200])
 
 
 @app.get("/api/lists/<any(project, bookmark):kind>/<key>")
+@asks_zotero
 def list_items(kind: str, key: str):
     """Zotero item keys of a list's papers, its subcollections included."""
-    try:
-        return {"key": key, "items": paper_lists.item_keys(kind, key)}
-    except paper_lists.NoList as e:
-        return {"error": str(e)}, 404
-    except Exception as e:
-        return {"error": f"Zotero did not answer: {type(e).__name__}"}, 502
+    return {"items": paper_lists.item_keys(kind, key)}
 
 
 @app.post("/api/lists/<any(project, bookmark):kind>/<key>/add")
+@asks_zotero
 def list_add(kind: str, key: str):
     """Add papers ({papers: [ids]}) to a list; returns the Zotero item keys that are in it now."""
     papers = (request.get_json(silent=True) or {}).get("papers")
     if not isinstance(papers, list) or not papers:
         abort(400)
     items = {library[p]["zotero_key"] for p in papers if isinstance(p, str) and p in library and library[p].get("item_type")}
-    try:
-        return {"items": paper_lists.add(kind, key, sorted(items)) if items else []}
-    except paper_lists.NoList as e:
-        return {"error": str(e)}, 404
-    except Exception as e:
-        return {"error": f"Zotero refused: {e}"}, 502
+    return {"items": paper_lists.add(kind, key, sorted(items)) if items else []}
 
 
 @app.get("/api/inbox")
+@asks_zotero
 def inbox_items():
-    """Zotero item keys in zotero.inbox_collection now, whose papers the app marks as new."""
+    """Zotero item keys in zotero.inbox_collection now, whose papers the app marks as new. `reason`: why there can be
+    none; on any other failure the app keeps the marks it has."""
     name = cfg.zotero.inbox_collection
     try:
-        return {"available": True, "name": name, "items": inbox.item_keys(paper_lists.collections)}
-    except inbox.NoInbox as e:
-        return {"available": False, "name": name, "reason": str(e), "items": []}
-    except Exception as e:  # the app keeps the marks it has
-        return {"error": f"Zotero did not answer: {type(e).__name__}"}, 502
+        return {"name": name, "items": inbox.item_keys()}
+    except NoCollection as e:
+        return {"name": name, "reason": str(e), "items": []}
 
 
 @app.get("/api/bridges")
@@ -281,16 +278,17 @@ def bridges():
     Zotero item are skipped.
     """
     facet, other = request.args.get("facet"), request.args.get("other")
-    if facet not in embeddings or other not in embeddings or facet == other:
+    if not has_facet(facet) or not has_facet(other) or facet == other:
         abort(400)
-    ids = [i for i in row_of[facet] if i in row_of[other]]
-    a = embeddings[facet][[row_of[facet][i] for i in ids]]
-    b = embeddings[other][[row_of[other][i] for i in ids]]
+    row, row_other = mcp_server.row[facet], mcp_server.row[other]
+    ids = [i for i in row if i in row_other]
+    a = mcp_server.emb[facet][[row[i] for i in ids]]
+    b = mcp_server.emb[other][[row_other[i] for i in ids]]
     sim_a, sim_b = a @ a.T, b @ b.T
     off = ~np.eye(len(ids), dtype=bool)
     z = (sim_a - sim_a[off].mean()) / sim_a[off].std() - (sim_b - sim_b[off].mean()) / sim_b[off].std()
     np.fill_diagonal(sim_a, -np.inf)
-    parent = [paper_parent[i] for i in ids]
+    parent = [library[i].get("zotero_key", i) for i in ids]  # chapters share their book's
     pairs = {}
     for x, row in enumerate(sim_a):
         for y in np.argpartition(-row, BRIDGE_NEIGHBORS)[:BRIDGE_NEIGHBORS]:
@@ -306,8 +304,11 @@ def bridges():
 @app.get("/api/status")
 def status():
     """The status page: the pipeline's progress per Zotero PDF, items without a PDF, orphan files, likely duplicates."""
-    return library_status.status(library, embeddings.get("goal"), row_of.get("goal", {}),
-                                 fresh=request.args.get("fresh") == "1")
+    return page_status(fresh=request.args.get("fresh") == "1")
+
+
+def page_status(fresh: bool) -> dict:
+    return library_status.status(library, mcp_server.emb.get("goal"), mcp_server.row.get("goal", {}), fresh)
 
 
 @app.post("/api/status/not-duplicates")
@@ -317,7 +318,7 @@ def not_duplicates():
     if len(ids) < 2:
         abort(400)
     library_status.mark_not_duplicates(ids, [library[i]["title"] for i in ids])
-    return library_status.status(library, embeddings.get("goal"), row_of.get("goal", {}), fresh=True)
+    return page_status(fresh=True)
 
 
 @app.get("/api/chat")
@@ -405,16 +406,6 @@ def sync() -> None:
             return
         version, library = mcp_server.version, mcp_server.papers
         payload_gz = gzip.compress(json.dumps(build_payload()).encode())
-        paper_parent.clear()
-        paper_parent.update({i: p.get("zotero_key", i) for i, p in library.items()})
-        acronyms.clear()
-        acronyms.update(mcp_server.acronyms)
-        embeddings.clear()
-        row_of.clear()
-        for facet in FACETS:
-            if facet in mcp_server.emb:
-                embeddings[facet] = mcp_server.emb[facet]
-                row_of[facet] = mcp_server.row[facet]
         synced = version
 
 
@@ -435,7 +426,7 @@ def check_password():
 
 
 def main() -> None:
-    Thread(target=load_encoder, daemon=True).start()
+    Thread(target=mcp_server.load_encoder, daemon=True).start()
     mcp_server.load()
     Thread(target=mcp_server.watch, daemon=True).start()
     sync()

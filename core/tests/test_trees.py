@@ -1,4 +1,4 @@
-from libwalk_core.components import flat, format_groups, parse_groups
+from libwalk_core.components import flat, parse_groups
 from libwalk_core.topic_tree import format_tree, labels, nodes, parse_tree, tree_hash
 
 
@@ -58,4 +58,3 @@ def test_components_grouped_by_domain():
                           {"name": "Convection", "definition": "Cumulus."}]},
                       {"domain": "Optics", "components": []}]
     assert flat(groups)[1] == {"name": "Convection", "definition": "Cumulus.", "domain": "Atmosphere"}
-    assert parse_groups(format_groups(groups)) == groups

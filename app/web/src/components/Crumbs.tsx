@@ -1,13 +1,13 @@
 // Where the map is: All › opened groups, and what splits the open group (a top-down split's next level, or the cut's distance).
 import { useShallow } from "zustand/react/shallow";
 import { clusterKey, openedGroups } from "../lib/clusterNames";
-import { clusterTerms, levelName } from "../lib/model";
+import { clusterTerms, idsOf, levelName } from "../lib/model";
+import { cut } from "../lib/ui";
 import { goUp, showPaperSet, useModel, useStore } from "../store";
 import { T, fmt } from "../text";
 
 // Longer names are cut, those above the open group sooner; the full one on hover.
 const OPEN_LENGTH = 60, ABOVE_LENGTH = 34;
-const cut = (name: string, n: number) => (name.length > n ? name.slice(0, n - 2) + "…" : name);
 
 export function Crumbs() {
   const m = useModel();
@@ -32,7 +32,7 @@ export function Crumbs() {
       ))}
       {open && (
         <button className="link open" title={T.crumbs.paper_list_title}
-          onClick={() => showPaperSet(fmt(T.crumbs.paper_set, { facet: s.D!.facet_names[s.facet], group: parts.at(-1)!.label }), open.members.map(i => m.F.ids[i]))}>
+          onClick={() => showPaperSet(fmt(T.crumbs.paper_set, { facet: s.D!.facet_names[s.facet], group: parts.at(-1)!.label }), idsOf(m.F, open.members))}>
           {T.crumbs.paper_list}
         </button>
       )}

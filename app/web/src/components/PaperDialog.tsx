@@ -2,8 +2,9 @@
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel } from "../lib/clusterNames";
-import { intentOf } from "../lib/labels";
-import { nodeTag } from "../lib/topics";
+import { intentOf, intentText } from "../lib/labels";
+import { componentsOf, nodeTag } from "../lib/topics";
+import { doiLink, zoteroLink } from "../lib/ui";
 import { closePaper } from "../router";
 import { findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
 import { T, fmt, rich } from "../text";
@@ -54,7 +55,7 @@ export function PaperDialog() {
               {s.id && s.inbox.ids.has(s.id) && <Label kind="new" large title={fmt(T.new.title, { name: s.inbox.name })}>{T.new.tag}</Label>}
               {intent && (
                 <Label kind="intent" large strong title={fmt(T.paper.intent_title, { definition: intent.definition ?? "" })}>
-                  {intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}
+                  {intentText(intent, p)}
                 </Label>
               )}
               {t && [t.subtopic, ...t.tags].map((x, i) => (
@@ -62,7 +63,7 @@ export function PaperDialog() {
                   {nodeTag(s.D!.topic_tree, x)}{!i && FIT[t.fit] && <em> · {FIT[t.fit]}</em>}
                 </Label>
               ))}
-              {p.component?.main && [p.component.main, ...p.component.secondary].map(x => (
+              {componentsOf(p).map(x => (
                 <Label key={x} kind="comp" large title={fmt(T.paper.component_title, { about: p.component!.about })}>{x}</Label>
               ))}
               {k >= 0 && m && (
@@ -70,8 +71,8 @@ export function PaperDialog() {
               )}
             </div>
             <div className="actions">
-              <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>{T.paper.open_zotero}</a>
-              {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">{T.paper.doi}</a>}
+              <a className="btn" href={zoteroLink(p.zotero_key)}>{T.paper.open_zotero}</a>
+              {p.doi && <a className="btn" href={doiLink(p.doi)} target="_blank" rel="noreferrer">{T.paper.doi}</a>}
               {p.item_type && <AddTo papers={[s.id!]} />}
               <button className={s.picked.includes(s.id!) ? "on" : ""} aria-pressed={s.picked.includes(s.id!)} onClick={() => togglePicked(s.id!)}
                 title={T.paper.select_title}>
@@ -111,7 +112,7 @@ export function PaperDialog() {
 
           <section>
             <h3>{T.paper.summaries}</h3>
-            {[s.facet, ...s.D.facet_order.filter(f => f !== s.facet)].map(f => (
+            {[s.facet, ...Object.keys(s.D.facet_names).filter(f => f !== s.facet)].map(f => (
               <div key={f} className={`facet${f === s.facet ? " current" : ""}`}>
                 <h4>{s.D!.facet_names[f]}{f === s.facet && <span className="faint">{T.paper.map_facet}</span>}</h4>
                 <p>{p.facets[f] || <span className="faint">—</span>}</p>
@@ -122,7 +123,7 @@ export function PaperDialog() {
           <section>
             <h3>{T.paper.similar} <Help>{rich(T.paper.similar_help)}</Help></h3>
             <div className="actions">
-              {s.D.facet_order.filter(f => s.D!.facets[f]?.row.has(s.id!)).map(f => (
+              {s.D.facet_order.filter(f => s.D!.facets[f].row.has(s.id!)).map(f => (
                 <button key={f} onClick={() => findSimilar(s.id!, f)}>{fmt(T.paper.similar_by, { facet: s.D!.facet_names[f].toLowerCase() })}</button>
               ))}
             </div>

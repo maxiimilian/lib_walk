@@ -1,303 +1,32 @@
-// The topic tree as a sidebar (topics and their subtopics, folding) and the open node's papers as a list: filtered by
-// intent, model component, vocabulary terms and datasets, optionally grouped, with an overview of components by intent.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// The Topics page: the topic tree (TopicTree.tsx) and the open node's papers as a list, narrowed by the search, the filter
+// chips, and the table of components by intent (TopicFilters.tsx), sorted, and optionally grouped.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { ListKind, Paper } from "../api";
-import type { Hit } from "../lib/search";
-import { intentOf } from "../lib/labels";
-import { paperPath } from "../lib/slug";
+import { SEP, type Labels } from "../lib/labels";
 import {
-  countPapers, FILTER_KEYS, groupOf, GROUPS, hasFilters, membership, NO_COMPONENT, nodeAt, nodeTag, passes, selectionName, SEP, UNASSIGNED, valuesOf,
-  type FilterKey, type Group,
+  countPapers, groupOf, GROUPS, membership, NO_COMPONENT, nodeAt, passes, selectionName, UNASSIGNED, type Entry, type Group,
 } from "../lib/topics";
+import { narrow } from "../lib/ui";
 import {
-  clearPaperSet, isShown, newPapers, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore, LIST_KINDS,
+  clearPaperSet, hiddenTypeNames, isShown, LIST_KINDS, newPapers, runTopicSearch, setTopicGroup, setTopicQuery, showMapPage, showTopics,
+  TOP_KS, useStore,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
-import { Label, type LabelKind } from "./Label";
+import { PaperRow } from "./PaperRow";
 import { PickedBar } from "./SidePanels";
+import { FilterBar, Overview } from "./TopicFilters";
+import { TopicTree } from "./TopicTree";
 
 type Sort = "relevance" | "new" | "old" | "title";
 const SORTS: Record<Sort, string> = T.topics.sorts;
-const narrow = () => window.innerWidth < 760;
 
 const byYear = (dir: number) => (a: Paper, b: Paper) => (a.year == null ? (b.year == null ? 0 : 1) : b.year == null ? -1 : dir * (a.year - b.year)) || a.title.localeCompare(b.title);
 const COMPARE: Record<Exclude<Sort, "relevance">, (a: Paper, b: Paper) => number> = { new: byYear(-1), old: byYear(1), title: (a, b) => a.title.localeCompare(b.title) };
-const TOP_TERMS = 14, TOP_DATASETS = 10;  // chips offered, besides the picked ones
-const OVERVIEW_KEY = "topics-overview-open";  // whether the components × intent table is unfolded, per browser
-type Entry = [string, Paper];
-
-/** On a phone the tree is a drawer over the list; it stays open while you pick, and `listed` names what closing shows. */
-function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; listed: number; onClose: () => void }) {
-  const s = useStore(useShallow(s => ({ tree: s.D!.topic_tree ?? [], sel: s.topicSel })));
-  // unfolded nodes by path; picking a node unfolds it and the nodes above it
-  const [open, setOpen] = useState<Set<string>>(() => new Set(s.sel.map((_, i) => s.sel.slice(0, i + 1).join(SEP))));
-  useEffect(() => {
-    const paths = s.sel.slice(0, 2).map((_, i) => s.sel.slice(0, i + 1).join(SEP));
-    if (s.sel[0] !== UNASSIGNED) setOpen(o => paths.every(x => o.has(x)) ? o : new Set([...o, ...paths]));
-  }, [s.sel]);
-
-  const toggle = (t: string) => setOpen(o => { const n = new Set(o); if (n.has(t)) n.delete(t); else n.add(t); return n; });
-  const pick = (sel: string[]) => showTopics(sel);  // picking a topic also unfolds it (the effect above)
-  const on = (sel: string[]) => sel.length === s.sel.length && sel.every((x, i) => x === s.sel[i]);
-  const everything = s.tree.flatMap(d => [d.name, ...d.topics.map(t => d.name + SEP + t.name)]);
-  const all = everything.length > 0 && everything.every(x => open.has(x));
-  const Node = ({ sel, label, n, sub }: { sel: string[]; label: string; n: number; sub?: boolean }) => (
-    <button className={`node${sub ? " sub" : ""}${on(sel) ? " on" : ""}${n ? "" : " empty"}`} aria-current={on(sel) ? "true" : undefined}
-      onClick={() => pick(sel)}>
-      <span className="node-name">{label}</span><span className="n">{n}</span>
-    </button>
-  );
-  const Twisty = ({ path, name }: { path: string; name: string }) => (
-    <button className={`twisty${open.has(path) ? " open" : ""}`} aria-expanded={open.has(path)}
-      aria-label={fmt(open.has(path) ? T.topics.fold : T.topics.unfold, { name })} onClick={() => toggle(path)}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
-    </button>
-  );
-
-  return (
-    <nav className="topic-side" aria-label={T.topics.tree_label}>
-      <div className="panel-head">
-        <h2>{T.topics.title}</h2>
-        <Help>{rich(T.topics.help, { unassigned: UNASSIGNED })}</Help>
-        <span className="grow" />
-        <button className="link" onClick={() => setOpen(all ? new Set() : new Set(everything))}>{all ? T.topics.fold_all : T.topics.unfold_all}</button>
-        <button className="icon" aria-label={T.topics.hide} title={T.topics.hide} onClick={onClose}>×</button>
-      </div>
-      <ul className="tree" role="list">
-        <li><Node sel={[]} label={T.topics.all_papers} n={counts.get("") ?? 0} /></li>
-        {s.tree.map(d => (
-          <li key={d.name}>
-            <div className="node-row">
-              <Twisty path={d.name} name={d.name} />
-              <Node sel={[d.name]} label={d.name} n={counts.get(d.name) ?? 0} />
-            </div>
-            {open.has(d.name) && (
-              <ul role="list">
-                {d.topics.map(t => {
-                  const path = d.name + SEP + t.name;
-                  return (
-                    <li key={t.name}>
-                      <div className="node-row">
-                        <Twisty path={path} name={t.name} />
-                        <Node sel={[d.name, t.name]} label={t.name} n={counts.get(path) ?? 0} />
-                      </div>
-                      {open.has(path) && (
-                        <ul role="list">
-                          {t.subtopics.map(st => (
-                            <li key={st.name}><Node sub sel={[d.name, t.name, st.name]} label={st.name} n={counts.get(path + SEP + st.name) ?? 0} /></li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </li>
-        ))}
-        {(counts.get(UNASSIGNED) ?? 0) > 0 && <li><Node sel={[UNASSIGNED]} label={UNASSIGNED} n={counts.get(UNASSIGNED)!} /></li>}
-      </ul>
-      <div className="drawer-foot">
-        <button className="primary" onClick={onClose}>{fmt(T.topics.show_n, { n: listed, papers: plural(listed, T.word.paper) })}</button>
-      </div>
-    </nav>
-  );
-}
-
-/** Its primary subtopic, tags, and components are tags. `inNode`: the open node, whose path the tags leave out; `hide`:
- * a node the page already names (the open one); `hideMain`: grouped by primary subtopic. */
-function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: Paper; inNode?: string; hide?: string; hideMain: boolean; on: boolean; hit?: Hit }) {
-  const inbox = useStore(s => s.inbox.ids.has(id) ? s.inbox.name : null);
-  const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), bookmark = useStore(s => s.bookmark), picked = useStore(s => s.picked.includes(id));
-  const intent = intentOf(L, p), c = p.contribution, k = p.component;
-  const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
-  return (
-    <li className={`${on ? "on" : ""}${picked ? " picked" : ""}`}>
-      <a href={paperPath(id)}
-        onClick={e => {
-          if (e.button !== 0 || e.shiftKey) return;  // Shift+click opens the paper's own URL in a new window
-          e.preventDefault();
-          if (e.metaKey || e.ctrlKey) { togglePicked(id); return; }  // Cmd/Ctrl+click selects it
-          useStore.setState({ selected: id, partner: null, dialog: true });
-        }}>
-        <span className="pl-title">{p.title}</span>
-        <span className="pl-meta">{meta}</span>
-        {p.facets.goal && <span className="pl-goal">{p.facets.goal}</span>}
-        {hit && (hit.why.length > 0 || hit.score !== null) && (
-          <span className="pl-why">{hit.score !== null && <span className="score" title={T.results.score}>{hit.score.toFixed(2)}</span>}{hit.why.join(" · ")}</span>
-        )}
-        <span className="pl-tags">
-          {inbox !== null && <Label kind="new" title={fmt(T.new.title, { name: inbox })}>{T.new.tag}</Label>}
-          {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
-          {bookmark?.ids?.has(id) && <Label kind="bookmark">{bookmark.name}</Label>}
-          {intent && <Label kind="intent" title={T.topics.intent_tag}>{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
-          {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={k.about ? fmt(T.topics.component_about, { about: k.about }) : T.topics.component_tag}>{x}</Label>)}
-          {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.tags].filter(x => x !== hide).map(x =>
-            <Label key={x} kind="topic" title={fmt(x === p.topic!.subtopic ? T.topics.primary_tag : T.topics.tag, { name: x })}>{nodeTag(tree, x, inNode)}</Label>)}
-        </span>
-      </a>
-    </li>
-  );
-}
-
-function FilterRow({ name, help, children }: { name: string; help: ReactNode; children: ReactNode }) {
-  return (
-    <div className="frow">
-      <span className="frow-name">{name}<Help>{help}</Help></span>
-      <div className="fchips">{children}</div>
-    </div>
-  );
-}
-
-/** The filter chips, each with how many papers it would leave given the other kinds' filters. */
-function FilterBar({ base }: { base: Entry[] }) {
-  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, f: s.topicFilters })));
-  const df = useMemo(() => {  // papers per term and dataset in the whole library, to rank the distinctive ones
-    const n = new Map<string, number>();
-    for (const p of Object.values(s.D.papers)) for (const t of new Set([...p.terms, ...p.datasets])) n.set(t, (n.get(t) ?? 0) + 1);
-    return n;
-  }, [s.D]);
-  const counts = useMemo(() => Object.fromEntries(FILTER_KEYS.map(k => {
-    const c = new Map<string, number>();
-    for (const [, p] of base) if (passes(s.L, p, s.f, [k])) for (const v of new Set(valuesOf(s.L, p, k))) c.set(v, (c.get(v) ?? 0) + 1);
-    return [k, c];
-  })) as Record<FilterKey, Map<string, number>>, [base, s.L, s.f]);
-
-  const picked = (k: FilterKey, v: string) => !!s.f[k]?.includes(v);
-  const top = (k: FilterKey, limit: number, score: (v: string, n: number) => number) => {
-    const ranked = [...counts[k]].filter(([, n]) => n >= 2).sort((a, b) => score(b[0], b[1]) - score(a[0], a[1])).slice(0, limit).map(([v]) => v);
-    return [...(s.f[k] ?? []).filter(v => !ranked.includes(v)), ...ranked];
-  };
-  const total = Object.keys(s.D.papers).length;
-  const terms = top("term", TOP_TERMS, (v, n) => n * Math.log(total / (df.get(v) ?? 1)));
-  const datasets = top("dataset", TOP_DATASETS, (_, n) => n);
-  const kinds: Record<FilterKey, LabelKind> = { intent: "intent", component: "comp", term: "term", dataset: "dataset" };
-  const chips = (k: FilterKey, values: string[], title?: (v: string) => string | undefined) =>
-    values.filter(v => (counts[k].get(v) ?? 0) > 0 || picked(k, v)).map(v => (
-      <Label key={v} kind={kinds[k]} count={counts[k].get(v) ?? 0} on={picked(k, v)} title={title?.(v) ?? v} onClick={() => toggleTopicFilter(k, v)}>{v}</Label>
-    ));
-  const intent = s.L["@intent"], comp = s.L["@component"];
-  const [more, setMore] = useState(false);
-  const [shown, setShown] = useState(() => !narrow());  // on a phone the chips would fill the screen
-  const moreOpen = more || !!s.f.term?.length || !!s.f.dataset?.length;
-  const active = FILTER_KEYS.reduce((n, k) => n + (s.f[k]?.length ?? 0), 0);
-
-  if (!shown) return (
-    <div className="filters-foot closed">
-      <button onClick={() => setShown(true)}>{T.filters.show}{active ? fmt(T.filters.picked, { n: active }) : ""}</button>
-      {active > 0 && <button className="link" onClick={() => setTopicFilters({})}>{T.filters.clear}</button>}
-    </div>
-  );
-  return (
-    <div className="filters">
-      <FilterRow name={T.filters.intent} help={rich(T.filters.intent_help)}>
-        {chips("intent", intent.cats.map(c => c.name), v => intent.cats.find(c => c.name === v)?.definition)}
-      </FilterRow>
-      {comp && (
-        <FilterRow name={T.filters.component} help={rich(T.filters.component_help)}>
-          {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.definition)}
-        </FilterRow>
-      )}
-      {moreOpen ? <>
-        <FilterRow name={T.filters.terms} help={rich(T.filters.terms_help)}>
-          {chips("term", terms)}
-        </FilterRow>
-        <FilterRow name={T.filters.datasets} help={rich(T.filters.datasets_help)}>
-          {chips("dataset", datasets)}
-        </FilterRow>
-      </> : null}
-      <div className="filters-foot">
-        {!moreOpen && <button className="link" onClick={() => setMore(true)}>{T.filters.more}</button>}
-        {hasFilters(s.f) && <button className="link" onClick={() => setTopicFilters({})}>{T.filters.clear}</button>}
-        {narrow() && <button className="link" onClick={() => setShown(false)}>{T.filters.hide}</button>}
-        <span className="faint">{T.filters.rule}</span>
-      </div>
-    </div>
-  );
-}
-
-/** Model components against intent among the listed papers: where the work is, and a click to filter to a cell. */
-function Overview({ base }: { base: Entry[] }) {
-  const s = useStore(useShallow(s => ({ L: s.L, f: s.topicFilters })));
-  const comp = s.L["@component"], intent = s.L["@intent"];
-  const [open, setOpen] = useState(() => {
-    try { const v = localStorage.getItem(OVERVIEW_KEY); if (v) return v === "1"; } catch { /* no storage */ }
-    return !narrow();
-  });
-  const table = useMemo(() => {
-    const n = new Map<string, number>(), rowN = new Map<string, number>(), colN = new Map<string, number>();
-    for (const [, p] of base) {
-      if (!passes(s.L, p, s.f, ["component", "intent"])) continue;
-      const cols = valuesOf(s.L, p, "intent");
-      for (const r of new Set(valuesOf(s.L, p, "component"))) {
-        rowN.set(r, (rowN.get(r) ?? 0) + 1);
-        for (const c of cols) n.set(`${r}\u0000${c}`, (n.get(`${r}\u0000${c}`) ?? 0) + 1);
-      }
-      for (const c of cols) colN.set(c, (colN.get(c) ?? 0) + 1);
-    }
-    return { n, rowN, colN };
-  }, [base, s.L, s.f]);
-  if (!comp) return null;
-  const rows = [...comp.cats.map(c => c.name), NO_COMPONENT].filter(r => table.rowN.get(r));
-  const cols = intent.cats.map(c => c.name).filter(c => table.colN.get(c));
-  const max = Math.max(1, ...table.n.values());
-  const pick = (patch: { component?: string; intent?: string }) => setTopicFilters({
-    ...s.f, ...(patch.component ? { component: [patch.component] } : {}), ...(patch.intent ? { intent: [patch.intent] } : {}),
-  });
-  const isOn = (k: "component" | "intent", v: string) => !!s.f[k]?.includes(v);
-
-  return (
-    <details className="overview" open={open} onToggle={e => {
-      const o = (e.target as HTMLDetailsElement).open;
-      setOpen(o);
-      try { localStorage.setItem(OVERVIEW_KEY, o ? "1" : "0"); } catch { /* no storage */ }
-    }}>
-      <summary>
-        {T.overview.title}
-        <Help>{rich(T.overview.help)}</Help>
-      </summary>
-      {!open ? null : rows.length ? (  // a folded table would still widen the page
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th />
-                {cols.map(c => (
-                  <th key={c} scope="col" className="k-intent"><button className={`link${isOn("intent", c) ? " on" : ""}`} onClick={() => pick({ intent: c })}>{c}</button></th>
-                ))}
-                <th scope="col" className="num">{T.overview.all}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(r => (
-                <tr key={r}>
-                  <th scope="row" className="k-comp">
-                    <button className={`link${isOn("component", r) ? " on" : ""}`} onClick={() => pick({ component: r })}>{r}</button>
-                  </th>
-                  {cols.map(c => {
-                    const v = table.n.get(`${r}\u0000${c}`) ?? 0;
-                    return (
-                      <td key={c} className={isOn("component", r) && isOn("intent", c) ? "on" : ""}
-                        style={{ ["--a" as string]: `${Math.round(8 + 50 * v / max)}%` }}>
-                        {v > 0 && <button onClick={() => pick({ component: r, intent: c })} aria-label={fmt(T.overview.cell, { row: r, col: c, n: v })}>{v}</button>}
-                      </td>
-                    );
-                  })}
-                  <td className="num">{table.rowN.get(r)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : <p className="faint">{T.overview.empty}</p>}
-    </details>
-  );
-}
 
 /** Section order when grouped: the list's own order for labels, newest decade first, the rest alphabetical. */
-function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group, names: string[]): string[] {
+function sectionOrder(L: Labels, group: Group, names: string[]): string[] {
   const fixed = group === "component" ? [...(L["@component"]?.cats.map(c => c.name) ?? []), NO_COMPONENT]
     : group === "intent" ? L["@intent"].cats.map(c => c.name) : null;
   const LAST: string[] = [T.topics.not_labelled, T.topics.year_unknown, UNASSIGNED];
@@ -308,8 +37,9 @@ function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group
 export function TopicsView() {
   const s = useStore(useShallow(s => ({
     D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project, bookmark: s.bookmark,
-    set: s.topicSet, query: s.topicQuery, hits: s.topicHits, note: s.topicNote, topicK: s.topicK, inbox: s.inbox.ids,
+    set: s.topicSet, query: s.topicQuery, hits: s.topicHits, note: s.topicNote, topicK: s.topicK, inbox: s.inbox, picked: s.picked,
   })));
+  const picked = useMemo(() => new Set(s.picked), [s.picked]);
   const inSet = useMemo(() => (s.set ? new Set(s.set.ids) : null), [s.set]);  // a group of the map: only its papers
   // All papers, or only the new ones or those of the highlighted project or bookmark list
   const [want, setOnly] = useState<"" | "new" | ListKind>("");
@@ -317,7 +47,7 @@ export function TopicsView() {
   const marked = LIST_KINDS.filter(k => s[k]?.ids);
   // A choice ends when there is nothing of it left, e.g. the last new paper leaves the inbox
   const only = want === "new" ? (anyNew ? want : "") : want && marked.includes(want) ? want : "";
-  const onlyIds = only === "new" ? s.inbox : only ? s[only]!.ids : null;
+  const onlyIds = only === "new" ? s.inbox.ids : only ? s[only]!.ids : null;
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
   const list = useRef<HTMLDivElement>(null);
@@ -327,23 +57,25 @@ export function TopicsView() {
   useEffect(() => { setSort(now => (searching ? "relevance" : now === "relevance" ? "new" : now)); }, [searching]);
   const hitOf = useMemo(() => (s.hits ? new Map(s.hits.map((h, i) => [h.id, { h, i }])) : null), [s.hits]);
 
-  // isShown reads the hidden types from the store, so they are a dependency
-  const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && (!hitOf || hitOf.has(id))
-    && (!onlyIds || onlyIds.has(id))
-    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf, onlyIds]);
+  // The papers the page is limited to, before the search and the chips
+  const inScope = useCallback((id: string) => isShown(id) && (!inSet || inSet.has(id)) && (!onlyIds || onlyIds.has(id)),
+    [s.D, s.hidden, inSet, onlyIds]);  // isShown reads the hidden types from the store
+  const counts = useMemo(() => countPapers(s.D, id => inScope(id) && (!hitOf || hitOf.has(id)) && passes(s.L, s.D.papers[id], s.f)),
+    [s.D, s.L, s.f, inScope, hitOf]);
   // The node's papers before the chip filters (the chips count within them), then after them.
   const { base, baseAlso, typed } = useMemo(() => {
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
-      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyIds && !onlyIds.has(id))) continue;
+      if (!inScope(id)) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
       if (hitOf && !hitOf.has(id)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, hitOf, onlyIds, inSet]);
+  }, [s.D, s.sel, inScope, hitOf]);
+  const listed = useMemo(() => [...base, ...baseAlso], [base, baseAlso]);
   const { main, also } = useMemo(() => {
     const cmp = (a: Entry, b: Entry) => sort === "relevance" ? (hitOf?.get(a[0])?.i ?? 0) - (hitOf?.get(b[0])?.i ?? 0) : COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
@@ -351,32 +83,25 @@ export function TopicsView() {
   const sections = useMemo(() => {
     if (!s.group) return [["", main]] as [string, Entry[]][];
     const by = new Map<string, Entry[]>();
-    for (const e of main) { const g = groupOf(s.L, e[1], s.group); by.set(g, [...(by.get(g) ?? []), e]); }
+    for (const e of main) { const g = groupOf(s.L, e[1], s.group), es = by.get(g); if (es) es.push(e); else by.set(g, [e]); }
     return sectionOrder(s.L, s.group, [...by.keys()]).map(g => [g, by.get(g)!] as [string, Entry[]]);
   }, [main, s.group, s.L]);
 
   useEffect(() => { list.current?.scrollTo({ top: 0 }); }, [s.sel]);
-  useEffect(() => {  // Esc goes up the tree, unless the pop-up or a text field has it
-    const key = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement, st = useStore.getState();
-      if (e.key !== "Escape" || st.dialog || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
-      if (st.topicSel.length) showTopics(st.topicSel.slice(0, -1));
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
 
   const definition = nodeAt(s.D.topic_tree, s.sel)?.definition;
   const crumbs = [[], ...s.sel.map((_, i) => s.sel.slice(0, i + 1))];
   const inNode = s.sel[0] === UNASSIGNED ? undefined : s.sel.join(SEP) || undefined;
-  const hiddenNames = s.D.types.filter(t => s.hidden.includes(t.key)).map(t => t.name.toLowerCase());
+  const hiddenNames = hiddenTypeNames();
   const chipped = base.length - main.length;
   const row = (hideMain: boolean) => ([id, p]: Entry) =>
-    <PaperRow key={id} id={id} p={p} inNode={inNode} hide={inNode} hideMain={hideMain} on={id === s.selected} hit={hitOf?.get(id)?.h} />;
+    <PaperRow key={id} id={id} p={p} L={s.L} tree={s.D.topic_tree} inNode={inNode} hideMain={hideMain} on={id === s.selected} picked={picked.has(id)}
+      hit={hitOf?.get(id)?.h} inbox={s.inbox.ids.has(id) ? s.inbox.name : undefined}
+      project={s.project?.ids?.has(id) ? s.project.name : undefined} bookmark={s.bookmark?.ids?.has(id) ? s.bookmark.name : undefined} />;
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
-      {side && <Sidebar counts={counts} listed={main.length + also.length} onClose={() => setSide(false)} />}
+      {side && <TopicTree counts={counts} listed={main.length + also.length} onClose={() => setSide(false)} />}
       {side && <div className="scrim" onClick={() => setSide(false)} aria-hidden="true" />}
       <div className="paper-list" ref={list}>
         <header className="list-head">
@@ -404,7 +129,7 @@ export function TopicsView() {
             </nav>
           </div>
           {definition && <p className="list-def">{definition}</p>}
-          <FilterBar base={[...base, ...baseAlso]} />
+          <FilterBar base={listed} />
           <div className="list-tools">
             <span className="list-count">
               {fmt(T.topics.count, { n: main.length, papers: plural(main.length, T.word.paper) })}
@@ -423,7 +148,7 @@ export function TopicsView() {
             )}
             {searching && s.query.kind === "meaning" && (
               <select value={s.topicK} onChange={e => setTopicQuery({ topicK: +e.target.value })} aria-label={T.topics.keep}>
-                {[20, 50, 100, 200].map(k => <option key={k} value={k}>{fmt(T.topics.best_n, { n: k })}</option>)}
+                {TOP_KS.map(k => <option key={k} value={k}>{fmt(T.topics.best_n, { n: k })}</option>)}
               </select>
             )}
             <select value={s.group} onChange={e => setTopicGroup(e.target.value as Group)} aria-label={T.topics.group_label}>
@@ -436,7 +161,7 @@ export function TopicsView() {
             </select>
           </div>
         </header>
-        <Overview base={[...base, ...baseAlso]} />
+        <Overview base={listed} />
         {main.length === 0 && also.length === 0 && (
           <p className="list-empty">{chipped + typed ? T.topics.no_match : fmt(T.topics.empty, { name: selectionName(s.sel) })}</p>
         )}

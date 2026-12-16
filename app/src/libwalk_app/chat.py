@@ -1,11 +1,10 @@
 """The app's assistant: a chat with an LLM that answers with the MCP server's tools, run in the UI server.
 
 The browser sends the conversation so far, the new message, a note of what its map shows and up to four sets of
-papers, kept apart: those the user selected by hand, the results list, the highlighted paper project, and the highlighted
-bookmark list; this module calls the LLM llm.chat names (or the one the app picked: the local server or an OpenRouter
-model), runs its tool calls in this process (mcp_server's functions, plus show_papers, which the app carries out, and the literature
-search in OpenAlex, literature.py) and
-streams events back. The server keeps no conversation: the browser stores the messages each exchange adds (in the
+papers, kept apart: those the user selected by hand, the results list, the highlighted paper project, and the
+highlighted bookmark list. This module calls the LLM llm.chat names (or the one the app picked: the local server or an
+OpenRouter model), runs its tool calls in this process (mcp_server's functions, show_papers, which the app carries out,
+and the literature search in OpenAlex, literature.py), and streams events back. The server keeps no conversation: the browser stores the messages each exchange adds (in the
 OpenAI chat format both LLMs speak) and sends them again with the next message, and an exchange that breaks off
 adds nothing. API keys stay on the server.
 """
@@ -192,8 +191,7 @@ def paper_set_note(kind: str, ids: list[str], label: str = "", same: bool = Fals
 
 def context_note(context: dict) -> str:
     """The sets of papers the app picked out, each apart: {manual: {ids}, search: {ids, label}, project: {ids, label},
-    bookmark: {ids, label}},
-    each optionally with same=True."""
+    bookmark: {ids, label}}, each optionally with same=True."""
     out = ""
     for kind in CONTEXT_SETS:
         c = context.get(kind)
@@ -223,9 +221,9 @@ def options() -> dict:
     out = []
     for name in llm.names():
         b = llm.backend(name)
-        if b.base_url and b.model and (b.provider == "local" or llm.available(name)):
-            out.append({"id": name, "name": name, "provider": b.provider, "model": b.model,
-                        "available": llm.available(name)})
+        answers = llm.available(name)
+        if b.base_url and b.model and (b.provider == "local" or answers):
+            out.append({"id": name, "name": name, "provider": b.provider, "model": b.model, "available": answers})
     return {"backends": out, "default": cfg.llm.chat}
 
 

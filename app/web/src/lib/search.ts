@@ -4,7 +4,7 @@
 // somewhere, and papers rank by where: a title or a proposed method counts more than a term. Semantic search (the
 // server's embeddings) is fused with a looser keyword ranking, so names that embeddings handle poorly (MYNN, ERA5,
 // Cabauw) still lift the papers that carry them.
-import { TARGET_NAMES, type Data, type Paper } from "../api";
+import { targetName, type Data, type Paper } from "../api";
 import { T, fmt } from "../text";
 
 /** A paper found: its score (cosine for semantic search, null for keywords) and where the words matched. */
@@ -49,6 +49,13 @@ function words(q: string): string[] {
   return q.toLowerCase().split(/[\s,;]+/).map(w => w.replace(/^["'(]+|["'),.:]+$/g, "")).filter(Boolean);
 }
 
+/** The field of a paper that counts most among those the word is in. */
+function bestMatch(fs: Field[], re: RegExp): Field | null {
+  let best: Field | null = null;
+  for (const f of fs) if ((!best || f.weight > best.weight) && re.test(f.text)) best = f;
+  return best;
+}
+
 /** Papers among `ids` with every word of `q` somewhere, best first. */
 export function keywordSearch(D: Data, ids: string[], q: string): Hit[] {
   const ws = words(q);
@@ -62,8 +69,7 @@ export function keywordSearch(D: Data, ids: string[], q: string): Hit[] {
     let score = 0;
     const why = new Set<string>();
     for (const re of res) {
-      let best: Field | null = null;
-      for (const f of fs) if ((!best || f.weight > best.weight) && re.test(f.text)) best = f;
+      const best = bestMatch(fs, re);
       if (!best) { score = -1; break; }
       score += best.weight;
       if (best.why) why.add(best.why);
@@ -84,8 +90,7 @@ function anyWordRanking(D: Data, ids: string[], q: string): Map<string, { rank: 
   for (const w of ws) {
     const re = matcher(D, w), found: [string, Field][] = [];
     for (const [id, fs] of ix) {
-      let best: Field | null = null;
-      for (const f of fs) if ((!best || f.weight > best.weight) && re.test(f.text)) best = f;
+      const best = bestMatch(fs, re);
       if (best) found.push([id, best]);
     }
     if (!found.length || found.length > COMMON * n) continue;
@@ -107,9 +112,8 @@ function anyWordRanking(D: Data, ids: string[], q: string): Map<string, { rank: 
  * when both agree. The score stays the cosine; "all" notes which facet a paper matched best. */
 export function semanticHits(D: Data, r: { ids: string[]; scores: number[]; cosine: number[]; matched?: string[] },
   q: string | null, keep: (id: string) => boolean): Hit[] {
-  const name = (t: string) => D.facet_names[t] ?? TARGET_NAMES[t] ?? t;
   const order = r.ids.map((_, i) => i).filter(i => keep(r.ids[i])).sort((a, b) => r.scores[b] - r.scores[a]);
-  const hits = order.map(i => ({ id: r.ids[i], score: r.cosine[i], why: r.matched ? [`closest in ${name(r.matched[i]).toLowerCase()}`] : [] }));
+  const hits = order.map(i => ({ id: r.ids[i], score: r.cosine[i], why: r.matched ? [fmt(T.match.closest, { facet: targetName(D, r.matched[i]).toLowerCase() })] : [] }));
   if (!q) return hits;
   const kw = anyWordRanking(D, hits.map(h => h.id), q);
   const fused = hits.map((h, i) => {

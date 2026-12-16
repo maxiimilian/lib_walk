@@ -11,22 +11,7 @@ import hashlib
 import json
 
 from .config import COMPONENTS_PATH
-from .yaml_io import dump_list, load_list, text
-
-HEADER = """\
-# Model components for step 3d: which part of a model a work develops, modifies, evaluates, or compares. Not the subject
-# (the topic tree) nor what the work contributes (step 3b). Grouped by the topic tree's domains; a domain may have none:
-#
-# - name: Atmosphere
-#   components:
-#   - name: Radiation
-#     definition: >-
-#       Shortwave and longwave radiative transfer schemes ...
-#
-# '>-' folds the indented lines below it into one text. The definitions are shown to the model, so say what belongs
-# where. Every edit makes step 3d relabel all papers on its next run. Component names are unique across domains.
-#
-# Style: 'and', never '&', and the Oxford comma (a, b, and c)."""
+from .yaml_io import load_list, text
 
 
 def parse_groups(source: str) -> list[dict]:
@@ -49,10 +34,6 @@ def parse_groups(source: str) -> list[dict]:
 def flat(groups: list[dict]) -> list[dict]:
     """[{name, definition, domain}] in file order."""
     return [{**c, "domain": g["domain"]} for g in groups for c in g["components"]]
-
-
-def format_groups(groups: list[dict], header: str = HEADER) -> str:
-    return dump_list([{"name": g["domain"], "components": g["components"]} for g in groups], header)
 
 
 def load_groups() -> list[dict] | None:

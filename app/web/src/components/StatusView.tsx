@@ -1,10 +1,11 @@
-// The library's status (/status, library_status.py): papers that are probably in the library twice, what the pipeline
+// The library's status (/status, status.py): papers that are probably in the library twice, what the pipeline
 // has not done yet for each PDF in Zotero, items without a PDF, and files whose item is gone from Zotero.
 import { useEffect, useState, type ReactNode } from "react";
 import { libraryStatus, markNotDuplicates, type LibraryStatus, type StatusItem } from "../api";
 import { useShallow } from "zustand/react/shallow";
 import { paperPath } from "../lib/slug";
-import { newPapers, showPaperList, useStore } from "../store";
+import { doiLink, plainClick, zoteroLink } from "../lib/ui";
+import { newPapers, openDetails, showPaperList, useStore } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
 
@@ -12,17 +13,15 @@ const LIST_LIMIT = 8;  // longer lists show this many until unfolded
 
 const TYPE_NAMES: Record<string, string> = T.status.types;
 const typeName = (t: string) => TYPE_NAMES[t] ?? t;
-const zoteroLink = (key: string) => `zotero://select/library/items/${key}`;
 
-function openPaper(id: string) {
-  useStore.setState({ selected: id, partner: null, dialog: true });
-}
+/** Opens an item in Zotero. */
+const InZotero = ({ item }: { item: string }) => <a className="btn small" href={zoteroLink(item)}>{T.status.zotero}</a>;
 
-function Meta({ it }: { it: StatusItem }) {
+function Meta({ it }: { it: Pick<StatusItem, "byline" | "year" | "venue" | "doi"> }) {
   return (
     <span className="st-meta">
       {[it.byline || null, it.byline ? null : it.year, it.venue].filter(Boolean).join(" · ")}
-      {it.doi && <> · <a href={`https://doi.org/${it.doi}`} target="_blank" rel="noreferrer">{it.doi}</a></>}
+      {it.doi && <> · <a href={doiLink(it.doi)} target="_blank" rel="noreferrer">{it.doi}</a></>}
     </span>
   );
 }
@@ -53,10 +52,12 @@ function Section({ title, count, help, children }: { title: string; count: numbe
 function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: LibraryStatus) => void }) {
   const D = useStore(s => s.D)!;
   const [busy, setBusy] = useState("");
+  // The server may have a newer library than this page
+  const groups = st.duplicates.filter(g => g.ids.every(id => D.papers[id]));
   return (
-    <Section title={T.status.duplicates} count={st.duplicates.length} help={rich(T.status.duplicates_help)}>
+    <Section title={T.status.duplicates} count={groups.length} help={rich(T.status.duplicates_help)}>
       <ol className="st-dups">
-        {st.duplicates.map(g => {
+        {groups.map(g => {
           const key = g.ids.join(",");
           return (
             <li key={key} className="st-card">
@@ -68,15 +69,15 @@ function Duplicates({ st, onChange }: { st: LibraryStatus; onChange: (s: Library
                       <span className={`st-type${p.item_type === "preprint" ? " pre" : ""}`}>{typeName(p.item_type ?? "")}</span>
                       <div className="st-body">
                         <a className="st-title" href={paperPath(id)}
-                          onClick={e => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); openPaper(id); } }}>{p.title}</a>
-                        <Meta it={{ ...p, item_type: p.item_type ?? "", byline: p.byline }} />
+                          onClick={e => { if (plainClick(e)) { e.preventDefault(); openDetails(id); } }}>{p.title}</a>
+                        <Meta it={p} />
                         {g.ids.some(o => o !== id && D.papers[o].zotero_key === p.zotero_key) && (
                           <span className="st-meta st-same">{T.status.same_item}</span>
                         )}
                       </div>
                       <span className="st-actions">
                         {i === 0 && <span className="st-keep" title={T.status.keep_title}>{T.status.keep}</span>}
-                        <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
+                        <InZotero item={p.zotero_key} />
                       </span>
                     </li>
                   );
@@ -109,10 +110,10 @@ function NewPapers() {
       <Folding rows={rows} render={([id, p]) => (
         <li key={id}>
           <div className="st-body">
-            <button className="link st-title" onClick={() => openPaper(id)}>{p.title}</button>
+            <button className="link st-title" onClick={() => openDetails(id)}>{p.title}</button>
             <span className="st-meta">{[p.byline, p.venue, p.topic?.subtopic].filter(Boolean).join(" · ")}</span>
           </div>
-          <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
+          <InZotero item={p.zotero_key} />
         </li>
       )} />
       {shown.length > 0 && <button className="small st-show" onClick={() => showPaperList(shown, T.new.section, true)}>{T.new.show_on_map}</button>}
@@ -170,11 +171,11 @@ export function StatusView() {
                 <Folding rows={x.papers} render={p => (
                   <li key={p.id}>
                     <div className="st-body">
-                      {D.papers[p.id] ? <button className="link st-title" onClick={() => openPaper(p.id)}>{p.title}</button>
+                      {D.papers[p.id] ? <button className="link st-title" onClick={() => openDetails(p.id)}>{p.title}</button>
                         : <span className="st-title">{p.title}</span>}
                       <span className="st-meta">{[p.byline, p.year && !p.byline ? p.year : null, p.why, p.file].filter(Boolean).join(" · ")}</span>
                     </div>
-                    <a className="btn small" href={zoteroLink(p.zotero_key)}>{T.status.zotero}</a>
+                    <InZotero item={p.zotero_key} />
                   </li>
                 )} />
               </div>
@@ -190,7 +191,7 @@ export function StatusView() {
                   <Meta it={it} />
                   {it.other.length > 0 && <span className="st-meta">{fmt(T.status.attached, { files: it.other.join(", ") })}</span>}
                 </div>
-                <a className="btn small" href={zoteroLink(it.zotero_key)}>{T.status.zotero}</a>
+                <InZotero item={it.zotero_key} />
               </li>
             )} />
             {noPdfOther.length > 0 && (
@@ -200,7 +201,7 @@ export function StatusView() {
                   <li key={it.zotero_key}>
                     <span className="st-type">{typeName(it.item_type)}</span>
                     <div className="st-body"><span className="st-title">{it.title}</span><Meta it={it} /></div>
-                    <a className="btn small" href={zoteroLink(it.zotero_key)}>{T.status.zotero}</a>
+                    <InZotero item={it.zotero_key} />
                   </li>
                 )} />
               </details>

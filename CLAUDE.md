@@ -405,7 +405,9 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   the whole selection, in the paper pop-up that paper. It adds the papers' parent items in batches of 50 (their other
   collections stay) and leaves out papers that are in the list or a subcollection of it already. The choices are
   remembered per browser. Needs `ZOTERO_API_KEY` in the server's environment; without it the menu explains why it is off.
-  All of it goes through one lock, as pyzotero's shared client keeps state between calls. Below 1600 px the brand and
+  pyzotero's shared client keeps state between calls, so every use of it holds one lock (`zotero_live.client_lock`); a
+  list's papers are read by key alone, one light request per collection (~0.5 s), without that client. "Reload" in the
+  menu reads the collections anew, and a highlighted one that is gone from Zotero is no longer highlighted. Below 1600 px the brand and
   the Assistant button's text are hidden so search keeps its width.
 - Installable (PWA, December 2026): `app/web/public/` (manifest, icons, `sw.js`), which vite copies next to index.html and
   the server serves by name (`PUBLIC_FILES`). The service worker keeps the page, its assets, and `/api/data`, always
@@ -529,10 +531,19 @@ Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py
 labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
 tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
 `paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
-`mcp_server.py`, `chat.py`, `literature.py`, `inbox.py`, `paper_lists.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
-other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
+`mcp_server.py`, `chat.py`, `literature.py`, `zotero_live.py`: reading Zotero collections live, for `inbox.py` and `paper_lists.py`, `cluster_labels.py`,
+`acronyms.py`, `status.py`: duplicates). Steps do not import each other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
 the root README.md sets up the machines) and its own `tests/` for the pure logic: `uv run
 --with pytest pytest -q tests` in each (pytest is not a dependency, since `uv add` once broke the venv).
+
+UI code (`app/web/src/`): `main.tsx` starts everything once (the library, the router, your Zotero lists, the inbox);
+`store.ts` holds the state and its actions, `zotero.ts` those that talk to Zotero, `api.ts` the server's calls. Shared
+helpers, to use rather than write again: `lib/storage.ts` (what a browser remembers), `lib/ui.ts` (phone width, plain
+clicks, Zotero and DOI links), `lib/hash.ts`, and `openDetails`, `togglePicked`, `isShown` in the store (false for a
+paper this page does not know: the server may have a newer library than an open page). Shared components:
+`components/Menu.tsx` (a button with a pop-up; Esc closes only that), `Seg.tsx` (joined choice buttons), `Panel.tsx`,
+`Label.tsx`. The Topics page is `TopicsView.tsx` with `TopicTree.tsx`, `TopicFilters.tsx`, and `PaperRow.tsx`. Do not
+define a component inside another: it is a new one on every render, and its buttons lose the keyboard focus.
 
 ## Configuration
 

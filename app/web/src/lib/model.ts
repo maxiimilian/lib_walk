@@ -9,7 +9,7 @@ import { T, fmt } from "../text";
 
 export const HIDDEN = -2;    // papers outside the open drill-down group, drawn faintly
 export const EXCLUDED = -3;  // papers of a hidden item type, not shown at all
-export const MAX_CLUSTERS = 150;
+const MAX_CLUSTERS = 150;
 const DEFAULT_CLUSTERS = 20;
 
 export type Mode = "flat" | "drill";
@@ -53,7 +53,7 @@ function defaultThreshold(h: number[]) {
   const k = Math.max(2, Math.min(DEFAULT_CLUSTERS, Math.floor((h.length + 1) / 10)));
   return h.length ? h[Math.max(h.length - k, 0)] : 0;
 }
-export const clampThreshold = (h: number[], t: number | null) => {
+const clampThreshold = (h: number[], t: number | null) => {
   const [lo, hi] = thresholdRange(h);
   return t === null ? defaultThreshold(h) : Math.min(Math.max(t, lo), hi);
 };
@@ -69,7 +69,7 @@ function scopeHeights(F: Facet, scope: number[]): number[] {
 /** The largest branches of facet G's tree restricted to `scope` (rows of F). Papers missing from G stay unclustered. */
 function treeGroups(F: Facet, G: Facet, scope: number[], k: number, minSize: number): number[][] {
   const n = G.ids.length, mask = new Uint8Array(n);
-  scope.forEach(i => { const j = G.row.get(F.ids[i]); if (j !== undefined) mask[j] = 1; });
+  rowsOf(G, idsOf(F, scope)).forEach(j => { mask[j] = 1; });
   const cnt = countsUnder(G.linkage, n, mask);
   return splitNode(G.linkage, n, 2 * n - 2, k, minSize, v => cnt[v])
     .map(v => leavesOf(G.linkage, n, v).filter(j => mask[j]).map(j => F.row.get(G.ids[j])!));
@@ -157,8 +157,12 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
   return { F, labels, clusters, scope, kept: kept.length, levelKey, threshold, cmp, cmpCats, heights };
 }
 
+/** The rows of facet F that these papers have (those without one are left out), and the other way around. */
+export const rowsOf = (F: Facet, ids: Iterable<string>) => [...ids].flatMap(id => F.row.get(id) ?? []);
+export const idsOf = (F: Facet, rows: number[]) => rows.map(i => F.ids[i]);
+
 /** Terms of facet G that set these rows of G apart from the library (tf-idf), with their counts. */
-export function topTerms(G: Facet, rows: number[], k = 6): [string, number][] {
+function topTerms(G: Facet, rows: number[], k = 6): [string, number][] {
   const counts = new Map<string, number>(), N = G.terms.length;
   rows.forEach(j => G.terms[j].forEach(t => counts.set(t, (counts.get(t) ?? 0) + 1)));
   return [...counts].map(([t, c]) => [t, c, c * Math.log(N / G.df.get(t)!)] as const)
@@ -167,7 +171,7 @@ export function topTerms(G: Facet, rows: number[], k = 6): [string, number][] {
 
 /** Distinctive terms of a cluster (rows of F), in the vocabulary of facet G. */
 export const clusterTerms = (F: Facet, G: Facet, members: number[], k = 6) =>
-  topTerms(G, members.flatMap(i => { const j = G.row.get(F.ids[i]); return j === undefined ? [] : [j]; }), k);
+  topTerms(G, rowsOf(G, idsOf(F, members)), k);
 
 /** How the members spread over the compared categories: effective number (exp of the entropy) and counts. */
 export function spread(cmp: Int32Array, members: number[]) {

@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { ListKind } from "../api";
-import { addPapers, LIST_KINDS, useStore } from "../store";
+import { LIST_KINDS, useStore } from "../store";
 import { T, fmt } from "../text";
+import { addPapers } from "../zotero";
 
 export function AddTo({ papers }: { papers: string[] }) {
   const s = useStore(useShallow(s => ({ D: s.D!, project: s.project, bookmark: s.bookmark })));
