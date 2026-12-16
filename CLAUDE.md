@@ -451,7 +451,11 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   (2.5% above vLLM's count, ~20 ms) against the model's context (vLLM's `max_model_len` from `/v1/models`, OpenRouter's
   context length): over it, this exchange's earlier tool results are shortened, then the oldest exchanges left out
   (with a note), and a message too large on its own gets an error asking to leave out a set of papers. The answer gets
-  what room is left, up to 4096 tokens. `vllm.max_model_len` is 131072: vLLM's KV cache on an A6000 holds ~160k tokens
+  what room is left, up to 4096 tokens.
+  How long answers get is set by rules in the system prompt (no text between tool calls, under 150 words, one sentence
+  per paper, more than 8 papers go on the map), not by a token cap, which would cut answers off: with them DeepSeek
+  wrote 1000 words instead of 2000 on three test questions and named 23 instead of 26 of 31 profile-model papers (one
+  run each, December 2026). `vllm.max_model_len` is 131072: vLLM's KV cache on an A6000 holds ~160k tokens
   (only 16 of Qwen3.8's 64 layers are full attention, 64 KiB per token), shared by the requests in flight and filled on
   demand, so the longer limit costs the steps nothing. An
   app-side tool `show_papers` lists papers in the results panel and circles them (kept across facets, until the next
