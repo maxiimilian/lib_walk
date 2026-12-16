@@ -38,4 +38,6 @@ def test_the_inbox_tells_none_from_an_outage(client, monkeypatch):
 def test_bad_requests(client):
     assert client.post("/api/lists/bookmark", json={"name": " "}).status_code == 400
     assert client.post("/api/lists/bookmark/K/add", json={}).status_code == 400
+    for body in ({}, {"items": []}, {"items": [1]}, {"items": "I1"}):
+        assert client.post("/api/lists/bookmark/K/undo", json=body).status_code == 400
     assert client.get("/api/lists/other").status_code == 404

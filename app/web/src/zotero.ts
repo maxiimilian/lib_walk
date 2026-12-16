@@ -1,6 +1,6 @@
 // What the app reads of Zotero while it is open: your lists (paper projects and bookmarks; one of each is highlighted,
 // and papers can be added to it) and the inbox, whose papers are marked as new.
-import { addToList, ApiError, createList, fetchLists, inboxItems, listItems, type ListKind } from "./api";
+import { addToList, ApiError, createList, fetchLists, inboxItems, listItems, undoAddToList, type ListKind } from "./api";
 import { loadText, saveText } from "./lib/storage";
 import { LIST_KINDS, useStore, type ActiveList } from "./store";
 import { T } from "./text";
@@ -46,13 +46,32 @@ export async function selectList(kind: ListKind, key: string | null) {
 export async function addPapers(kind: ListKind, papers: string[]): Promise<{ added: number; failed: number }> {
   const x = get()[kind];
   if (!x) return { added: 0, failed: papers.length };
-  const inside = papersOf((await addToList(kind, x.key, papers)).items), now = get()[kind];
+  const { items, added: put } = await addToList(kind, x.key, papers), inside = papersOf(items), now = get()[kind];
+  if (put.length) set(s => ({ adds: [...s.adds, { kind, key: x.key, name: x.name, items: put, papers }] }));
   if (now?.key === x.key) {
     if (now.ids) setActive(kind, { ...now, ids: new Set([...now.ids, ...inside]) });
     else selectList(kind, x.key);  // its papers could not be read before
   }
   const added = papers.filter(id => inside.has(id)).length;
   return { added, failed: papers.length - added };
+}
+
+/** Undo the latest add: its items leave the list in Zotero again, those that were in it before stay. */
+export async function undoAdd(): Promise<{ name: string; undone: number; failed: number } | null> {
+  const last = get().adds.at(-1);
+  if (!last) return null;
+  const drop = (left: string[]) => set(s => ({ adds: s.adds.flatMap(a => a !== last ? [a] : left.length ? [{ ...a, items: left }] : []) }));
+  let left: string[];
+  try {
+    ({ left } = await undoAddToList(last.kind, last.key, last.items));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) drop([]);  // the list is gone: nothing to undo, so do not offer it again
+    throw e;
+  }
+  drop(left);
+  const out = papersOf(last.items.filter(i => !left.includes(i))), now = get()[last.kind];
+  if (now?.key === last.key && now.ids) setActive(last.kind, { ...now, ids: new Set([...now.ids].filter(id => !out.has(id))) });
+  return { name: last.name, undone: last.items.length - left.length, failed: left.length };
 }
 
 /** Make a new bookmark list in Zotero and highlight it. */

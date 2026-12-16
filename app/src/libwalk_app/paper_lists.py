@@ -2,7 +2,7 @@
 
 Each kind is the collections directly under one collection of the config (zotero.projects_root, zotero.bookmarks_root).
 The app highlights one list of each kind and adds papers to it; a new bookmark list can be made from the app. Papers
-are only ever added: taking one out, renaming, and deleting lists happen in Zotero.
+are only added, and an add can be undone: taking out others, renaming, and deleting lists happen in Zotero.
 """
 
 from libwalk_core import zotero_api
@@ -40,15 +40,24 @@ def item_keys(kind: str, key: str) -> list[str]:
     return sorted(found)
 
 
-def add(kind: str, key: str, items: list[str]) -> list[str]:
-    """Put Zotero items into a list; their other collections stay. Returns those that are in it now: the API refuses
-    items that changed meanwhile, and trashed ones are not found."""
+def add(kind: str, key: str, items: list[str]) -> tuple[list[str], list[str]]:
+    """Put Zotero items into a list; their other collections stay. Returns those that are in it now (the API refuses
+    items that changed meanwhile, and trashed ones are not found), and of them the ones this call put there."""
     _check(kind, key)
     with zotero_live.client_lock:
         found = zotero_api.items(items)
         new = [it for it in found if key not in it["data"]["collections"]]
         refused = zotero_api.set_item_collections([(it, [*it["data"]["collections"], key]) for it in new]) if new else []
-    return sorted({it["key"] for it in found} - set(refused))
+    return sorted({it["key"] for it in found} - set(refused)), sorted({it["key"] for it in new} - set(refused))
+
+
+def undo_add(kind: str, key: str, items: list[str]) -> list[str]:
+    """Take the items an add() put into a list out of it again; their other collections stay. Returns those still in it:
+    the API refuses items that changed meanwhile."""
+    _check(kind, key)
+    with zotero_live.client_lock:
+        there = [it for it in zotero_api.items(items) if key in it["data"]["collections"]]
+        return sorted(zotero_api.set_item_collections([(it, [c for c in it["data"]["collections"] if c != key]) for it in there])) if there else []
 
 
 def create(kind: str, name: str) -> dict:

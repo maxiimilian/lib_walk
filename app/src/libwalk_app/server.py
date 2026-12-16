@@ -249,12 +249,24 @@ def list_items(kind: str, key: str):
 @app.post("/api/lists/<any(project, bookmark):kind>/<key>/add")
 @asks_zotero
 def list_add(kind: str, key: str):
-    """Add papers ({papers: [ids]}) to a list; returns the Zotero item keys that are in it now."""
+    """Add papers ({papers: [ids]}) to a list; returns the Zotero item keys that are in it now, and those `added` just
+    now, which undo takes."""
     papers = (request.get_json(silent=True) or {}).get("papers")
     if not isinstance(papers, list) or not papers:
         abort(400)
     items = {library[p]["zotero_key"] for p in papers if isinstance(p, str) and p in library and library[p].get("item_type")}
-    return {"items": paper_lists.add(kind, key, sorted(items)) if items else []}
+    inside, added = paper_lists.add(kind, key, sorted(items)) if items else ([], [])
+    return {"items": inside, "added": added}
+
+
+@app.post("/api/lists/<any(project, bookmark):kind>/<key>/undo")
+@asks_zotero
+def list_undo(kind: str, key: str):
+    """Take the Zotero items an add put into a list ({items: [keys]}, its `added`) out again; returns those `left` in it."""
+    items = (request.get_json(silent=True) or {}).get("items")
+    if not isinstance(items, list) or not items or not all(isinstance(i, str) for i in items):
+        abort(400)
+    return {"left": paper_lists.undo_add(kind, key, items)}
 
 
 @app.get("/api/inbox")

@@ -24,6 +24,8 @@ export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the
 export type FoldId = "clusters" | "results" | "legend" | "picked" | "hints";
 /** The highlighted project or bookmark list; ids: its papers here, null while loading */
 export type ActiveList = PaperList & { ids: Set<string> | null };
+/** An add to a list that can be undone: the Zotero items it put there, and the papers it was asked for. */
+export type Added = PaperList & { kind: ListKind; items: string[]; papers: string[] };
 export const LIST_KINDS: ListKind[] = ["project", "bookmark"];
 /** The map, the topic tree with a list of papers, or the library's status */
 export type Page = "map" | "topics" | "status";
@@ -59,6 +61,7 @@ type State = {
   // Your lists in Zotero (zotero.ts; collections under zotero.projects_root and bookmarks_root), and the highlighted ones
   lists: Record<ListKind, { loaded: boolean; reason: string; list: PaperList[] }>;  // reason: why there are none to pick
   project: ActiveList | null; bookmark: ActiveList | null;
+  adds: Added[];  // since the page was loaded, the latest last
   // Papers of zotero.inbox_collection, marked as new: `ids` papers, `items` Zotero items (some may have no paper here)
   inbox: { name: string; reason: string; ids: Set<string>; items: string[] };
   markNew: boolean;  // a star on the map at them
@@ -84,7 +87,7 @@ const initial: State = {
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, naming: { busy: false, note: "" },
   lists: { project: { loaded: false, reason: "", list: [] }, bookmark: { loaded: false, reason: "", list: [] } },
-  project: null, bookmark: null, inbox: { name: "", reason: "", ids: new Set(), items: [] }, markNew: true,
+  project: null, bookmark: null, adds: [], inbox: { name: "", reason: "", ids: new Set(), items: [] }, markNew: true,
 };
 
 export const useStore = create<State>(() => initial);

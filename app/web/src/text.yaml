@@ -49,6 +49,7 @@ lists:
   add: + New bookmark list…
   name: Name
   create: Create
+  undo: "Undo: {n} added to {name}"
   reload: Reload from Zotero
 
 add:
@@ -59,6 +60,10 @@ add:
   all_in: Already in {name}
   done: "Added to {name}: {added}"
   some_failed: "Added to {name}: {added}; Zotero refused {failed}"
+  undo: Undo
+  undo_title: "Take the {n} just added out of {name} in Zotero again"
+  undone: "Undone, out of {name} again: {undone}"
+  undo_refused: "Undone in {name}: {undone}; Zotero refused {failed}"
 
 search:
   placeholder_words: Titles, authors, methods, datasets, terms…
@@ -532,6 +537,7 @@ notes:
   saving: Saving…
   save_failed: Saving failed ({status})
   add_failed: Adding failed ({status})
+  undo_failed: Undo failed ({status})
   create_failed: Creating failed ({status})
   naming_no_llm: "No LLM answers: pick one under ⚙ in the assistant."
   naming_partial: "{llm} failed on {failed} of {n} groups (structured outputs?)."

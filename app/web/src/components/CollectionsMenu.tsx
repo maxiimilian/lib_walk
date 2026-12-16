@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { ListKind } from "../api";
 import { LIST_KINDS, useStore } from "../store";
 import { T, fmt, rich } from "../text";
-import { loadLists, newBookmarkList, selectList } from "../zotero";
+import { loadLists, newBookmarkList, selectList, undoAdd } from "../zotero";
 import { Menu } from "./Menu";
 
 function NewList({ onDone }: { onDone: () => void }) {
@@ -53,6 +53,22 @@ function Section({ kind, onDone }: { kind: ListKind; onDone: () => void }) {
   );
 }
 
+/** The latest add, to undo also when its papers are no longer on screen. */
+function UndoLast() {
+  const last = useStore(s => s.adds.at(-1));
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  return (
+    <>
+      {last && <button className="link" disabled={busy} title={fmt(T.add.undo_title, { name: last.name, n: last.items.length })} onClick={() => {
+        setBusy(true);
+        setError("");
+        undoAdd().then(r => { if (r?.failed) setError(fmt(T.add.undo_refused, r)); }, e => setError((e as Error).message)).finally(() => setBusy(false));
+      }}>{fmt(T.lists.undo, { n: last.items.length, name: last.name })}</button>}
+      {error && <p className="error-text">{error}</p>}
+    </>
+  );
+}
+
 export function CollectionsMenu() {
   const s = useStore(useShallow(s => ({ lists: s.lists, project: s.project, bookmark: s.bookmark })));
   if (!LIST_KINDS.some(k => s.lists[k].loaded)) return null;
@@ -68,6 +84,7 @@ export function CollectionsMenu() {
       {close => <>
         <p>{rich(T.lists.help)}</p>
         {LIST_KINDS.map(k => <Section key={k} kind={k} onDone={close} />)}
+        <UndoLast />
         <button className="link" onClick={() => loadLists(true)}>{T.lists.reload}</button>
       </>}
     </Menu>

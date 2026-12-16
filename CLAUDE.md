@@ -399,12 +399,14 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   collection and its subcollections, read live through the web API, the collection list cached for a minute) get a ring
   on the map that does not dim the rest (the project's in the accent, the bookmarks' in `--bookmark`, around the
   project's when a paper is in both), a tag in the topic list, and go to the assistant as a set each. "+ New bookmark
-  list…" makes a collection under `bookmarks_root` (an existing one of that name is taken instead); the app never takes
-  papers out of a list, renames, or deletes one. "Add to" (`AddTo.tsx`) is one joined button with the highlighted lists'
+  list…" makes a collection under `bookmarks_root` (an existing one of that name is taken instead); the app renames and
+  deletes none, and takes papers out of a list only to undo an add. "Add to" (`AddTo.tsx`) is one joined button with the highlighted lists'
   names, greyed out while there is none: below the "Selected" panel and in the Topics page's bar (`PickedBar`) it adds
   the whole selection, in the paper pop-up that paper. It adds the papers' parent items in batches of 50 (their other
-  collections stay) and leaves out papers that are in the list or a subcollection of it already. The choices are
-  remembered per browser. Needs `ZOTERO_API_KEY` in the server's environment; without it the menu explains why it is off.
+  collections stay) and leaves out papers that are in the list or a subcollection of it already. Undo (next to
+  the button while its papers are on screen, and in the Collections menu) takes out the latest add, again and again back
+  to when the page was loaded: only the items the server reported as `added` by it, not those in the list before. The
+  choices are remembered per browser. Needs `ZOTERO_API_KEY` in the server's environment; without it the menu explains why it is off.
   pyzotero's shared client keeps state between calls, so every use of it holds one lock (`zotero_live.client_lock`); a
   list's papers are read by key alone, one light request per collection (~0.5 s), without that client. "Reload" in the
   menu reads the collections anew, and a highlighted one that is gone from Zotero is no longer highlighted. Below 1600 px the brand and

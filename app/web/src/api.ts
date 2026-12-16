@@ -139,9 +139,12 @@ export const listItems = (kind: ListKind, key: string) => getJson<{ items: strin
 /** The Zotero item keys in zotero.inbox_collection now; their papers are marked as new. */
 export const inboxItems = () => getJson<{ name: string; reason?: string; items: string[] }>("/api/inbox");
 
-/** Add papers to a list; the Zotero item keys that are in it now (Zotero can refuse some). */
+/** Add papers to a list; the Zotero item keys that are in it now (Zotero can refuse some), and of them those just `added`. */
 export const addToList = (kind: ListKind, key: string, papers: string[]) =>
-  postJson<{ items: string[] }>(`/api/lists/${kind}/${encodeURIComponent(key)}/add`, { papers }, T.notes.add_failed);
+  postJson<{ items: string[]; added: string[] }>(`/api/lists/${kind}/${encodeURIComponent(key)}/add`, { papers }, T.notes.add_failed);
+/** Take the items an add put into a list out again; those still in it (Zotero can refuse some). */
+export const undoAddToList = (kind: ListKind, key: string, items: string[]) =>
+  postJson<{ left: string[] }>(`/api/lists/${kind}/${encodeURIComponent(key)}/undo`, { items }, T.notes.undo_failed);
 /** A new bookmark list, or the existing one of that name. */
 export const createList = (name: string) => postJson<PaperList>("/api/lists/bookmark", { name }, T.notes.create_failed);
 

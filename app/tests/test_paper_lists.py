@@ -58,9 +58,24 @@ def test_a_list_must_be_of_its_kind(zotero):
 
 def test_adding_keeps_other_collections(zotero):
     zotero["refuse"] = {"I3"}
-    assert paper_lists.add("bookmark", "B1", ["I1", "I2", "I3", "GONE"]) == ["I1", "I2"]
+    assert paper_lists.add("bookmark", "B1", ["I1", "I2", "I3", "GONE"]) == (["I1", "I2"], ["I1", "I2"])
     assert zotero["items"] == {"I1": ["X", "B1"], "I2": ["P1", "B1"], "I3": ["P2"]}
-    assert paper_lists.add("bookmark", "B1", ["I1"]) == ["I1"] and zotero["writes"] == 1  # there already: nothing written
+    assert paper_lists.add("bookmark", "B1", ["I1"]) == (["I1"], []) and zotero["writes"] == 1  # there already: nothing written
+
+
+def test_undo_takes_out_only_what_the_add_put_in(zotero):
+    zotero["items"]["I2"] = ["P1", "B1"]  # in the list before
+    _, added = paper_lists.add("bookmark", "B1", ["I1", "I2", "I3"])
+    assert added == ["I1", "I3"]
+    zotero["refuse"] = {"I3"}
+    assert paper_lists.undo_add("bookmark", "B1", added) == ["I3"]
+    assert zotero["items"] == {"I1": ["X"], "I2": ["P1", "B1"], "I3": ["P2", "B1"]}
+    zotero["refuse"], writes = set(), zotero["writes"]
+    assert paper_lists.undo_add("bookmark", "B1", ["I3"]) == []
+    assert paper_lists.undo_add("bookmark", "B1", ["I3", "GONE"]) == [] and zotero["writes"] == writes + 1  # out already
+    with pytest.raises(paper_lists.NoCollection):
+        paper_lists.undo_add("bookmark", "X", ["I1"])
+    assert zotero["items"]["I1"] == ["X"]
 
 
 def test_new_bookmark_list(zotero):
