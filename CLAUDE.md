@@ -529,7 +529,7 @@ the root README.md sets up the machines) and its own `tests/` for the pure logic
 The repository is public (github.com/maxiimilian/lib_walk). Secrets live only in environment variables (`*_env`
 settings name them) or in `.env` at the repository's root (gitignored), which `config.py` reads into the environment on
 import, so the app, the MCP server, and every step have the keys; variables already set win. Each machine has its own
-(`lw pull`/`lw push` leave it alone); compose takes the same file with `--env-file .env`. `.githooks/pre-commit` (enable per clone with `git config
+(`lw pull`/`lw push` leave it alone); compose hands the same file to the containers (`env_file`), and `--env-file .env` fills in the variables of compose.yml itself (`UI_BIND`, `HOST_UID`, ...). `.githooks/pre-commit` (enable per clone with `git config
 core.hooksPath .githooks`) refuses staged changes that contain the value of any variable a `*_env` setting names (from the environment or `.env`),
 API-key-like strings, `.env`, `config/local.yaml`, `zotero.sqlite` or anything in `data/`. Checked when the
 repository went public: no secret in any of the first 60 commits (the Zotero key matched by value, key formats by
