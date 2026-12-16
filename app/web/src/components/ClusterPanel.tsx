@@ -5,7 +5,7 @@ import { loadOptions, useChat } from "../assistant/chat";
 import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, notLookedUp, openedGroups, unnamed } from "../lib/clusterNames";
 import { clusterTerms, levelName, levelsOf, spread, thresholdRange } from "../lib/model";
 import {
-  openCluster, save, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
+  openCluster, save, setColorBy, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
@@ -96,6 +96,25 @@ function GroupNames() {
   );
 }
 
+/** Color the points by a label or another facet's clusters; its legend opens on the right. */
+function ColorBy() {
+  const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, facet: s.facet, colorBy: s.colorBy })));
+  return (
+    <label className="color-by">
+      <span className="slider-head"><span>{T.color.title}</span><Help>{rich(T.color.help)}</Help></span>
+      <select value={s.colorBy} onChange={e => setColorBy(e.target.value)} aria-label={T.color.title}>
+        <option value="">{T.color.by_cluster}</option>
+        <optgroup label={T.color.labels}>
+          {Object.entries(s.L).map(([k, l]) => <option key={k} value={k}>{l.name}</option>)}
+        </optgroup>
+        <optgroup label={T.color.facets}>
+          {s.D.facet_order.filter(f => s.D.facets[f] && f !== s.facet).map(f => <option key={f} value={f}>{fmt(T.color.facet, { name: s.D.facet_names[f] })}</option>)}
+        </optgroup>
+      </select>
+    </label>
+  );
+}
+
 export function ClusterPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({
@@ -147,6 +166,7 @@ export function ClusterPanel() {
             <Slider label={T.clusters.gravity} value={Math.round(s.gravity * 100)} min={0} max={95} shown={s.gravity.toFixed(2)}
               onChange={v => setSetting({ gravity: v / 100 })}
               help={rich(T.clusters.gravity_help)} />
+            <ColorBy />
             {m.clusters.some(nameable) && <GroupNames />}
           </div>
         )}

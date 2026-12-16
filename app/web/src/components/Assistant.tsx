@@ -167,13 +167,13 @@ const count = (n: number, forms: { one: string; other: string }) => `${n} ${pick
 function setName(kind: SetKind, n: number, label: string) {
   return kind === "manual" ? count(n, T.assistant.set_names.manual)
     : kind === "search" ? count(n, T.assistant.set_names.search)
-    : fmt(T.assistant.set_names.project, { papers: count(n, T.word.paper), label });
+    : fmt(T.assistant.set_names[kind], { papers: count(n, T.word.paper), label });
 }
 const SET_HELP: Record<SetKind, string> = T.assistant.set_help;
 
 /** The sets of papers that go with the next message, each apart; a click leaves one out (or takes it back in). */
 function ContextChips() {
-  const st = useStore(useShallow(s => ({ D: s.D, picked: s.picked, results: s.results, query: s.query, project: s.project,
+  const st = useStore(useShallow(s => ({ D: s.D, picked: s.picked, results: s.results, query: s.query, project: s.project, bookmark: s.bookmark,
     open: s.panels.results, page: s.page, facet: s.facet })));
   const include = useChat(s => s.include);
   const sets = paperSets({ ...useStore.getState(), ...st, panels: { ...useStore.getState().panels, results: st.open } });

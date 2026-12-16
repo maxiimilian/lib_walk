@@ -1,12 +1,13 @@
 // The details of one paper, in a pop-up over the map.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel } from "../lib/clusterNames";
 import { intentOf } from "../lib/labels";
 import { nodeTag } from "../lib/topics";
 import { closePaper } from "../router";
-import { addPaperToProject, findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
+import { findSimilar, isShown, openPaper, showOnMap, togglePicked, useModel, useStore } from "../store";
 import { T, fmt, rich } from "../text";
+import { AddTo } from "./AddTo";
 import { Help } from "./Help";
 import { Label } from "./Label";
 
@@ -16,10 +17,17 @@ const FIT = T.paper.fit;
 export function PaperDialog() {
   const m = useModel();
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, id: s.selected, partner: s.partner, open: s.dialog, facet: s.facet,
-    hiddenTypes: s.hiddenTypes, project: s.project, picked: s.picked, inbox: s.inbox })));
-  const [adding, setAdding] = useState<{ id: string; note: string; err?: boolean } | null>(null);
+    hiddenTypes: s.hiddenTypes, picked: s.picked, inbox: s.inbox })));
   const ref = useRef<HTMLDialogElement>(null);
 
+  // Esc closes the pop-up and nothing behind it. Browsers close a modal dialog on Esc themselves, but not all embedded
+  // ones do. An open explanation in it takes the key first (Help.tsx).
+  useEffect(() => {
+    if (!s.open) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePaper(); } };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [s.open]);
   useEffect(() => {
     const d = ref.current!;
     if (s.open && s.id && !d.open) d.showModal();
@@ -64,14 +72,7 @@ export function PaperDialog() {
             <div className="actions">
               <a className="btn" href={`zotero://select/library/items/${p.zotero_key}`}>{T.paper.open_zotero}</a>
               {p.doi && <a className="btn" href={`https://doi.org/${p.doi}`} target="_blank" rel="noreferrer">{T.paper.doi}</a>}
-              {s.project?.ids && p.item_type && (s.project.ids.has(s.id!)
-                ? <Label kind="project" large>{fmt(T.paper.in_project, { name: s.project.name })}</Label>
-                : <button className="primary" disabled={adding?.id === s.id && !adding.err && adding.note === "…"} onClick={() => {
-                    const id = s.id!;
-                    setAdding({ id, note: "…" });
-                    addPaperToProject(id).then(note => setAdding({ id, note }), e => setAdding({ id, note: (e as Error).message, err: true }));
-                  }}>{fmt(T.paper.add_to_project, { name: s.project.name })}</button>)}
-              {adding?.id === s.id && adding.note !== "…" && <span className={adding.err ? "error-text" : "faint"}>{adding.note}</span>}
+              {p.item_type && <AddTo papers={[s.id!]} />}
               <button className={s.picked.includes(s.id!) ? "on" : ""} aria-pressed={s.picked.includes(s.id!)} onClick={() => togglePicked(s.id!)}
                 title={T.paper.select_title}>
                 {s.picked.includes(s.id!) ? T.paper.selected : T.paper.select}</button>

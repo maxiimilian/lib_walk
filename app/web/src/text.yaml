@@ -12,23 +12,53 @@ topbar:
   pages: {map: Map, topics: Topics, status: Status}
   facet: Facet
   facet_help: Layout and clusters from the bge-m3 embeddings of this facet's summaries.
-  color: Color
-  color_by_cluster: by cluster
-  color_labels: Labels
-  color_facets: Other facet's clusters
-  color_by: by {name}
-  color_by_facet: by {name} clusters
-  color_help: >-
-    Point color: a label or another facet's clusters. Shading keeps this facet's clusters, so a many-colored group is
-    alike here and different there.
   assistant: Assistant
-  usage_label: Map controls
   offline: Offline
   offline_title: "The server does not answer: this is the library as last loaded. Semantic search, the assistant, and the status page need the server. Click to try again."
-  usage_help: |-
-    **Map:** scroll or pinch to zoom, drag to pan, double-click to zoom in. Click a group's name to open it (top-down) or zoom to it (distance cut).
-    **Keys:** Esc up a level or closes the pop-up; / search.
-    **Select:** Cmd/Ctrl+click papers or group names; the assistant gets them.
+
+hints:
+  label: Mouse and keyboard
+  show: Mouse and keyboard
+  hide: Hide
+  keys:  # {cmd}: ⌘ on a Mac, else Ctrl
+    - [click, open a paper or group]
+    - ["{cmd} click", select or unselect it]
+    - [⇧ drag, select papers in a box]
+    - [drag, pan]
+    - [scroll, zoom]
+    - [esc, "up a level, like a click on the empty map"]
+    - [/, search]
+
+color:
+  title: Color points
+  by_cluster: by cluster
+  labels: Labels
+  facets: Other facet's clusters
+  facet: "{name} clusters"
+  help: >-
+    By a label or another facet's clusters. Shading keeps this facet's clusters, so a many-colored group is
+    alike here and different there.
+
+lists:
+  title: Highlight a project or bookmarks, and add papers to them
+  button: Collections
+  help: Zotero collections. Highlights one of each; “Add to” puts papers into them.
+  kinds: {project: Project, bookmark: Bookmarks}
+  active: {project: "Project: {name} ({n})", bookmark: "Bookmarks: {name} ({n})"}
+  none: None
+  add: + New bookmark list…
+  name: Name
+  create: Create
+  reload: Reload from Zotero
+
+add:
+  button: Add to…
+  label: Add to
+  none: Select a project or bookmark collection to activate
+  title: "Add to {name} in Zotero: {n}"
+  all_in: Already in {name}
+  done: "Added to {name}: {added}"
+  some_failed: "Added to {name}: {added}; Zotero refused {failed}"
 
 search:
   placeholder_words: Titles, authors, methods, datasets, terms…
@@ -110,7 +140,7 @@ topics:
   tree_label: Topic tree
   help: >-
     Domain › topic › subtopic (step 3c). Counts: primary subtopic. A node lists its primaries, then its tags.
-    “{unassigned}”: stale assignments.
+    “{unassigned}”: stale assignments. Cmd/Ctrl+click selects papers.
   fold_all: Fold all
   unfold_all: Unfold all
   hide: Hide
@@ -145,7 +175,8 @@ topics:
   closest: closest to “{q}”
   clear_search: Clear search
   hidden_types: " · {types} hidden"
-  only_project: Only {name}
+  only_label: Show
+  only_list: Only {name}
   keep: Hits kept
   best_n: Top {n}
   no_match: No match for the filters.
@@ -188,9 +219,7 @@ paper:
   group: "{facet} group {group}"
   open_zotero: Zotero
   doi: DOI ↗
-  in_project: In {name}
-  add_to_project: Add to {name}
-  select_title: Selection goes to the assistant (Cmd/Ctrl+click)
+  select_title: To add to a collection or ask the assistant (Cmd/Ctrl+click)
   selected: ✓ Selected
   select: Select
   show_on_map: Show on map
@@ -231,7 +260,9 @@ picked:
   label: Selected papers
   title: Selected
   clear: Clear the selection
-  help: Cmd/Ctrl+click papers or group names. Sent to the assistant as full records. Kept in this browser.
+  help: Cmd/Ctrl+click papers or group names, or Shift+drag a box. Sent to the assistant as full records. Kept in this browser.
+  count: "{n} selected"
+  clear_short: Clear
   show: Show
   show_title: Zoom to the selection
   ask: Ask
@@ -262,7 +293,7 @@ assistant:
   title: Assistant
   help: >-
     An LLM from `llms` (⚙) with the MCP tools, run by the server. Gets the view, the selection (full records), the
-    results, and the project (titles and goals); unchanged sets are not resent. Answers rest on the summaries.
+    results, the project, and the bookmarks (titles and goals); unchanged sets are not resent. Answers rest on the summaries.
     Asked for papers you lack, it searches OpenAlex.
   examples:
     - Compare the methods of the selected papers.
@@ -320,10 +351,12 @@ assistant:
     manual: {one: selected paper, other: selected papers}
     search: {one: search result, other: search results}
     project: "{papers} of {label}"
+    bookmark: "{papers} of {label}"
   set_help:
     manual: "Selection: full records."
     search: "Results list: titles and goals."
     project: "Project: titles and goals."
+    bookmark: "Bookmarks: titles and goals."
   set_included: Click to leave out.
   set_left_out: Left out; click to include.
 
@@ -442,14 +475,6 @@ new:
   elsewhere: "{n} more {items} in the collection without a paper on the map."
   items: {one: item, other: items}
   show_on_map: Show on map
-
-project:
-  title: Highlight a paper project
-  button: Project
-  label: Paper project
-  help: Subcollections of **{root}**, read live from Zotero.
-  none: None
-  reload: Reload
 
 types:
   all: All papers

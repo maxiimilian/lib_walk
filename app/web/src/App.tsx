@@ -4,6 +4,7 @@ import { loadData } from "./api";
 import { AssistantPanel } from "./components/Assistant";
 import { ClusterPanel } from "./components/ClusterPanel";
 import { Crumbs } from "./components/Crumbs";
+import { MapHints } from "./components/MapHints";
 import { MapView } from "./components/MapView";
 import { PaperDialog } from "./components/PaperDialog";
 import { LegendPanel, PickedPanel, ResultsPanel } from "./components/SidePanels";
@@ -61,6 +62,7 @@ export function App() {
             <ClusterNameLookup />
             <Crumbs />
             <PanelButtons />
+            <MapHints />
             {s.clusters && <ClusterPanel />}
             <div className="right-col">
               <PickedPanel />

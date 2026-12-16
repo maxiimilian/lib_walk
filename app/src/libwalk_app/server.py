@@ -39,7 +39,7 @@ from libwalk_core.components import load_components
 from libwalk_core.library import FACET_NAMES, FACETS, byline, facet_terms, facet_text
 from libwalk_core.topic_tree import load_tree
 
-from . import chat, cluster_labels, inbox, mcp_server
+from . import chat, cluster_labels, inbox, mcp_server, paper_lists
 from . import status as library_status
 from .acronyms import expand
 
@@ -209,94 +209,55 @@ def cluster_labels_clear():
     return {"cleared": cluster_labels.clear()}
 
 
-# ---------- paper projects: collections under zotero.projects_root, live through the Zotero web API ----------
-_collections = {"at": 0.0, "list": []}
-_collections_lock = Lock()
-
-
-def zotero_collections() -> list[dict]:
-    """Every collection of the Zotero library."""
-    from libwalk_core import zotero_api
-    with _collections_lock:  # the page asks for the projects and the inbox at once
-        if time.time() - _collections["at"] > 60:  # a minute is fresh enough; new projects show up after it
-            _collections.update(list=zotero_api.collections(), at=time.time())
-        return _collections["list"]
-
-
-def project_tree() -> tuple[dict | None, list[dict], dict[str, list[str]]]:
-    """The root collection, its child collections (the projects) and each project's descendants (itself included)."""
-    from libwalk_core import zotero_api
-    colls = zotero_collections()
-    root = zotero_api.find_collection(colls, cfg.zotero.projects_root)
-    if not root:
-        return None, [], {}
-    kids = {}
-    for c in colls:
-        kids.setdefault(c["data"]["parentCollection"] or "", []).append(c)
-    projects, below = sorted(kids.get(root["key"], []), key=lambda c: c["data"]["name"].casefold()), {}
-    for p in projects:
-        todo, below[p["key"]] = [p["key"]], []
-        while todo:
-            k = todo.pop()
-            below[p["key"]].append(k)
-            todo += [c["key"] for c in kids.get(k, [])]
-    return root, projects, below
-
-
-def projects_unavailable() -> str:
-    from libwalk_core import zotero_api
-    if not cfg.zotero.projects_root:
-        return "No zotero.projects_root in the config."
-    if not zotero_api.api_key():
-        return f"The server has no Zotero API key ({cfg.zotero.api_key_env})."
-    return ""
-
-
-@app.get("/api/projects")
-def projects():
-    """The paper projects: the collections under zotero.projects_root."""
-    if reason := projects_unavailable():
-        return {"available": False, "reason": reason, "projects": []}
+# ---------- paper projects and bookmark lists: Zotero collections, live through the web API (paper_lists.py) ----------
+@app.get("/api/lists/<any(project, bookmark):kind>")
+def list_collections(kind: str):
+    """The lists of a kind: the collections under its root in Zotero."""
+    root = paper_lists.root_name(kind)
     try:
-        root, ps, _ = project_tree()
+        return {"available": True, "root": root, "lists": paper_lists.lists(kind)}
+    except paper_lists.NoList as e:
+        return {"available": False, "root": root, "reason": str(e), "lists": []}
     except Exception as e:
-        return {"available": False, "reason": f"Zotero did not answer: {e}", "projects": []}
-    if not root:
-        return {"available": False, "reason": f"No collection '{cfg.zotero.projects_root}' in the library.", "projects": []}
-    return {"available": True, "root": cfg.zotero.projects_root,
-            "projects": [{"key": p["key"], "name": p["data"]["name"]} for p in ps]}
+        return {"available": False, "root": root, "reason": f"Zotero did not answer: {type(e).__name__}", "lists": []}
 
 
-@app.get("/api/projects/<key>")
-def project_items(key: str):
-    """Zotero item keys of a project's papers, its subcollections included."""
-    from libwalk_core import zotero_api
-    if projects_unavailable():
-        abort(503)
-    _, ps, below = project_tree()
-    if key not in below:
-        abort(404)
-    items = sorted({k for c in below[key] for k in zotero_api.collection_item_keys(c)})
-    return {"key": key, "items": items}
-
-
-@app.post("/api/projects/<key>/add")
-def project_add(key: str):
-    """Add a paper (its Zotero item) to a project's collection; its other collections stay."""
-    from libwalk_core import zotero_api
-    if projects_unavailable():
-        abort(503)
-    paper = (request.get_json(silent=True) or {}).get("paper")
-    _, ps, below = project_tree()
-    if key not in below or paper not in library or not library[paper].get("item_type"):
-        abort(400)
-    name = next(p["data"]["name"] for p in ps if p["key"] == key)
+@app.post("/api/lists/<any(project, bookmark):kind>")
+def list_create(kind: str):
+    """Make a new list (bookmarks only): {name} -> {key, name}."""
+    name = (request.get_json(silent=True) or {}).get("name")
     try:
-        added = zotero_api.add_to_collection(key, library[paper]["zotero_key"])
+        return paper_lists.create(kind, str(name or "")[:200])
+    except (paper_lists.NoList, ValueError) as e:
+        return {"error": str(e)}, 400
     except Exception as e:
         return {"error": f"Zotero refused: {e}"}, 502
-    return {"item": library[paper]["zotero_key"], "added": added,
-            "message": f"Added to {name}." if added else f"Already in {name}."}
+
+
+@app.get("/api/lists/<any(project, bookmark):kind>/<key>")
+def list_items(kind: str, key: str):
+    """Zotero item keys of a list's papers, its subcollections included."""
+    try:
+        return {"key": key, "items": paper_lists.item_keys(kind, key)}
+    except paper_lists.NoList as e:
+        return {"error": str(e)}, 404
+    except Exception as e:
+        return {"error": f"Zotero did not answer: {type(e).__name__}"}, 502
+
+
+@app.post("/api/lists/<any(project, bookmark):kind>/<key>/add")
+def list_add(kind: str, key: str):
+    """Add papers ({papers: [ids]}) to a list; returns the Zotero item keys that are in it now."""
+    papers = (request.get_json(silent=True) or {}).get("papers")
+    if not isinstance(papers, list) or not papers:
+        abort(400)
+    items = {library[p]["zotero_key"] for p in papers if isinstance(p, str) and p in library and library[p].get("item_type")}
+    try:
+        return {"items": paper_lists.add(kind, key, sorted(items)) if items else []}
+    except paper_lists.NoList as e:
+        return {"error": str(e)}, 404
+    except Exception as e:
+        return {"error": f"Zotero refused: {e}"}, 502
 
 
 @app.get("/api/inbox")
@@ -304,7 +265,7 @@ def inbox_items():
     """Zotero item keys in zotero.inbox_collection now, whose papers the app marks as new."""
     name = cfg.zotero.inbox_collection
     try:
-        return {"available": True, "name": name, "items": inbox.item_keys(zotero_collections)}
+        return {"available": True, "name": name, "items": inbox.item_keys(paper_lists.collections)}
     except inbox.NoInbox as e:
         return {"available": False, "name": name, "reason": str(e), "items": []}
     except Exception as e:  # the app keeps the marks it has

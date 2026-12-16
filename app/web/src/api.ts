@@ -134,24 +134,29 @@ export async function clearClusterNames(): Promise<void> {
   if (!r.ok) throw new ApiError(r.status, `${r.status}`);
 }
 
-/** Paper projects: the Zotero collections under zotero.projects_root, read live through the server. */
-export type Project = { key: string; name: string };
-export const listProjects = () =>
-  getJson<{ available: boolean; reason?: string; root?: string; projects: Project[] }>("/api/projects");
-/** Zotero item keys of a project's papers (its subcollections included). */
-export const projectItems = (key: string) => getJson<{ items: string[] }>(`/api/projects/${encodeURIComponent(key)}`);
+/** Your lists of papers in Zotero, read live through the server (paper_lists.py): the collections under
+ * zotero.projects_root and zotero.bookmarks_root. */
+export type ListKind = "project" | "bookmark";
+export type PaperList = { key: string; name: string };
+export const fetchLists = (kind: ListKind) =>
+  getJson<{ available: boolean; reason?: string; root: string; lists: PaperList[] }>(`/api/lists/${kind}`);
+/** Zotero item keys of a list's papers (its subcollections included). */
+export const listItems = (kind: ListKind, key: string) => getJson<{ items: string[] }>(`/api/lists/${kind}/${encodeURIComponent(key)}`);
 
 /** The Zotero item keys in zotero.inbox_collection now; their papers are marked as new. */
 export const inboxItems = () => getJson<{ available: boolean; name: string; reason?: string; items: string[] }>("/api/inbox");
 
-export async function addToProject(key: string, paper: string): Promise<{ added: boolean; message: string }> {
-  const r = await fetch(`/api/projects/${encodeURIComponent(key)}/add`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paper }),
-  });
+async function postList<R>(path: string, body: object): Promise<R> {
+  const r = await fetch(`/api/lists/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const res = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(r.status, res.error ?? fmt(T.notes.add_failed, { status: r.status }));
   return res;
 }
+/** Add papers to a list; the Zotero item keys that are in it now (Zotero can refuse some). */
+export const addToList = (kind: ListKind, key: string, papers: string[]) =>
+  postList<{ items: string[] }>(`${kind}/${encodeURIComponent(key)}/add`, { papers });
+/** A new bookmark list, or the existing one of that name. */
+export const createList = (name: string) => postList<PaperList>("bookmark", { name });
 
 /** The status page (status.py): the pipeline's progress per Zotero PDF as of the bundle, items without one, likely duplicates. */
 export type StatusItem = {

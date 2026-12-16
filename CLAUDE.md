@@ -114,7 +114,8 @@ only, one facet at a time, tuned by hand in an interactive UI.
   before it lacked (`new.json`), which no one could check off. Marks: a blue star at the paper's upper right on the map
   ("New · N" next to the zoom buttons switches them; rings already mean search hits, the project, and the selection, and
   a dot looked like one more paper; in the top bar the button squeezed the search), a "New" tag in the Topics list and
-  the paper pop-up, "Only new" on the Topics page (the tree's counts follow it), and a "New papers" section on the
+  the paper pop-up, "Only new" in the Topics page's first menu (all papers, only new, only the project's, or only the
+  bookmarks'; the tree's counts follow it), and a "New papers" section on the
   status page, which also counts the collection's items without a paper on the map.
 - Sync (`pipeline/.../sync.py`, December 2026; it replaced a hub on the VPS with a lock for whole runs): `remotes.<name>`
   in the config (an ssh host and the checkout's directory there); `lw pull <remote>` and `lw push <remote>` move any of
@@ -292,7 +293,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   `cut=`, and restored on the way back up; the distance of each facet's whole map and of each
   group, by facet and papers, is remembered per browser, so switching facets or splitting a group again restores the
   cut set there; a URL's `cut=` wins, a level without one falls back to the remembered distance, then the default). Top-down split (`drill`): splits the papers into a set number of groups
-  level by level and opens any group into the next level. Esc or the path above the map goes back up in both;
+  level by level and opens any group into the next level. Esc, a click on the empty map (after 250 ms, as a double
+  click zooms in; nothing at the top level), or the path above the map goes back up in both;
   switching modes closes the open groups. The levels are
   chosen in order (none by default, so the facet's own tree splits from the top; until December 2026 topic, subtopic,
   intent): labels (domain, topic, and subtopic from step 3c's primary; from step
@@ -309,15 +311,16 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   or a tap on the title unfolds it, x closes it; fold states remembered per browser, and new search results unfold
   their panel). The cluster list's x hides it (a button on the map brings it back), the results' x clears the search,
   the legend's x ends the coloring, the selection's x clears it. On a phone they are sheets, one open at a time; a folded one is just a bar, so the
-  results can stay as a bar over the map. Cmd+click (Ctrl+click) on a paper, on the map or in a list, selects it for
-  the assistant, and on a group's name selects all its papers (again: drops them); on a phone, Select in the paper's
-  details. Selected papers get an orange outer ring and keep their titles when zoomed in; the "Selected" panel lists
-  them (Show zooms to them, Ask opens the assistant); kept per browser. Clicking a paper opens its details in a pop-up (contribution with quoted
+  results can stay as a bar over the map. Cmd+click (Ctrl+click) on a paper, on the map or in a list, selects it, and
+  on a group's name selects all its papers (again: drops them); Shift+drag on the map adds the papers in a box, without
+  those faded by a search, a focused group, or a legend category; on a phone, Select in the paper's details. Selected papers get an orange outer ring and keep their titles when zoomed in; the "Selected" panel lists
+  them (Show zooms to them, Ask opens the assistant, "Add to" files them in Zotero), on the Topics page a bar at the
+  bottom; kept per browser. `MapHints.tsx` lists the mouse and keyboard commands at the map's bottom left (folds to a "?"). Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
-  shading, "pull groups together" (gravity), a paper-type menu in the top bar ("No books ▾") that leaves Zotero item
+  shading, "pull groups together" (gravity), a paper-type menu in the top bar (a funnel, with a dot while a type is hidden) that leaves Zotero item
   types out of the clustering, map, search and topic list (books hidden by default, remembered per browser), zoom and pan, paper titles when zoomed in (only
-  the picked-out papers' while search results, the assistant's list or a legend category are shown). "Color" colors
+  the picked-out papers' while search results, the assistant's list or a legend category are shown). "Color points" in the Adjust panel (until December 2026 in the top bar, where it was little used) colors
   the points by a label or by another facet's clusters (shading keeps this facet's), shows each
   cluster's spread over them, and for facets lists "unexpected neighbours": pairs among each paper's 10
   nearest in this facet that are least similar in the other (z-scores; chapters of one book skipped).
@@ -389,15 +392,21 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   facet and view) and names all groups on screen anew, e.g. with a better model. With Qwen about 0.8 s per new group on
   one A6000, mostly reading the prompts. Asking for a sentence on what the papers share before the
   label took 5 times as long without better names, so the answer is the label alone.
-- Paper projects (`web/src/components/ProjectMenu.tsx`, `/api/projects*`): the collections directly under
-  `zotero.projects_root` (here `PROJECTS`; matched ignoring case, spaces and underscores) are
-  your paper projects. The "Project" menu in the top bar highlights one: its papers (the collection and its
-  subcollections, read live through the web API, collection list cached for a minute) get an accent ring on the map
-  that does not dim the rest, a tag in the topic list with an "Only <project>" switch, and the assistant is told. The
-  paper pop-up then shows "In <project>" or "Add to <project>", which adds the paper's parent item to that collection
-  (its other collections stay). The choice is remembered per browser. Needs `ZOTERO_API_KEY` in the server's
-  environment; without it the menu explains why it is off. Top bar at 1440 px: below 1600 px the brand, the "Color"
-  label and the Assistant button's text are hidden so search keeps ~250 px.
+- Projects and bookmarks (`app/.../paper_lists.py`, `/api/lists/<project|bookmark>*`, `web/src/components/CollectionsMenu.tsx`):
+  the collections directly under `zotero.projects_root` (here `PROJECTS`) are your paper projects, those under
+  `zotero.bookmarks_root` (`BOOKMARKS`) your bookmark lists; both are matched ignoring case, spaces, and underscores.
+  The "Collections" menu in the top bar (one menu for both, as the bar was full) highlights one of each: its papers (the
+  collection and its subcollections, read live through the web API, the collection list cached for a minute) get a ring
+  on the map that does not dim the rest (the project's in the accent, the bookmarks' in `--bookmark`, around the
+  project's when a paper is in both), a tag in the topic list, and go to the assistant as a set each. "+ New bookmark
+  list…" makes a collection under `bookmarks_root` (an existing one of that name is taken instead); the app never takes
+  papers out of a list, renames, or deletes one. "Add to" (`AddTo.tsx`) is one joined button with the highlighted lists'
+  names, greyed out while there is none: below the "Selected" panel and in the Topics page's bar (`PickedBar`) it adds
+  the whole selection, in the paper pop-up that paper. It adds the papers' parent items in batches of 50 (their other
+  collections stay) and leaves out papers that are in the list or a subcollection of it already. The choices are
+  remembered per browser. Needs `ZOTERO_API_KEY` in the server's environment; without it the menu explains why it is off.
+  All of it goes through one lock, as pyzotero's shared client keeps state between calls. Below 1600 px the brand and
+  the Assistant button's text are hidden so search keeps its width.
 - Installable (PWA, December 2026): `app/web/public/` (manifest, icons, `sw.js`), which vite copies next to index.html and
   the server serves by name (`PUBLIC_FILES`). The service worker keeps the page, its assets, and `/api/data`, always
   asking the server first, so the app also opens while the server is off: map, Topics, and keyword search then work
@@ -430,11 +439,12 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   conversation: the browser keeps the added messages (OpenAI chat format, OpenRouter's reasoning details included,
   which models like Claude need back with tool results) and sends them again; an exchange that breaks off (Stop, an
   error) adds nothing, and another model starts over. API keys stay in the server's environment, and the MCP server
-  need not be reachable from the browser. Three sets of papers go with the user's message, each in its own block so the
+  need not be reachable from the browser. Up to four sets of papers go with the user's message, each in its own block so the
   LLM keeps them apart: papers selected by hand (`<selected_papers>`: the first 12 as full records, ~700 tokens each,
   as Qwen has 32k of context; up to 100 more by title, year and goal; the rest by id), the results list on the map
   (`<search_results>`: a word or meaning search, similar papers or the assistant's own list, with what produced it)
-  and the highlighted paper project (`<project_papers>`, with its name); the last two by title, year and goal for the
+  the highlighted paper project (`<project_papers>`, with its name), and the highlighted bookmark list
+  (`<bookmarked_papers>`, likewise); the last three by title, year and goal for the
   first 40, the rest by id. A set that went with an earlier message of the conversation unchanged goes as a one-line
   `unchanged` note. Chips above the message box show the sets and leave one out with a click.
   Conversations are saved in the browser only (IndexedDB `libwalk`, `web/src/assistant/saved.ts`; a conversation with
@@ -519,7 +529,7 @@ Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py
 labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
 tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
 `paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
-`mcp_server.py`, `chat.py`, `literature.py`, `inbox.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
+`mcp_server.py`, `chat.py`, `literature.py`, `inbox.py`, `paper_lists.py`, `cluster_labels.py`, `acronyms.py`, `status.py`: duplicates). Steps do not import each
 other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
 the root README.md sets up the machines) and its own `tests/` for the pure logic: `uv run
 --with pytest pytest -q tests` in each (pytest is not a dependency, since `uv add` once broke the venv).
@@ -551,7 +561,7 @@ publishes them on the host's addresses; merged with the former `docker` profile 
 torch; an explicit environment variable wins), `llm` (which LLM each use takes, providers' settings), `llms` (the LLMs by name), `embed`,
 `docling`, `docling_serve` and `vllm` (workstation only, read by the start scripts through `python -m libwalk_core.config shell <section>`), `server` (host,
 port, optional basic auth when the variable in `password_env` is set), `mcp` (localhost by default), `zotero` (web API: metadata source, library, key variable,
-collection names, include_secondary, projects_root, inbox_collection), `literature` (OpenAlex: address, key variable). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
+collection names, include_secondary, projects_root, bookmarks_root, inbox_collection), `literature` (OpenAlex: address, key variable). `paths.pdfs` is the glob for the papers' files. Secrets never go into the files: `*_env` settings name environment
 variables. `uv run --project core python -m libwalk_core.config` prints the merged settings.
 
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
@@ -581,7 +591,7 @@ uv run lw bundle                                                  # the bundle f
 ./run.sh                                                          # builds the UI, starts both servers below
 (cd web && npm install && npm run build)                          # UI, after every change in web/
 uv run libwalk-server                                             # UI on [server] host:port
-(cd web && npm run dev)                                           # UI with live reload on :5173, API from :8050
+./run_dev.sh                                                      # UI with live reload on :5173, API from :8050 (no MCP server)
 uv run libwalk-mcp --http                                         # MCP for other LLMs on [mcp] host:port/mcp
 docker compose --env-file .env -f app/compose.yml up -d --build   # on the server, from the checkout (README.md)
 # in each of core/, pipeline/, app/

@@ -2,7 +2,7 @@
 // intent, model component, vocabulary terms and datasets, optionally grouped, with an overview of components by intent.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { Paper } from "../api";
+import type { ListKind, Paper } from "../api";
 import type { Hit } from "../lib/search";
 import { intentOf } from "../lib/labels";
 import { paperPath } from "../lib/slug";
@@ -11,11 +11,12 @@ import {
   type FilterKey, type Group,
 } from "../lib/topics";
 import {
-  clearPaperSet, isShown, newPapers, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore,
+  clearPaperSet, isShown, newPapers, runTopicSearch, setTopicFilters, setTopicGroup, setTopicQuery, showMapPage, showTopics, toggleTopicFilter, togglePicked, useStore, LIST_KINDS,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
 import { Label, type LabelKind } from "./Label";
+import { PickedBar } from "./SidePanels";
 
 type Sort = "relevance" | "new" | "old" | "title";
 const SORTS: Record<Sort, string> = T.topics.sorts;
@@ -109,7 +110,7 @@ function Sidebar({ counts, listed, onClose }: { counts: Map<string, number>; lis
  * a node the page already names (the open one); `hideMain`: grouped by primary subtopic. */
 function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: Paper; inNode?: string; hide?: string; hideMain: boolean; on: boolean; hit?: Hit }) {
   const inbox = useStore(s => s.inbox.ids.has(id) ? s.inbox.name : null);
-  const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), picked = useStore(s => s.picked.includes(id));
+  const L = useStore(s => s.L), tree = useStore(s => s.D!.topic_tree), project = useStore(s => s.project), bookmark = useStore(s => s.bookmark), picked = useStore(s => s.picked.includes(id));
   const intent = intentOf(L, p), c = p.contribution, k = p.component;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
@@ -130,6 +131,7 @@ function PaperRow({ id, p, inNode, hide, hideMain, on, hit }: { id: string; p: P
         <span className="pl-tags">
           {inbox !== null && <Label kind="new" title={fmt(T.new.title, { name: inbox })}>{T.new.tag}</Label>}
           {project?.ids?.has(id) && <Label kind="project">{project.name}</Label>}
+          {bookmark?.ids?.has(id) && <Label kind="bookmark">{bookmark.name}</Label>}
           {intent && <Label kind="intent" title={T.topics.intent_tag}>{intent.name}{c?.new_method && c.method_is_main ? `: ${c.new_method}` : ""}</Label>}
           {k?.main && [k.main, ...k.secondary].map(x => <Label key={x} kind="comp" title={k.about ? fmt(T.topics.component_about, { about: k.about }) : T.topics.component_tag}>{x}</Label>)}
           {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.tags].filter(x => x !== hide).map(x =>
@@ -305,14 +307,17 @@ function sectionOrder(L: ReturnType<typeof useStore.getState>["L"], group: Group
 
 export function TopicsView() {
   const s = useStore(useShallow(s => ({
-    D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project,
+    D: s.D!, L: s.L, sel: s.topicSel, hidden: s.hiddenTypes, selected: s.selected, f: s.topicFilters, group: s.topicGroup, project: s.project, bookmark: s.bookmark,
     set: s.topicSet, query: s.topicQuery, hits: s.topicHits, note: s.topicNote, topicK: s.topicK, inbox: s.inbox.ids,
   })));
   const inSet = useMemo(() => (s.set ? new Set(s.set.ids) : null), [s.set]);  // a group of the map: only its papers
-  const [onlyProject, setOnlyProject] = useState(false);
-  const [wantNew, setOnlyNew] = useState(false);
+  // All papers, or only the new ones or those of the highlighted project or bookmark list
+  const [want, setOnly] = useState<"" | "new" | ListKind>("");
   const anyNew = useStore(s => newPapers(s).length > 0);
-  const onlyNew = wantNew && anyNew;  // the last one can leave the inbox while the list shows only new ones
+  const marked = LIST_KINDS.filter(k => s[k]?.ids);
+  // A choice ends when there is nothing of it left, e.g. the last new paper leaves the inbox
+  const only = want === "new" ? (anyNew ? want : "") : want && marked.includes(want) ? want : "";
+  const onlyIds = only === "new" ? s.inbox : only ? s[only]!.ids : null;
   const [side, setSide] = useState(() => !narrow());
   const [sort, setSort] = useState<Sort>("new");
   const list = useRef<HTMLDivElement>(null);
@@ -324,21 +329,21 @@ export function TopicsView() {
 
   // isShown reads the hidden types from the store, so they are a dependency
   const counts = useMemo(() => countPapers(s.D, id => isShown(id) && (!inSet || inSet.has(id)) && (!hitOf || hitOf.has(id))
-    && (!onlyNew || s.inbox.has(id))
-    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf, onlyNew, s.inbox]);
+    && (!onlyIds || onlyIds.has(id))
+    && passes(s.L, s.D.papers[id], s.f)), [s.D, s.L, s.hidden, s.f, inSet, hitOf, onlyIds]);
   // The node's papers before the chip filters (the chips count within them), then after them.
   const { base, baseAlso, typed } = useMemo(() => {
     const base: Entry[] = [], baseAlso: Entry[] = [];
     let typed = 0;
     for (const [id, p] of Object.entries(s.D.papers)) {
-      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyProject && s.project?.ids && !s.project.ids.has(id)) || (onlyNew && !s.inbox.has(id))) continue;
+      if (!isShown(id) || (inSet && !inSet.has(id)) || (onlyIds && !onlyIds.has(id))) continue;
       const m = membership(p, s.sel);
       if (!m) continue;
       if (hitOf && !hitOf.has(id)) { typed++; continue; }
       (m === "main" ? base : baseAlso).push([id, p]);
     }
     return { base, baseAlso, typed };
-  }, [s.D, s.sel, s.hidden, hitOf, onlyProject, s.project, onlyNew, s.inbox, inSet]);
+  }, [s.D, s.sel, s.hidden, hitOf, onlyIds, inSet]);
   const { main, also } = useMemo(() => {
     const cmp = (a: Entry, b: Entry) => sort === "relevance" ? (hitOf?.get(a[0])?.i ?? 0) - (hitOf?.get(b[0])?.i ?? 0) : COMPARE[sort](a[1], b[1]);
     return { main: base.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp), also: baseAlso.filter(([, p]) => passes(s.L, p, s.f)).sort(cmp) };
@@ -409,11 +414,12 @@ export function TopicsView() {
               {searching && <button className="link" onClick={() => setTopicQuery({ q: "" })}>{T.topics.clear_search}</button>}
               {hiddenNames.length > 0 && <span className="faint">{fmt(T.topics.hidden_types, { types: hiddenNames.join(", ") })}</span>}
             </span>
-            {anyNew && (
-              <label className="te-toggle"><input type="checkbox" checked={onlyNew} onChange={e => setOnlyNew(e.target.checked)} /> {T.new.only}</label>
-            )}
-            {s.project?.ids && (
-              <label className="te-toggle"><input type="checkbox" checked={onlyProject} onChange={e => setOnlyProject(e.target.checked)} /> {fmt(T.topics.only_project, { name: s.project.name })}</label>
+            {(anyNew || marked.length > 0) && (
+              <select value={only} onChange={e => setOnly(e.target.value as typeof want)} aria-label={T.topics.only_label}>
+                <option value="">{T.topics.all_papers}</option>
+                {anyNew && <option value="new">{T.new.only}</option>}
+                {marked.map(k => <option key={k} value={k}>{fmt(T.topics.only_list, { name: s[k]!.name })}</option>)}
+              </select>
             )}
             {searching && s.query.kind === "meaning" && (
               <select value={s.topicK} onChange={e => setTopicQuery({ topicK: +e.target.value })} aria-label={T.topics.keep}>
@@ -448,6 +454,7 @@ export function TopicsView() {
             <ul className="papers">{also.map(row(false))}</ul>
           </>
         )}
+        <PickedBar />
       </div>
     </main>
   );

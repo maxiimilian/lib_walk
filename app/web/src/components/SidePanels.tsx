@@ -10,6 +10,7 @@ import {
   togglePanel, togglePicked, useModel, useStore,
 } from "../store";
 import { T, fmt, rich } from "../text";
+import { AddTo } from "./AddTo";
 import { Help } from "./Help";
 import { Panel } from "./Panel";
 
@@ -57,7 +58,7 @@ export function ResultsPanel() {
   );
 }
 
-/** The papers selected with Cmd/Ctrl+click: they go with every message to the assistant. */
+/** The papers selected with Cmd/Ctrl+click or a box: to add to a list; they also go with every message to the assistant. */
 export function PickedPanel() {
   const s = useStore(useShallow(s => ({ D: s.D, picked: s.picked, selected: s.selected })));
   if (!s.D || !s.picked.length) return null;
@@ -85,7 +86,22 @@ export function PickedPanel() {
           );
         })}
       </ol>
+      <footer className="panel-foot"><AddTo papers={s.picked} /></footer>
     </Panel>
+  );
+}
+
+/** The selection on the Topics page: a bar that stays at the bottom of the list. */
+export function PickedBar() {
+  const picked = useStore(s => s.picked);
+  if (!picked.length) return null;
+  return (
+    <div className="picked-bar" role="group" aria-label={T.picked.label}>
+      <span><span className="dot pick" />{fmt(T.picked.count, { n: picked.length })}</span>
+      <AddTo papers={picked} />
+      <button className="link" onClick={() => setAssistantOpen(true, true)}>{T.picked.ask}</button>
+      <button className="link" onClick={clearPicked} title={T.picked.clear}>{T.picked.clear_short}</button>
+    </div>
   );
 }
 

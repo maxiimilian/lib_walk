@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
-  addToProject, ApiError, inboxItems, listProjects, projectItems, saveClusters, semanticSearch, unexpectedNeighbours, type Data, type Pair,
-  type Project,
+  addToList, ApiError, createList, fetchLists, inboxItems, listItems, saveClusters, semanticSearch, unexpectedNeighbours, type Data,
+  type ListKind, type Pair, type PaperList,
 } from "./api";
 import { buildLabels, type Labels } from "./lib/labels";
 import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
@@ -19,7 +19,10 @@ export type Result = Hit;
 export type ViewRequest = { seq: number; ids: string[] | null; closeUp?: boolean };
 export type Panel = "clusters" | "neighbours" | "results";  // shown or not (the legend shows while coloring)
 /** Panels that fold to their header (components/Panel.tsx) */
-export type FoldId = "clusters" | "results" | "legend" | "picked";
+export type FoldId = "clusters" | "results" | "legend" | "picked" | "hints";
+/** The highlighted project or bookmark list; ids: its papers here, null while loading */
+export type ActiveList = PaperList & { ids: Set<string> | null };
+export const LIST_KINDS: ListKind[] = ["project", "bookmark"];
 /** The map, the topic tree with a plain list of papers, the editor of the topic tree, or the library's status */
 export type Page = "map" | "topics" | "status";
 
@@ -51,9 +54,9 @@ type State = {
   // LLM names of flat clusters by membership (lib/clusterNames.ts), and whether the server's LLM answers
   llmNames: Record<string, string>; llmUnnamed: Record<string, true>;  // the second: not in the server's cache either
   naming: { busy: boolean; note: string };  // the LLM naming groups (the assistant's choice), and how the last try went
-  // Paper projects (Zotero collections under zotero.projects_root): the list, and the one whose papers are highlighted
-  projects: { available: boolean; reason: string; root: string; list: Project[] };
-  project: { key: string; name: string; ids: Set<string> | null } | null;  // ids: paper ids, null while loading
+  // Your lists in Zotero (collections under zotero.projects_root and bookmarks_root), and the highlighted one of each kind
+  lists: Record<ListKind, { available: boolean; reason: string; root: string; list: PaperList[] }>;
+  project: ActiveList | null; bookmark: ActiveList | null;
   // Papers of zotero.inbox_collection, marked as new: `ids` papers, `items` Zotero items (some may have no paper here)
   inbox: { name: string; reason: string; ids: Set<string>; items: string[] };
   markNew: boolean;  // a star on the map at them
@@ -94,7 +97,8 @@ const initial: State = {
   view: { seq: 0, ids: null },
   saveNote: "",
   llmNames: {}, llmUnnamed: {}, naming: { busy: false, note: "" },
-  projects: { available: false, reason: "", root: "", list: [] }, project: null, inbox: { name: "", reason: "", ids: new Set(), items: [] }, markNew: true,
+  lists: { project: { available: false, reason: "", root: "", list: [] }, bookmark: { available: false, reason: "", root: "", list: [] } },
+  project: null, bookmark: null, inbox: { name: "", reason: "", ids: new Set(), items: [] }, markNew: true,
 };
 
 export const useStore = create<State>(() => initial);
@@ -195,11 +199,11 @@ export function init(D: Data) {
   const facet = D.facet_order.find(f => D.facets[f])!;
   set(s => ({ D, L: buildLabels(D), facet, threshold: savedCut(facet, null), picked: s.picked.filter(id => D.papers[id]) }));
   showOpenGroup();
-  loadProjects();
+  loadLists();
   watchInbox();
 }
 
-// ---------- the selection: papers picked with Cmd/Ctrl+click, which go with the next messages to the assistant ----------
+// ---------- the selection: papers picked with Cmd/Ctrl+click or Shift+drag, to add to a list or ask the assistant about ----------
 function setPicked(picked: string[]) {
   try { localStorage.setItem(PICKS_KEY, JSON.stringify(picked)); } catch { /* no storage */ }
   set({ picked });
@@ -214,6 +218,12 @@ export const togglePicked = (id: string) => {
 export function togglePickedMany(ids: string[]) {
   const now = get().picked, all = ids.every(id => now.includes(id));
   setPicked(all ? now.filter(x => !ids.includes(x)) : [...now, ...ids.filter(id => !now.includes(id))]);
+}
+/** Add these papers to the selection (a box drawn on the map). */
+export function addPicked(ids: string[]) {
+  if (!ids.length) return;
+  setPicked([...new Set([...get().picked, ...ids])]);
+  if (get().folded.picked) toggleFold("picked", false);
 }
 export const clearPicked = () => setPicked([]);
 export const showPicked = () => showPapers(get().picked);
@@ -247,46 +257,60 @@ function watchInbox() {
   window.addEventListener("focus", loadInbox);
 }
 
-// ---------- paper projects ----------
-const PROJECT_KEY = "highlight-project";
+// ---------- your lists in Zotero: paper projects and bookmarks ----------
+const LIST_KEYS: Record<ListKind, string> = { project: "highlight-project", bookmark: "highlight-bookmark" };  // per browser
+const setActive = (kind: ListKind, active: ActiveList | null) => set(kind === "project" ? { project: active } : { bookmark: active });
 
-/** The projects under zotero.projects_root; reselects the one this browser had highlighted. */
-export async function loadProjects() {
+/** The lists of both kinds; reselects the ones this browser had highlighted. */
+export const loadLists = () => Promise.all(LIST_KINDS.map(async kind => {
+  const put = (x: State["lists"][ListKind]) => set(s => ({ lists: { ...s.lists, [kind]: x } }));
   try {
-    const r = await listProjects();
-    set({ projects: { available: r.available, reason: r.reason ?? "", root: r.root ?? "", list: r.projects } });
+    const r = await fetchLists(kind);
+    put({ available: r.available, reason: r.reason ?? "", root: r.root, list: r.lists });
     let saved: string | null = null;
-    try { saved = localStorage.getItem(PROJECT_KEY); } catch { /* no storage */ }
-    if (saved && r.projects.some(p => p.key === saved)) await selectProject(saved);
+    try { saved = localStorage.getItem(LIST_KEYS[kind]); } catch { /* no storage */ }
+    if (saved && r.lists.some(x => x.key === saved)) await selectList(kind, saved);
   } catch {
-    set({ projects: { available: false, reason: T.notes.no_answer, root: "", list: [] } });
+    put({ available: false, reason: T.notes.no_answer, root: "", list: [] });
   }
+}));
+
+/** Highlight a list's papers (null: none); remembered in this browser. */
+export async function selectList(kind: ListKind, key: string | null) {
+  try { if (key) localStorage.setItem(LIST_KEYS[kind], key); else localStorage.removeItem(LIST_KEYS[kind]); } catch { /* no storage */ }
+  const x = get().lists[kind].list.find(x => x.key === key);
+  if (!x) { setActive(kind, null); return; }
+  setActive(kind, { ...x, ids: null });
+  try {
+    const { items } = await listItems(kind, x.key);
+    if (get()[kind]?.key === x.key) setActive(kind, { ...x, ids: papersOf(items) });
+  } catch { /* its papers stay unmarked; Reload in the menu asks again */ }
 }
 
-/** Highlight a project's papers (null: none); remembered in this browser. */
-export async function selectProject(key: string | null) {
-  try { if (key) localStorage.setItem(PROJECT_KEY, key); else localStorage.removeItem(PROJECT_KEY); } catch { /* no storage */ }
-  const p = get().projects.list.find(x => x.key === key);
-  if (!p) { set({ project: null }); return; }
-  set({ project: { key: p.key, name: p.name, ids: null } });
-  const { items } = await projectItems(p.key);
-  const inside = new Set(items), D = get().D!;
-  const ids = new Set(Object.keys(D.papers).filter(id => inside.has(D.papers[id].zotero_key)));
-  if (get().project?.key === p.key) set({ project: { ...p, ids } });
+/** The papers here of these Zotero items: every attachment of an item. */
+function papersOf(items: string[]) {
+  const keys = new Set(items), D = get().D!;
+  return new Set(Object.keys(D.papers).filter(id => keys.has(D.papers[id].zotero_key)));
 }
 
-/** Add a paper to the highlighted project's collection in Zotero; every attachment of its item joins the highlight. */
-export async function addPaperToProject(id: string): Promise<string> {
-  const pr = get().project, D = get().D!;
-  if (!pr) return "";
-  const res = await addToProject(pr.key, id);
-  const item = D.papers[id].zotero_key, now = get().project;
-  if (now?.key === pr.key && now.ids) {
-    const ids = new Set(now.ids);
-    Object.keys(D.papers).forEach(k => { if (D.papers[k].zotero_key === item) ids.add(k); });
-    set({ project: { ...now, ids } });
+/** Add papers to the highlighted list of a kind in Zotero; how many are in it now and how many are not. */
+export async function addPapers(kind: ListKind, papers: string[]): Promise<{ added: number; failed: number }> {
+  const x = get()[kind];
+  if (!x) return { added: 0, failed: papers.length };
+  const inside = papersOf((await addToList(kind, x.key, papers)).items), now = get()[kind];
+  if (now?.key === x.key && now.ids) setActive(kind, { ...now, ids: new Set([...now.ids, ...inside]) });
+  const added = papers.filter(id => inside.has(id)).length;
+  return { added, failed: papers.length - added };
+}
+
+/** Make a new bookmark list in Zotero and highlight it. */
+export async function newBookmarkList(name: string) {
+  const made = await createList(name), b = get().lists.bookmark;
+  if (!b.list.some(x => x.key === made.key)) {
+    const list = [...b.list, made].sort((p, q) => p.name.localeCompare(q.name));
+    set(s => ({ lists: { ...s.lists, bookmark: { ...b, list } } }));
   }
-  return res.message;
+  await selectList("bookmark", made.key);
 }
 
 export function setFacet(facet: string) {
@@ -361,7 +385,7 @@ export function goUp(level: number) {
   set({ path: s.path.slice(0, level), focus: -1, ...(cut !== undefined ? { threshold: cut } : {}) });
   showOpenGroup();
 }
-/** Esc on the map: unfocus, then go up a level, then show everything. */
+/** Esc on the map, or a click on its empty part while a group is open or picked out: unfocus, then go up a level, then show everything. */
 export function back() {
   const s = get();
   if (s.focus >= 0) { set({ focus: -1 }); showOpenGroup(); }

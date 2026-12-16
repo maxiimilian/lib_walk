@@ -1,6 +1,6 @@
 // The assistant's conversation. The library server talks to the LLM (chat.py, /api/chat) and runs its tools; this
 // keeps the conversation, sends each message with a note of what the app shows and the sets of papers the app picks out
-// (selected by hand, the search results, the highlighted project; each apart), and shows the events the server streams
+// (selected by hand, the search results, the highlighted project and bookmarks; each apart), and shows the events the server streams
 // back: text, tool calls, and show_papers, which the app carries out.
 import { create } from "zustand";
 import { llmName } from "../lib/clusterNames";
@@ -12,10 +12,10 @@ import { T, fmt } from "../text";
 
 export type Usage = { prompt: number; completion: number; cost: number };
 /** The sets of papers that can go with a message, kept apart */
-export type SetKind = "manual" | "search" | "project";
+export type SetKind = "manual" | "search" | "project" | "bookmark";
 export type PaperSet = { ids: string[]; label: string };
 export type PaperSets = Partial<Record<SetKind, PaperSet>>;
-export const SET_KINDS: SetKind[] = ["manual", "search", "project"];
+export const SET_KINDS: SetKind[] = ["manual", "search", "project", "bookmark"];
 /** A paper outside the library that the assistant suggests, from OpenAlex (literature.py). `links`: how many of the
  *  papers asked about cite it or are cited by it, e.g. {cited: "6 of 8"}. */
 export type Work = {
@@ -63,7 +63,7 @@ function storedOpen() {
 
 export const useChat = create<ChatState>(() => ({
   open: storedOpen(), focus: 0, view: "chat", settings: loadSettings(), options: null, optionsNote: "", items: [], busy: false, chatId: null, saved: null,
-  include: { manual: true, search: true, project: true },
+  include: { manual: true, search: true, project: true, bookmark: true },
 }));
 const set = useChat.setState, get = useChat.getState;
 
@@ -143,7 +143,7 @@ const withoutReasoning = (ms: unknown[]) => ms.map(m => {
 // ---------- what the app shows, sent with each message ----------
 type AppState = ReturnType<typeof useStore.getState>;
 
-/** The sets of papers the app picks out now: selected by hand, the results list on the map, the highlighted project. */
+/** The sets of papers the app picks out now: selected by hand, the results list on the map, the highlighted project and bookmark list. */
 export function paperSets(s: AppState = useStore.getState()): PaperSets {
   const out: PaperSets = {};
   if (!s.D) return out;
@@ -156,6 +156,7 @@ export function paperSets(s: AppState = useStore.getState()): PaperSets {
     out.search = { ids: s.results.map(r => r.id), label };
   }
   if (s.project?.ids?.size) out.project = { ids: [...s.project.ids], label: s.project.name };
+  if (s.bookmark?.ids?.size) out.bookmark = { ids: [...s.bookmark.ids], label: s.bookmark.name };
   return out;
 }
 
@@ -164,6 +165,7 @@ function setLines(sets: PaperSets) {
   if (sets.manual) out.push(`papers selected by hand: ${sets.manual.ids.length}, ringed orange on the map (<selected_papers>)`);
   if (sets.search) out.push(`results list: ${sets.search.ids.length} papers, ${sets.search.label}, circled on the map (<search_results>)`);
   if (sets.project) out.push(`highlighted paper project: ${sets.project.label}, ${sets.project.ids.length} papers, ringed on the map (<project_papers>)`);
+  if (sets.bookmark) out.push(`highlighted bookmark list: ${sets.bookmark.label}, ${sets.bookmark.ids.length} papers, ringed on the map (<bookmarked_papers>)`);
   return out;
 }
 

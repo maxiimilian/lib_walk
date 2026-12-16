@@ -115,10 +115,13 @@ zotero:
   topic_collection: TOPICS (auto)
   component_collection: MODEL COMPONENTS (auto)
   include_secondary: true           # also file papers under their tags (step 3c: up to three, at any level)
-  # The app's "Project" menu: the subcollections of this collection are your paper projects. Highlights a project's
+  # The app's "Collections" menu: the subcollections of this collection are your paper projects. Highlights a project's
   # papers and adds papers to it, live through the API (the server needs the key). Path by name; case, spaces and
   # underscores do not matter.
   projects_root: PROJECTS
+  # The same for bookmarks: the subcollections of this collection are your bookmark lists, next to the projects in the
+  # app's "Collections" menu, which can also make new ones. Found like projects_root; empty: no bookmarks.
+  bookmarks_root: BOOKMARKS
   # The collection whose papers the app marks as new, read live: file new papers there, take them out once read.
   # Found like projects_root; empty: no marks.
   inbox_collection: _INBOX

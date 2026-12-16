@@ -3,7 +3,7 @@
 // (new here, modified here, evaluated), the selection's orange and the accent. Per-value colors are only for the map.
 import type { ReactNode } from "react";
 
-export type LabelKind = "intent" | "comp" | "topic" | "group" | "term" | "dataset" | "project" | "new";
+export type LabelKind = "intent" | "comp" | "topic" | "group" | "term" | "dataset" | "project" | "bookmark" | "new";
 
 type Props = {
   kind: LabelKind;
@@ -17,7 +17,7 @@ type Props = {
 
 export function Label({ kind, children, title, large, strong, onClick, on, count }: Props) {
   const cls = `label k-${kind}${large ? " large" : ""}${strong ? " strong" : ""}`;
-  if (!onClick) return <span className={cls} title={title}>{kind === "project" && <i />}{children}</span>;
+  if (!onClick) return <span className={cls} title={title}>{(kind === "project" || kind === "bookmark") && <i />}{children}</span>;
   return (
     <button className={`${cls}${on ? " on" : ""}${count === 0 ? " empty" : ""}`} aria-pressed={on} title={title} onClick={onClick}>
       <span className="label-name">{children}</span>{count !== undefined && <span className="n">{count}</span>}

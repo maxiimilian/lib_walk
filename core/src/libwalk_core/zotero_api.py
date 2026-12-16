@@ -116,16 +116,6 @@ def collection_item_keys(key: str) -> list[str]:
 
 
 # ---------- writing ----------
-def add_to_collection(collection: str, item_key: str) -> bool:
-    """Put an item into a collection as well, keeping its other collections; False if it was there already."""
-    zot = client()
-    item = zot.item(item_key)
-    if collection in item["data"]["collections"]:
-        return False
-    zot.addto_collection(collection, item)
-    return True
-
-
 def create_collections(specs: list[dict]) -> list[str]:
     """Create collections ({name, parentCollection}); returns their keys in the same order."""
     keys = []

@@ -19,11 +19,11 @@ uv sync
 (cd web && npm ci && npm run build)            # the UI into web/dist
 uv run libwalk-server
 uv run libwalk-mcp --http
-(cd web && npm run dev)                        # the UI with live reload on :5173, API from :8050
+./run_dev.sh                                   # the UI with live reload on :5173, with its API server on :8050
 ```
 
-Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `OPENALEX_API_KEY` (the assistant's literature search), `ZOTERO_API_KEY` (the Project menu, adding papers to a
-project), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`). All of them go into `.env` at the
+Optional environment: `OPENROUTER_API_KEY` (OpenRouter LLMs), `OPENALEX_API_KEY` (the assistant's literature search), `ZOTERO_API_KEY` (the Collections menu, adding papers to a
+project or bookmark list), `CLUSTER_UI_PASSWORD` (asks for a password, user `zotero`). All of them go into `.env` at the
 repository's root (see the [README](../README.md#setup) there).
 
 To install the UI as an app: in Chrome or Edge the install icon in the address bar of http://localhost:8050, in Safari

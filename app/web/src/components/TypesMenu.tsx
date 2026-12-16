@@ -1,5 +1,6 @@
 // Which Zotero item types take part, for the whole app: the clusters, the map, search, the topic list. Books start
-// hidden because they are long and span many topics; the choice is remembered in this browser.
+// hidden because they are long and span many topics; the choice is remembered in this browser. A funnel in the top bar,
+// with a dot while a type is hidden.
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { toggleType, useStore } from "../store";
@@ -23,9 +24,10 @@ export function TypesMenu() {
   const shown = Object.values(s.D.papers).filter(p => !s.hidden.includes(p.type_group)).length;
   return (
     <div className="types-menu" ref={box}>
-      <button className={open ? "on" : ""} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}
-        title={T.types.title}>
-        {summary} <span className="caret" aria-hidden="true">▾</span>
+      <button className={`types-btn${open ? " on" : ""}`} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}
+        aria-label={`${T.types.title}: ${summary}`} title={`${T.types.title}: ${summary}`}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11L9.5 8.4v4.6l-3-1.6v-3z" /></svg>
+        {off.length > 0 && <i aria-hidden="true" />}
       </button>
       {open && (
         <div className="types-pop" role="group" aria-label={T.types.label}>

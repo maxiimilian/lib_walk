@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel, llmName } from "../lib/clusterNames";
 import { EXCLUDED, HIDDEN, pointColor, type Model } from "../lib/model";
-import { newPapers, openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
+import { addPicked, back, newPapers, openCluster, openPaper, showAll, togglePicked, togglePickedMany, useModel, useStore } from "../store";
 import { T, fmt } from "../text";
 
 // Marks papers new in this bundle: a star, as a dot looks like one more paper. Radius 6.5, centered at 0, 0.
@@ -32,7 +32,7 @@ export function MapView() {
   const m = useModel();
   const st = useStore(useShallow(s => ({
     D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
-    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project, markNew: s.markNew, inbox: s.inbox,
+    hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project, bookmark: s.bookmark, markNew: s.markNew, inbox: s.inbox,
     picked: s.picked,
   })));
   const wrapRef = useRef<HTMLDivElement>(null), canvasRef = useRef<HTMLCanvasElement>(null), tipRef = useRef<HTMLDivElement>(null);
@@ -61,6 +61,7 @@ export function MapView() {
     view: { x: 0, y: 0, scale: 1 } as View, W: 0, H: 0, hover: -1, hoverLabel: -1, fullScale: 1, fullFor: null as unknown,
     boxes: [] as { k: number; box: number[] }[], target: null as View | null, frame: 0, pending: false,
     request: { rows: null as number[] | null, closeUp: undefined as boolean | undefined },  // the last view request
+    lasso: null as number[] | null,  // the box drawn with Shift+drag: x0, y0, x1, y1 on screen
     draw: () => {}, fit: (_ids: number[] | null, _closeUp?: boolean, _animate?: boolean) => {}, zoomBy: (_f: number) => {},
   });
 
@@ -154,6 +155,13 @@ export function MapView() {
       ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(sx, sy, rad, 0, 2 * Math.PI); ctx.stroke();
     }
 
+    /** Faded because something else is picked out: a focused group, search results, a legend category. */
+    function faded(i: number) {
+      const { m, matches, st } = live.current;
+      return (st.focus >= 0 && m!.labels[i] !== st.focus) || (matches !== null && !matches.has(i))
+        || (st.legendCat !== null && m!.cmp !== null && m!.cmp[i] !== st.legendCat);
+    }
+
     function render() {
       const { m, pos, matches, st } = live.current;
       if (!m || !pos || !S.W) return;
@@ -194,8 +202,7 @@ export function MapView() {
             continue;
           }
           visible.push(i);
-          const dim = (st.focus >= 0 && k !== st.focus) || (st.hoverCluster >= 0 && k !== st.hoverCluster)
-            || (matches !== null && !matches.has(i)) || (st.legendCat !== null && m.cmp !== null && m.cmp[i] !== st.legendCat);
+          const dim = faded(i) || (st.hoverCluster >= 0 && k !== st.hoverCluster);
           ctx.globalAlpha = dim ? DIM_ALPHA : 1;
           ctx.fillStyle = pointColor(m, i); ctx.strokeStyle = bg; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.arc(sx, sy, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
@@ -203,11 +210,15 @@ export function MapView() {
       }
       ctx.globalAlpha = 1;
       if (matches) for (const i of matches) if (m.labels[i] >= -1) ring(i, r + 3, ink, 1.5);
-      // The highlighted paper project: its own color, without dimming the rest, so it combines with a search.
-      const proj = st.project?.ids;
-      if (proj) {
-        const accent = css("--accent");
-        proj.forEach(id => { const i = m.F.row.get(id); if (i !== undefined && m.labels[i] >= -1) ring(i, r + 2, accent, 2.5); });
+      // The highlighted project and bookmark list: a ring each in its own color, without dimming the rest, so they
+      // combine with a search. A paper in both has the bookmark's around the project's.
+      const proj = st.project?.ids, marked = st.bookmark?.ids;
+      for (const [ids, color] of [[proj, "--accent"], [marked, "--bookmark"]] as const) {
+        const col = css(color);
+        ids?.forEach(id => {
+          const i = m.F.row.get(id);
+          if (i !== undefined && m.labels[i] >= -1) ring(i, ids === marked && proj?.has(id) ? r + 4.5 : r + 2, col, 2.5);
+        });
       }
       // New papers (the Zotero inbox): a star at the upper right, so it combines with every ring and coloring.
       if (st.markNew) {
@@ -219,11 +230,11 @@ export function MapView() {
           ctx.save(); ctx.translate(sx + r, sy - r); ctx.stroke(star); ctx.fill(star); ctx.restore();
         }
       }
-      // Papers selected for the assistant: an outer ring of their own color.
+      // Selected papers: an outer ring of their own color.
       const picked = new Set(st.picked.flatMap(id => { const i = m.F.row.get(id); return i !== undefined && m.labels[i] >= -1 ? [i] : []; }));
       if (picked.size) {
         const pick = css("--pick");
-        picked.forEach(i => ring(i, r + 5.5, pick, 2));
+        picked.forEach(i => ring(i, r + (marked?.has(m.F.ids[i]) && proj?.has(m.F.ids[i]) ? 7.5 : 5.5), pick, 2));
       }
       if (selected >= 0 && partner >= 0) {
         const [ax, ay] = toScreen(pos[2 * selected], pos[2 * selected + 1]), [bx, by] = toScreen(pos[2 * partner], pos[2 * partner + 1]);
@@ -280,6 +291,12 @@ export function MapView() {
           halo(label, box[0], sy, ink, bg);
         }
       }
+      if (S.lasso) {
+        const [x0, y0, x1, y1] = S.lasso, pick = css("--pick");
+        ctx.fillStyle = pick; ctx.strokeStyle = pick; ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.1; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.globalAlpha = 1; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
     }
 
     // ---------- pointer: hover, click, drag, pinch, wheel ----------
@@ -320,15 +337,37 @@ export function MapView() {
       draw();
     }
     const pointers = new Map<number, number[]>();
-    let drag: { moved: boolean; x0: number; y0: number } | null = null, pinch = 0;
+    let drag: { moved: boolean; x0: number; y0: number; closes: boolean } | null = null, pinch = 0;
+    /** A click on the empty map goes up a level, after a moment in which a double click can still follow (it zooms in). */
+    let upTimer = 0;
+    const upSoon = () => {
+      const { focus, path } = useStore.getState();
+      if (focus >= 0 || path.length) upTimer = window.setTimeout(back, 250);
+    };
+    /** Selects the papers in the box, without those faded because a search, a group, or a category is picked out. */
+    function selectBox([x0, y0, x1, y1]: number[]) {
+      const { m, pos } = live.current;
+      if (!m || !pos) return;
+      const [l, rt, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
+      addPicked(m.F.ids.filter((_, i) => {
+        if (m.labels[i] < -1 || faded(i)) return false;
+        const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
+        return sx >= l && sx <= rt && sy >= t && sy <= b;
+      }));
+    }
     const spread = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 
     function down(e: PointerEvent) {
       canvas.setPointerCapture(e.pointerId);
       S.target = null;
+      clearTimeout(upTimer);
       pointers.set(e.pointerId, local(e));
-      if (pointers.size === 1) drag = { moved: false, x0: e.clientX, y0: e.clientY };
-      else if (pointers.size === 2) { pinch = spread(); if (drag) drag.moved = true; }
+      if (pointers.size === 1) {
+        // This press also closes an open menu or explanation; then that is all the click does on the empty map.
+        drag = { moved: false, x0: e.clientX, y0: e.clientY, closes: !!document.querySelector(".types-pop, .help-pop") };
+        const [x, y] = local(e);
+        S.lasso = e.shiftKey && e.button === 0 ? [x, y, x, y] : null;
+      } else if (pointers.size === 2) { S.lasso = null; pinch = spread(); if (drag) drag.moved = true; }
       tip.hidden = true;
     }
     function move(e: PointerEvent) {
@@ -342,7 +381,10 @@ export function MapView() {
           pinch = d;
         } else if (drag) {
           if (Math.abs(e.clientX - drag.x0) + Math.abs(e.clientY - drag.y0) > 4) drag.moved = true;
-          if (drag.moved) {
+          if (drag.moved && S.lasso) {
+            S.lasso = [S.lasso[0], S.lasso[1], mx, my];
+            draw();
+          } else if (drag.moved) {
             S.view.x -= (mx - prev[0]) / S.view.scale; S.view.y += (my - prev[1]) / S.view.scale;
             draw();
           }
@@ -351,7 +393,7 @@ export function MapView() {
       }
       if (e.pointerType !== "mouse") return;
       const label = labelAt(mx, my), hover = label >= 0 ? -1 : nearest(mx, my, 10);
-      canvas.style.cursor = label >= 0 || hover >= 0 ? "pointer" : "grab";
+      canvas.style.cursor = e.shiftKey ? "crosshair" : label >= 0 || hover >= 0 ? "pointer" : "grab";
       if (label !== S.hoverLabel || hover !== S.hover) { S.hoverLabel = label; S.hover = hover; draw(); }
       showTip(hover, mx, my);
     }
@@ -359,6 +401,10 @@ export function MapView() {
       pointers.delete(e.pointerId);
       if (pointers.size === 1) { pinch = 0; return; }
       if (pointers.size) return;
+      const box = S.lasso;
+      if (box) { S.lasso = null; draw(); }
+      if (e.type === "pointercancel") { drag = null; pinch = 0; return; }
+      if (drag?.moved && box) selectBox(box);
       if (drag && !drag.moved) {
         const [mx, my] = local(e), { m } = live.current, add = e.metaKey || e.ctrlKey;  // Cmd/Ctrl+click selects
         const label = labelAt(mx, my);
@@ -368,6 +414,7 @@ export function MapView() {
         } else {
           const i = nearest(mx, my, e.pointerType === "mouse" ? 10 : 18);
           if (i >= 0 && m) { if (add) togglePicked(m.F.ids[i]); else openPaper(m.F.ids[i]); }
+          else if (!add && !e.shiftKey && e.button === 0 && !drag.closes) upSoon();
         }
       }
       drag = null; pinch = 0;
@@ -383,11 +430,14 @@ export function MapView() {
       zoomAt(mx, my, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)));
     }
     function dblclick(e: MouseEvent) {
+      clearTimeout(upTimer);
       const [mx, my] = local(e), [wx, wy] = toWorld(mx, my);
       animateTo({ x: wx, y: wy, scale: S.view.scale * 2.5 });
     }
     // On a Mac, Ctrl+click is a right click; it selects here instead of opening the context menu.
     const menu = (e: MouseEvent) => { if (e.ctrlKey) e.preventDefault(); };
+    // Shift+drag would also extend the page's text selection.
+    const press = (e: MouseEvent) => { if (e.shiftKey) e.preventDefault(); };
     function resize() {
       const b = wrap.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, first = !S.W;
       S.W = b.width; S.H = b.height;
@@ -409,7 +459,9 @@ export function MapView() {
     canvas.addEventListener("wheel", wheel, { passive: false });
     canvas.addEventListener("dblclick", dblclick);
     canvas.addEventListener("contextmenu", menu);
+    canvas.addEventListener("mousedown", press);
     return () => {
+      clearTimeout(upTimer);
       ro.disconnect();
       scheme.removeEventListener("change", draw);
       canvas.removeEventListener("pointerdown", down);
@@ -420,6 +472,7 @@ export function MapView() {
       canvas.removeEventListener("wheel", wheel);
       canvas.removeEventListener("dblclick", dblclick);
       canvas.removeEventListener("contextmenu", menu);
+      canvas.removeEventListener("mousedown", press);
     };
   }, []);
 

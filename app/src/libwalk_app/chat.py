@@ -1,7 +1,8 @@
 """The app's assistant: a chat with an LLM that answers with the MCP server's tools, run in the UI server.
 
-The browser sends the conversation so far, the new message, a note of what its map shows and up to three sets of
-papers, kept apart: those the user selected by hand, the results list, and the highlighted paper project; this module calls the LLM llm.chat names (or the one the app picked: the local server or an OpenRouter
+The browser sends the conversation so far, the new message, a note of what its map shows and up to four sets of
+papers, kept apart: those the user selected by hand, the results list, the highlighted paper project, and the highlighted
+bookmark list; this module calls the LLM llm.chat names (or the one the app picked: the local server or an OpenRouter
 model), runs its tool calls in this process (mcp_server's functions, plus show_papers, which the app carries out, and the literature
 search in OpenAlex, literature.py) and
 streams events back. The server keeps no conversation: the browser stores the messages each exchange adds (in the
@@ -31,12 +32,13 @@ FALLBACK_CONTEXT = 32768   # when the LLM does not say
 # Papers the app picks out go with the user's message (see context_note). Qwen has 32k tokens of context.
 SELECTION_FULL = 12        # hand-selected papers with their full records (~700 tokens each)
 SELECTION_BRIEF = 100      # and up to this many by title, year and goal (~80 tokens); more by id
-LIST_BRIEF = 40            # search results and a project's papers: this many by title, year and goal; more by id
+LIST_BRIEF = 40            # search results, a project's papers, and bookmarks: this many by title, year and goal; more by id
 # The sets of papers in a message's context: its tag, what it is, how many papers go with their full records
 CONTEXT_SETS = {
     "manual": ("selected_papers", "selected by the user by hand", SELECTION_FULL, SELECTION_BRIEF),
     "search": ("search_results", "the results list in the app", 0, LIST_BRIEF),
     "project": ("project_papers", "the user's paper project", 0, LIST_BRIEF),
+    "bookmark": ("bookmarked_papers", "the user's bookmark list", 0, LIST_BRIEF),
 }
 NO_TOOLS = {"get_embeddings"}  # raw vectors are of no use in a chat
 MODEL_LIST_TTL = 3600
@@ -65,14 +67,16 @@ In the app, the user explores the library on a map, one facet at a time: papers 
 lie close together and are grouped into clusters, which open level by level (by the facet's own tree, or by levels \
 the user picks, e.g. domain, topic, subtopic, intent, or another facet's clusters). A Topics page lists the papers by \
 the topic tree. Each user message ends with a <view> note saying what the app shows; use it when the user says "this group" \
-or "this paper". A message can carry up to three separate sets of papers the app picks out, each in its own block:
+or "this paper". A message can carry up to four separate sets of papers the app picks out, each in its own block:
 - <selected_papers>: papers the user selected by hand (Cmd or Ctrl+click), with their full records; "these papers", \
 "my selection" or "the selected papers" mean them.
 - <search_results>: the results list the app shows (a search by words or by meaning, papers similar to one, or a list \
 you showed with show_papers), in rank order; "the results" or "the search" mean them.
 - <project_papers>: the papers of the user's own paper project highlighted in the app (a Zotero collection); "my \
 project" or "the project" means them.
-Keep the three apart: a question about one set is not about the others, unless the user compares them. A block marked \
+- <bookmarked_papers>: the papers of the user's bookmark list highlighted in the app (also a Zotero collection); "my \
+bookmarks" or the list's name means them.
+Keep the sets apart: a question about one set is not about the others, unless the user compares them. A block marked \
 unchanged holds the same papers as in an earlier message. Answer from these records first; search the library or \
 read a paper with get_paper only for what they do not say.
 
@@ -187,7 +191,8 @@ def paper_set_note(kind: str, ids: list[str], label: str = "", same: bool = Fals
 
 
 def context_note(context: dict) -> str:
-    """The sets of papers the app picked out, each apart: {manual: {ids}, search: {ids, label}, project: {ids, label}},
+    """The sets of papers the app picked out, each apart: {manual: {ids}, search: {ids, label}, project: {ids, label},
+    bookmark: {ids, label}},
     each optionally with same=True."""
     out = ""
     for kind in CONTEXT_SETS:
