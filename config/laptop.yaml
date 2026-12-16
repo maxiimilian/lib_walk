@@ -3,5 +3,5 @@
 # Qwen through OpenRouter and the assistant on DeepSeek (OPENROUTER_API_KEY in .env). Use it from config/local.yaml:
 # `extends: laptop`.
 llm:
-  steps: qwen-openrouter
-  chat: deepseek
+  steps: qwen_or
+  chat: deepseek_or

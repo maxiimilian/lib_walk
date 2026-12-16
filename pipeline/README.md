@@ -31,7 +31,7 @@ uv run lw bundles [vps]                        # the bundles here or there
 | 6 | the Zotero collections "TOPICS (auto)" and "MODEL COMPONENTS (auto)" | `ZOTERO_API_KEY` with write access |
 
 Steps 2-3d stop early if the LLM does not answer. Summaries by another model word things differently, so the library
-keeps one model, Qwen3.8: from the workstation's vLLM (`llms.qwen`) or through OpenRouter (`llms.qwen-openrouter`).
+keeps one model, Qwen3.8: from the workstation's vLLM (`llms.qwen`) or through OpenRouter (`llms.qwen_or`).
 
 ## Leaving out PDFs
 

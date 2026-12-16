@@ -16,7 +16,7 @@ def reload(monkeypatch, value):
 
 def test_profiles_override_defaults(monkeypatch):
     c = reload(monkeypatch, "vps")
-    assert c.cfg.llm.chat == "deepseek" and c.cfg.llm.providers.openrouter.concurrency == 8
+    assert c.cfg.llm.chat == "deepseek_or" and c.cfg.llm.providers.openrouter.concurrency == 8
     assert c.cfg.embed.model == "BAAI/bge-m3"  # kept from default.yaml
     assert c.cfg.server.host == "0.0.0.0" and c.cfg.devices.cuda_visible_devices == ""
     c = reload(monkeypatch, "workstation")
@@ -30,7 +30,7 @@ def test_extends_and_paths(monkeypatch, tmp_path):
     f.write_text("extends: vps\nserver:\n  port: 9999\n")
     c = reload(monkeypatch, str(f))
     assert c.cfg.server.port == 9999 and c.cfg.server.host == "0.0.0.0"  # port here, host from vps
-    assert c.cfg.llm.chat == "deepseek"  # from vps
+    assert c.cfg.llm.chat == "deepseek_or"  # from vps
     assert c.DATA_DIR == c.ROOT / "data" and c.SUMMARY_DIR == c.DATA_DIR / "work" / "3_summaries"
     assert c.BUNDLE_DIR == c.ROOT / "data" / "bundle" and c.TOPIC_TREE_PATH == c.ROOT / "data" / "curated" / "topic_tree.yaml"
 

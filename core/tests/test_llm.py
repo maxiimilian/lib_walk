@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from openai import NotFoundError, omit
 from pydantic import BaseModel, ValidationError
 import pytest
 
@@ -97,3 +98,23 @@ def test_it_gives_up_after_a_few_attempts(monkeypatch):
     with pytest.raises(ValidationError):
         llm.parse([], Answer, 10, name="x")
     assert len(requests) == llm.ATTEMPTS
+
+
+def test_a_model_that_takes_no_temperature(monkeypatch):
+    requests = []
+
+    def parse(**kw):
+        requests.append(kw["temperature"])
+        if kw["model"] == "gone" or kw["temperature"] is not omit:
+            raise NotFoundError.__new__(NotFoundError)  # its constructor wants a whole HTTP response
+        message = SimpleNamespace(parsed=Answer(text="a"), refusal=None)
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=message, finish_reason="stop")])
+    api = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
+    monkeypatch.setattr(llm, "client", lambda name: api)
+    monkeypatch.setattr(llm, "backend", lambda name: llm.Backend("x", "openrouter", "", "gpt", "", 1))
+    monkeypatch.setattr(llm, "_no_temperature", set())
+    assert llm.parse([], Answer, 10, name="x").text == "a"
+    assert llm.parse([], Answer, 10, name="x").text == "a"
+    assert requests == [0.1, omit, omit]  # asked once with it, then remembered
+    with pytest.raises(NotFoundError):    # an unknown model is still an error
+        llm.parse([], Answer, 10, name="x", model="gone")

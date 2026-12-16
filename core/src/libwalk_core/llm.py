@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Annotated
 
-from openai import OpenAI
+from openai import NotFoundError, OpenAI, omit
 from pydantic import BaseModel, BeforeValidator, StringConstraints, ValidationError
 
 from .config import SETTINGS, cfg, secret
@@ -151,6 +151,7 @@ def workers(default: int, name: str = STEPS) -> int:
     return max(1, min(default, backend(name).concurrency))
 
 
+_no_temperature: set[str] = set()  # OpenRouter models that turned out not to take one (GPT-6, Claude 5.5, ...)
 _usage = {"calls": 0, "prompt": 0, "completion": 0, "cost": 0.0}
 _lock = threading.Lock()
 
@@ -166,11 +167,12 @@ def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_toke
             extra["reasoning"] = {"effort": b.reasoning, "exclude": True}
         if b.reasoning != "none":
             max_tokens += REASONING_HEADROOM
-    for attempt in range(1, ATTEMPTS + 1):
+    model, attempt = model or b.model, 1
+    while True:
         try:
             resp = client(name).chat.completions.parse(
-                model=model or b.model,
-                temperature=temperature,
+                model=model,
+                temperature=omit if model in _no_temperature else temperature,
                 max_tokens=max_tokens,
                 messages=messages,
                 response_format=response_format,
@@ -180,6 +182,11 @@ def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_toke
         except ValidationError:
             if attempt == ATTEMPTS:
                 raise
+            attempt += 1
+        except NotFoundError:  # OpenRouter: no provider takes every parameter sent
+            if b.provider != "openrouter" or model in _no_temperature:
+                raise
+            _no_temperature.add(model)
     record_usage(resp.usage)
     choice = resp.choices[0]
     if choice.message.parsed is None:

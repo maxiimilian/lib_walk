@@ -173,15 +173,18 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   `provider`, "local" (any OpenAI-style server, e.g. `pipeline/scripts/start_vllm_qwen.sh`; Qwen's thinking turned
   off) or "openrouter" (one key, in the variable `api_key_env` names), a `model`, and whatever differs from the
   provider's settings in `llm.providers.<provider>` (base_url, api_key_env, concurrency, OpenRouter's reasoning and
-  routing). Defaults: `qwen` (local), `qwen-openrouter` (the same model, `routing: {quantizations: [fp8]}` like ours:
-  in December 2026 the cheapest providers ran it in FP4) and `deepseek`. `llm.steps` and `llm.chat` (the assistant's
-  first choice) name one, "" for off: workstation `qwen`, laptop `qwen-openrouter` and `deepseek`, vps `deepseek`. The
+  routing). Defaults: `qwen` (local), `qwen_or` (the same model, `routing: {quantizations: [fp8]}` like ours:
+  in December 2026 the cheapest providers ran it in FP4), `deepseek_or`, and `gpt-terra_or` (GPT-6.1 Terra, for harder
+  questions to the assistant: of eight models asked three questions about the library in December 2026, it was careful
+  and brief at ~$0.08 a question, against under $0.01 for DeepSeek, which found as many papers but was the wordiest).
+  `llm.steps` and `llm.chat` (the assistant's
+  first choice) name one, "" for off: workstation `qwen`, laptop `qwen_or` and `deepseek_or`, vps `deepseek_or`. The
   app offers every LLM that is set up (a local one always, an OpenRouter one once its key is set), by name; on an
   OpenRouter one any other model can be typed. Group names use the LLM the assistant has chosen in the app.
   `concurrency` caps requests in flight.
   Answers are pydantic models decoded with a JSON schema; on OpenRouter `provider.require_parameters` keeps requests
   on providers with structured outputs, and reasoning is off (`reasoning` sets the effort; reasoning counts against
-  max_tokens, so it adds headroom). Each run prints the tokens
+  max_tokens, so it adds headroom). A model that takes no temperature (GPT-6, Claude 5.5) is asked again without one. Each run prints the tokens
   used (and OpenRouter's cost). Outputs do not record the model, and summaries from a different model word things
   differently, so switching models for new papers alone would split clusters by model.
 - Step 0: the first run fetched 2746 items in 59 s; later runs ask only for what changed since the stored library

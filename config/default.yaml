@@ -46,13 +46,16 @@ llms:
   qwen:                             # Qwen3.8 on this machine (start_vllm_qwen.sh)
     provider: local
     model: qwen3.8-27b
-  qwen-openrouter:                  # the same model on OpenRouter, FP8 like ours (the cheapest providers run FP4)
+  qwen_or:                  # the same model on OpenRouter, FP8 like ours (the cheapest providers run FP4)
     provider: openrouter
     model: qwen/qwen3.8-27b
     routing: {quantizations: [fp8]}
-  deepseek:                         # fast and cheap, with tool calls: the assistant
+  deepseek_or:                         # fast and cheap, with tool calls: the assistant
     provider: openrouter
     model: deepseek/deepseek-v4.1-flash-1017
+  gpt-terra_or:                        # for harder questions to the assistant: careful and brief, ~10 times deepseek's cost
+    provider: openrouter
+    model: openai/gpt-6.1-terra
 
 embed:
   model: BAAI/bge-m3

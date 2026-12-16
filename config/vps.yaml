@@ -8,7 +8,7 @@ devices:
   cuda_visible_devices: ""
 
 llm:
-  chat: deepseek
+  chat: deepseek_or
 
 embed:
   device: cpu
