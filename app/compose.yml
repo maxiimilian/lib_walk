@@ -27,7 +27,7 @@ x-app: &app
   volumes:
     - ../data:/src/data
     - ../config:/src/config:ro
-    - ${HF_CACHE:-${HOME}/.cache/huggingface}:/hf
+    - hf:/hf                          # the embedding model, downloaded at the first start
   restart: unless-stopped
 
 services:
@@ -40,3 +40,6 @@ services:
     <<: *app
     command: ["libwalk-mcp", "--http"]
     ports: ["${MCP_BIND:-127.0.0.1}:${MCP_PORT:-8060}:8060"]
+
+volumes:
+  hf:

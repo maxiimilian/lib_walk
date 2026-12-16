@@ -26,3 +26,5 @@ config/local.toml
 
 # Generated from app/web/src/text.yaml at build time
 app/web/src/text.gen.ts
+# One server's own compose settings (networks, ports)
+app/compose.override.yml

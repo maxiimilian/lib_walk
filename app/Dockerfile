@@ -21,5 +21,7 @@ COPY config/default.yaml config/vps.yaml config/
 COPY --from=web /web/dist app/web/dist
 # curated/, data/ and config/ are mounted from the host's checkout (compose.yml); the config's paths are relative to /src
 ENV LIBWALK_ROOT=/src ZC_CONFIG=vps HF_HOME=/hf
+# A new volume mounted here takes over this mode, so the containers can write to it as any user (compose.yml: HOST_UID)
+RUN mkdir -m 1777 /hf
 EXPOSE 8050 8060
 CMD ["libwalk-server"]

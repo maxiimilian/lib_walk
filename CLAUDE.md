@@ -549,7 +549,7 @@ variables. `uv run --project core python -m libwalk_core.config` prints the merg
 
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
 (1.3 GB, torch from the CPU index through app/uv.lock) for `ui` and `mcp`, published on `UI_BIND` and `MCP_BIND` from
-the root `.env`. The checkout's `data/` (with `data/curated/`) and `config/` and the Hugging Face cache are mounted, so the containers
+the root `.env`. The checkout's `data/` (with `data/curated/`) and `config/` are mounted (the Hugging Face cache is a Docker volume, `hf`), so the containers
 see a pushed bundle and an edited list at once; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in
 bash and zsh). The pipeline has no container any more (it ran in one, with a vLLM service, until December 2026): it
 runs on machines with uv.
