@@ -12,8 +12,8 @@ reasoning on every call gets REASONING_HEADROOM more.
 Every answer of the steps and names is a pydantic model decoded with a JSON schema (`parse`). vLLM enforces the schema
 while decoding. OpenRouter routes only to providers that support structured outputs (`require_parameters`); whether
 a provider enforces every keyword (string and list lengths) is up to the provider: text fields of type short(n) are cut
-to their length, as vLLM does while decoding; an answer that breaks another one fails validation, and that paper is
-retried on the next run. The assistant (chat.py) streams with tool calls instead.
+to their length, as vLLM does while decoding. An answer that does not fit the schema (a provider may also break one off
+midway and call it complete) is asked for again, ATTEMPTS times in all; after that the paper waits for the next run. The assistant (chat.py) streams with tool calls instead.
 """
 
 import atexit
@@ -24,7 +24,7 @@ import time
 from typing import Annotated
 
 from openai import OpenAI
-from pydantic import BaseModel, BeforeValidator, StringConstraints
+from pydantic import BaseModel, BeforeValidator, StringConstraints, ValidationError
 
 from .config import SETTINGS, cfg, secret
 
@@ -33,6 +33,7 @@ PROVIDERS = ("local", "openrouter")
 # its caches) nor the group names' (its cache would reset).
 STYLE = "Style of everything you write: 'and', never '&', and the Oxford comma in lists of three or more (a, b, and c)."
 REASONING_HEADROOM = 8192
+ATTEMPTS = 3  # requests for one answer, if what comes back does not fit the schema
 PROBE_TTL = 30  # seconds an answer to "is the server up?" is kept
 
 
@@ -165,14 +166,20 @@ def parse[T: BaseModel](messages: list[dict], response_format: type[T], max_toke
             extra["reasoning"] = {"effort": b.reasoning, "exclude": True}
         if b.reasoning != "none":
             max_tokens += REASONING_HEADROOM
-    resp = client(name).chat.completions.parse(
-        model=model or b.model,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        messages=messages,
-        response_format=response_format,
-        extra_body=extra,
-    )
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            resp = client(name).chat.completions.parse(
+                model=model or b.model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                messages=messages,
+                response_format=response_format,
+                extra_body=extra,
+            )
+            break
+        except ValidationError:
+            if attempt == ATTEMPTS:
+                raise
     record_usage(resp.usage)
     choice = resp.choices[0]
     if choice.message.parsed is None:

@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from types import SimpleNamespace
+
+from pydantic import BaseModel, ValidationError
 import pytest
 
 from libwalk_core import llm
@@ -63,3 +65,35 @@ def test_short_text_is_cut_and_keeps_its_limit_in_the_schema():
     m = M.model_validate_json('{"a": "1234567", "b": ["abcd", "x"]}')
     assert m.a == "12345" and m.b == ["abc", "x"]
     assert M.model_json_schema()["properties"]["a"]["maxLength"] == 5
+
+
+class Answer(BaseModel):
+    text: str
+
+
+def fake_client(monkeypatch, *answers: str) -> list:
+    """An LLM that gives these answers in turn; returns the list its requests are added to."""
+    requests, left = [], list(answers)
+
+    def parse(**kw):
+        requests.append(kw)
+        parsed = Answer.model_validate_json(left.pop(0))  # raises as the SDK does
+        message = SimpleNamespace(parsed=parsed, refusal=None)
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=message, finish_reason="stop")])
+    api = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
+    monkeypatch.setattr(llm, "client", lambda name: api)
+    monkeypatch.setattr(llm, "backend", lambda name: llm.Backend("x", "local", "", "m", "", 1))
+    return requests
+
+
+def test_a_broken_off_answer_is_asked_for_again(monkeypatch):
+    requests = fake_client(monkeypatch, '{"text": "brok', '{"text": "whole"}')
+    assert llm.parse([], Answer, 10, name="x").text == "whole"
+    assert len(requests) == 2
+
+
+def test_it_gives_up_after_a_few_attempts(monkeypatch):
+    requests = fake_client(monkeypatch, *['{"text": "brok'] * 9)
+    with pytest.raises(ValidationError):
+        llm.parse([], Answer, 10, name="x")
+    assert len(requests) == llm.ATTEMPTS
