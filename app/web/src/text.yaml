@@ -42,7 +42,7 @@ color:
 lists:
   title: Highlight a project or bookmarks, and add papers to them
   button: Collections
-  help: Zotero collections. Highlights one of each; “Add to” puts papers into them.
+  help: Zotero collections. Highlights one of each (click again to clear); “Add to” puts papers into them.
   kinds: {project: Project, bookmark: Bookmarks}
   active: {project: "Project: {name} ({n})", bookmark: "Bookmarks: {name} ({n})"}
   none: None

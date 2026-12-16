@@ -33,10 +33,11 @@ function Section({ kind, onDone }: { kind: ListKind; onDone: () => void }) {
       {s.lists.available ? (
         <ul className="project-list" role="radiogroup" aria-label={T.lists.kinds[kind]}>
           {[null, ...s.lists.list].map(x => {
+            // A click on the highlighted one ends its highlighting, like None.
             const on = (s.active?.key ?? null) === (x?.key ?? null);
             return (
               <li key={x?.key ?? ""}>
-                <button role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => { selectList(kind, x?.key ?? null); onDone(); }}>
+                <button role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => { selectList(kind, on || !x ? null : x.key); onDone(); }}>
                   {x && <i className={`list-mark ${kind}`} aria-hidden="true" />}<span className="project-name">{x?.name ?? T.lists.none}</span>
                   {x && on && s.active?.ids && <span className="n">{s.active.ids.size}</span>}
                 </button>
