@@ -64,10 +64,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
 .brand { font-weight: 700; letter-spacing: -.01em; }
 .group { display: flex; align-items: center; gap: 4px; }
 .toggles { gap: 6px; }
-.search { display: flex; align-items: center; gap: 6px; flex: 4 1 200px; min-width: 0; max-width: 520px; }
+.search { display: flex; align-items: center; gap: 6px; flex: 4 1 200px; min-width: min-content; max-width: 520px; }  /* wraps to a new row rather than squeezing the field */
 @media (max-width: 1600px) { .topbar .brand, .assistant-btn span { display: none; } }
 .paper h2:focus { outline: none; }
-.search input { flex: 1; width: 80px; }
+.topbar .search input { flex: 1; width: 80px; min-width: 190px; }
 .search select.search-target { max-width: 9.5em; font-size: 13px; }
 
 .seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--raise); gap: 2px; }
@@ -597,7 +597,8 @@ a.st-title:hover, button.link.st-title:hover { color: var(--accent); }
   .new-btn { right: 12px; }
   .topbar > .facets { max-width: 100%; min-width: 0; overflow-x: auto; }
   .topbar .seg button { padding: 4px 7px; font-size: 13px; }
-  .search { flex-basis: 100%; max-width: none; order: 5; }
+  .search { flex-basis: 100%; min-width: 0; max-width: none; order: 5; flex-wrap: wrap; }
+  .topbar .search input { min-width: 150px; }
   .panel-left { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 60%; z-index: 2; }
   .right-col { top: 52px; left: 8px; right: 8px; bottom: auto; width: auto; max-height: 45%; }
   .right-col .panel { min-height: 0; }
