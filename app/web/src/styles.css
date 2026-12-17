@@ -117,10 +117,27 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
 .zoom button { border: none; border-radius: 0; width: 36px; height: 34px; justify-content: center; font-size: 17px; }
 .zoom button + button { border-top: 1px solid var(--line); }
 .crumbs {
-  position: absolute; top: 12px; left: 12px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+  position: absolute; top: 12px; left: 12px; z-index: 1; display: flex; align-items: center; gap: 2px; white-space: nowrap;
   max-width: calc(100% - 24px); padding: 5px 12px; border-radius: 999px; background: var(--panel); box-shadow: var(--shadow); font-size: 13px;
 }
-.has-left .crumbs { left: 364px; max-width: calc(100% - 728px); }
+.has-left .crumbs { left: 364px; max-width: calc(100% - 376px); }
+/* panels on the right: beside them where there is room, else above them */
+@media (min-width: 1301px) {
+  .crumb:not(:has(b)):not(:first-child) { min-width: 7.5em; }
+  .stage:has(.right-col > .panel) .crumbs { max-width: calc(100% - 376px); }
+  .has-left:has(.right-col > .panel) .crumbs { max-width: calc(100% - 728px); }
+}
+@media (max-width: 1300px) {
+  .stage:has(.crumbs) .right-col { top: 52px; }
+  .crumbs .next, .crumb:not(:has(b)) .n { display: none; }
+}
+.crumb { display: flex; align-items: baseline; min-width: 0; }
+.crumb:not(:has(b)) { flex-shrink: 3; min-width: 5em; }  /* at least the group's number */
+.crumb:first-child { flex-shrink: 0; min-width: 0; }
+.crumb b, .crumb .link { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 60ch; }
+.crumb .sep, .crumb .n { flex: none; }
+.crumb .link { max-width: 34ch; }
+.crumbs > .open, .crumbs > .next { flex: none; }
 .crumbs .n { margin-left: 6px; color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
 .crumbs .next, .crumbs .open { margin-left: 10px; }
 .crumbs .sep { color: var(--faint); margin: 0 4px; }

@@ -1,13 +1,10 @@
 // Where the map is: All › opened groups, and what splits the open group (a top-down split's next level, or the cut's distance).
+// One line at any width: names are cut as room runs out, those above the open group sooner (styles.css); in full on hover.
 import { useShallow } from "zustand/react/shallow";
 import { clusterKey, openedGroups } from "../lib/clusterNames";
 import { clusterTerms, idsOf, levelName } from "../lib/model";
-import { cut } from "../lib/ui";
 import { goUp, showPaperSet, useModel, useStore } from "../store";
 import { T, fmt } from "../text";
-
-// Longer names are cut, those above the open group sooner; the full one on hover.
-const OPEN_LENGTH = 60, ABOVE_LENGTH = 34;
 
 export function Crumbs() {
   const m = useModel();
@@ -20,13 +17,13 @@ export function Crumbs() {
     const name = g && (s.names[clusterKey(m, g)] ?? clusterTerms(m.F, s.D!.facets[g.facet] ?? m.F, g.members, 3).map(([w]) => w).join(", "));
     return { label: name ? `${p.short} · ${name}` : p.short, n: p.members.length };
   })];
-  const open = s.path.at(-1), shown = parts.map((p, i) => cut(p.label, i === parts.length - 1 ? OPEN_LENGTH : ABOVE_LENGTH));
+  const open = s.path.at(-1);
   return (
     <nav className="crumbs" aria-label={T.crumbs.label}>
       {parts.map((p, i) => (
-        <span key={i} title={shown[i] === p.label ? undefined : p.label}>
+        <span key={i} className="crumb" title={p.label}>
           {i > 0 && <span className="sep">›</span>}
-          {i === parts.length - 1 ? <b>{shown[i]}</b> : <button className="link" onClick={() => goUp(i)}>{shown[i]}</button>}
+          {i === parts.length - 1 ? <b>{p.label}</b> : <button className="link" onClick={() => goUp(i)}>{p.label}</button>}
           <span className="n">{p.n}</span>
         </span>
       ))}
