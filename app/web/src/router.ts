@@ -114,7 +114,7 @@ function apply() {
     useStore.setState({ dialog: false, page: "map" });
     setFacet(facet);
     if (color !== useStore.getState().colorBy) setColorBy(s.L[color] || (D.facets[color] && color !== facet) ? color : "");
-    if (!sameList(levels, s.levels) || mode !== s.mode) useStore.setState({ levels, mode, focus: -1 });
+    if (!sameList(levels, s.levels) || mode !== s.mode) useStore.setState({ levels, mode });
     // Reopen the groups one level at a time, by name (a distance cut at that level's distance).
     let path: Crumb[] = [];
     for (const g of groups) {
@@ -126,7 +126,7 @@ function apply() {
     }
     if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length, path) });
     else useStore.setState({ path });
-    if (mapUrl(useStore.getState()) !== before) { useStore.setState({ focus: -1 }); showOpenGroup(); }
+    if (mapUrl(useStore.getState()) !== before) showOpenGroup();
   } finally {
     applying = false;
   }

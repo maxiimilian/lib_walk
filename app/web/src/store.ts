@@ -5,7 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import { ApiError, saveClusters, semanticSearch, unexpectedNeighbours, type Data, type ListKind, type Pair, type PaperList } from "./api";
 import { fnv } from "./lib/hash";
 import { buildLabels, type Labels } from "./lib/labels";
-import { computeModel, HIDDEN, idsOf, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
+import { computeModel, HIDDEN, levelsOf, type Crumb, type Mode, type Model } from "./lib/model";
 import { keywordSearch, semanticHits, type Hit } from "./lib/search";
 import { paperId } from "./lib/slug";
 import { loadJson, saveJson } from "./lib/storage";
@@ -43,7 +43,7 @@ type State = {
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
   perLevel: number; minSize: number; threshold: number | null; gravity: number;
   // coloring and highlighting
-  colorBy: string; legendCat: number | null; focus: number; hoverCluster: number;
+  colorBy: string; legendCat: number | null; hoverCluster: number;
   hiddenTypes: string[];
   // papers
   selected: string | null; partner: string | null; dialog: boolean;  // the open paper
@@ -76,7 +76,7 @@ const initial: State = {
   topicQuery: { kind: "words", q: "", target: "all" }, topicHits: null, topicNote: "", topicK: 50,
   facet: "", mode: "drill", levels: DEFAULT_LEVELS, path: [],
   perLevel: 6, minSize: 5, threshold: null, gravity: 0,
-  colorBy: "", legendCat: null, focus: -1, hoverCluster: -1, hiddenTypes: loadJson(TYPES_KEY, ["book"]),  // books are long and broad, so they start hidden
+  colorBy: "", legendCat: null, hoverCluster: -1, hiddenTypes: loadJson(TYPES_KEY, ["book"]),  // books are long and broad, so they start hidden
   selected: null, partner: null, dialog: false, picked: loadJson<string[]>(PICKS_KEY, []),
   query: { kind: "meaning", q: "" }, results: null, searchNote: "", expand: true, topK: 20,
   bridges: null, bridgesNote: "",
@@ -217,7 +217,7 @@ export function setFacet(facet: string) {
   if (facet === s.facet || !s.D) return;
   // Each facet has its own distance: the one last set there, else its default.
   set({
-    facet, path: [], focus: -1, legendCat: null, partner: null, bridges: null, bridgesNote: "",
+    facet, path: [], legendCat: null, partner: null, bridges: null, bridgesNote: "",
     colorBy: s.colorBy === facet ? "" : s.colorBy, threshold: savedCut(facet, null),
   });
   runSearch();
@@ -228,18 +228,18 @@ export function setFacet(facet: string) {
 export function setMode(mode: Mode) {
   const s = get();
   if (mode === s.mode) return;
-  set({ mode, ...closeGroups(s), focus: -1 });
+  set({ mode, ...closeGroups(s) });
   showOpenGroup();
 }
 export function setLevels(levels: string[]) {
-  set({ levels, path: [], focus: -1 });
+  set({ levels, path: [] });
   showOpenGroup();
 }
 /** Show or hide papers of one item type everywhere; remembered in this browser. */
 export function toggleType(key: string) {
   const s = get(), hiddenTypes = s.hiddenTypes.includes(key) ? s.hiddenTypes.filter(t => t !== key) : [...s.hiddenTypes, key];
   saveJson(TYPES_KEY, hiddenTypes);
-  set({ hiddenTypes, ...closeGroups(s), focus: -1, legendCat: null });
+  set({ hiddenTypes, ...closeGroups(s), legendCat: null });
   runSearch();
   showOpenGroup();
 }
@@ -260,20 +260,9 @@ export function setSetting(patch: Partial<Pick<State, "perLevel" | "minSize" | "
   set(patch);
 }
 
-/** A click on a group: in a distance cut it zooms to the group (again: back), in a top-down split it opens it. */
+/** A click on a group, in every mode: open it, so the map shows only its papers, in groups again (a distance cut at a
+ * distance of its own). */
 export function openCluster(k: number) {
-  const m = getModel(), s = get();
-  if (!m) return;
-  if (s.mode === "flat") {
-    const focus = s.focus === k ? -1 : k;
-    set({ focus });
-    if (focus < 0) showOpenGroup(); else showPapers(idsOf(m.F, m.clusters[k].members));
-    return;
-  }
-  splitCluster(k);
-}
-/** Open a group: the map shows only its papers, split again (a distance cut at a distance of its own). */
-export function splitCluster(k: number) {
   const m = getModel(), s = get();
   if (!m) return;
   const c = m.clusters[k];
@@ -282,27 +271,26 @@ export function splitCluster(k: number) {
   if (s.mode === "flat") crumb.cut = s.threshold;
   // A distance cut starts the group at the distance it had last time, else at its default.
   const threshold = savedCut(s.facet, c.members);
-  set({ path: [...s.path, crumb], focus: -1, hoverCluster: -1, ...(s.mode === "flat" ? { threshold } : {}) });
+  set({ path: [...s.path, crumb], hoverCluster: -1, ...(s.mode === "flat" ? { threshold } : {}) });
   showOpenGroup();
 }
 export function goUp(level: number) {
   const s = get();
   if (level >= s.path.length) return;
   const cut = s.path[level].cut;
-  set({ path: s.path.slice(0, level), focus: -1, ...(cut !== undefined ? { threshold: cut } : {}) });
+  set({ path: s.path.slice(0, level), ...(cut !== undefined ? { threshold: cut } : {}) });
   showOpenGroup();
 }
-/** Esc, or a click on the empty map while a group is open or picked out: on the map unfocus, then go up a level, then
- * show everything; on the Topics page go up the tree. */
+/** Esc, or a click on the empty map while a group is open: on the map go up a level, then show everything; on
+ * the Topics page go up the tree. */
 export function back() {
   const s = get();
   if (s.page === "topics" && s.topicSel.length) showTopics(s.topicSel.slice(0, -1));
   if (s.page !== "map") return;
-  if (s.focus >= 0) { set({ focus: -1 }); showOpenGroup(); }
-  else if (s.path.length) goUp(s.path.length - 1);
+  if (s.path.length) goUp(s.path.length - 1);
   else showOpenGroup();
 }
-export const showAll = () => { set({ focus: -1 }); if (get().path.length) goUp(0); else showOpenGroup(); };
+export const showAll = () => { if (get().path.length) goUp(0); else showOpenGroup(); };
 
 export function setColorBy(colorBy: string) {
   set(s => ({ colorBy, legendCat: null, bridges: null, bridgesNote: "", partner: null,
@@ -326,7 +314,6 @@ export function openPaper(id: string, opts: { zoom?: boolean; partner?: string |
   if (!m) return;
   const row = m.F.row.get(id);
   if (row !== undefined && m.labels[row] === HIDDEN) set(closeGroups(s));
-  if (s.focus >= 0 && row !== undefined && m.labels[row] !== s.focus) set({ focus: -1 });
   set({ selected: id, partner: opts.partner ?? null, dialog: true });
   if (opts.zoom) showPapers(opts.partner ? [id, opts.partner] : [id], !opts.partner);
 }
@@ -345,7 +332,7 @@ export function showPaperList(ids: string[], note: string, own = false) {
   const D = s.D, known = [...new Set(ids.flatMap(raw => paperId(D, raw) ?? []))];
   const found = known.filter(id => m.F.row.has(id) && isShown(id, s));
   searchSeq++;
-  if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set({ ...closeGroups(s), focus: -1 });
+  if (found.some(id => m.labels[m.F.row.get(id)!] === HIDDEN)) set(closeGroups(s));
   showResults({ page: "map", query: { kind: "list", ids: known, note, own } });
   refreshList();
   if (found.length) showPapers(found);

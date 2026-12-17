@@ -34,7 +34,7 @@ function NewToggle() {
 export function MapView() {
   const m = useModel();
   const st = useStore(useShallow(s => ({
-    D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results, focus: s.focus,
+    D: s.D, gravity: s.gravity, selected: s.selected, partner: s.partner, results: s.results,
     hoverCluster: s.hoverCluster, legendCat: s.legendCat, view: s.view, llmNames: s.llmNames, mode: s.mode, project: s.project, bookmark: s.bookmark, markNew: s.markNew, inbox: s.inbox,
     picked: s.picked,
   })));
@@ -158,10 +158,10 @@ export function MapView() {
       ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(sx, sy, rad, 0, 2 * Math.PI); ctx.stroke();
     }
 
-    /** Faded because something else is picked out: a focused group, search results, a legend category. */
+    /** Faded because something else is picked out: search results, a legend category. */
     function faded(i: number) {
       const { m, matches, st } = live.current;
-      return (st.focus >= 0 && m!.labels[i] !== st.focus) || (matches !== null && !matches.has(i))
+      return (matches !== null && !matches.has(i))
         || (st.legendCat !== null && m!.cmp !== null && m!.cmp[i] !== st.legendCat);
     }
 
@@ -181,7 +181,7 @@ export function MapView() {
       const shadeR = Math.min(Math.max(m.F.shadeRadius * S.view.scale, 7), 30);
       for (let i = 0; i < n; i++) {
         const k = m.labels[i];
-        if (k < 0 || (st.focus >= 0 && k !== st.focus)) continue;
+        if (k < 0) continue;
         const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
         if (sx < -shadeR || sy < -shadeR || sx > S.W + shadeR || sy > S.H + shadeR) continue;
         sctx.fillStyle = m.clusters[k].color; sctx.beginPath(); sctx.arc(sx, sy, shadeR, 0, 2 * Math.PI); sctx.fill();
@@ -250,7 +250,7 @@ export function MapView() {
       // Paper titles once few enough papers are in view.
       const inView = visible.filter(i => {
         const [sx, sy] = toScreen(pos[2 * i], pos[2 * i + 1]);
-        return sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H && !(st.focus >= 0 && m.labels[i] !== st.focus);
+        return sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H;
       });
       const taken: number[][] = [];
       const free = (b: number[]) => !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
@@ -259,7 +259,6 @@ export function MapView() {
       ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
       S.boxes = [];
       for (const c of m.clusters) {
-        if (st.focus >= 0 && c.k !== st.focus) continue;
         let x = 0, y = 0;
         c.members.forEach(i => { x += pos[2 * i]; y += pos[2 * i + 1]; });
         const [sx, sy] = toScreen(x / c.members.length, y / c.members.length);
@@ -342,10 +341,9 @@ export function MapView() {
     /** A click on the empty map goes up a level, after a moment in which a double click can still follow (it zooms in). */
     let upTimer = 0;
     const upSoon = () => {
-      const { focus, path } = useStore.getState();
-      if (focus >= 0 || path.length) upTimer = window.setTimeout(back, 250);
+      if (useStore.getState().path.length) upTimer = window.setTimeout(back, 250);
     };
-    /** Selects the papers in the box, without those faded because a search, a group, or a category is picked out. */
+    /** Selects the papers in the box, without those faded because a search or a category is picked out. */
     function selectBox([x0, y0, x1, y1]: number[]) {
       const { m, pos } = live.current;
       if (!m || !pos) return;

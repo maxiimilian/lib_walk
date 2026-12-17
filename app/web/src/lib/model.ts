@@ -57,6 +57,13 @@ const clampThreshold = (h: number[], t: number | null) => {
   const [lo, hi] = thresholdRange(h);
   return t === null ? defaultThreshold(h) : Math.min(Math.max(t, lo), hi);
 };
+/** An opened group's default distance: `start`, or the largest one below it that gives at least two groups, as the first
+ * merges undone often only peel off a few papers, too few for a group. `start` if none does. */
+function splittingThreshold(h: number[], start: number, groupsAt: (t: number) => number) {
+  if (groupsAt(start) > 1) return start;
+  const [lo] = thresholdRange(h);
+  return [...new Set(h)].reverse().find(t => t < start && t >= lo && groupsAt(t) > 1) ?? start;
+}
 
 /** Merge distances of the tree restricted to these rows: the merges with members of the group on both sides. */
 function scopeHeights(F: Facet, scope: number[]): number[] {
@@ -103,7 +110,14 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
   const levelKey = keyAt(s.path.length);
   // An opened group of a distance cut is cut again at a distance of its own, on its part of the tree.
   const heights = !drill && s.path.length ? scopeHeights(F, scope) : F.heights;
-  const threshold = clampThreshold(heights, s.threshold);
+  // Cutting the whole tree and keeping the open group's papers equals cutting the tree restricted to them.
+  const cutAt = (t: number) => {
+    const raw = cutTree(F.linkage, n, t), members = new Map<number, number[]>();
+    scope.forEach(i => { if (!members.has(raw[i])) members.set(raw[i], []); members.get(raw[i])!.push(i); });
+    return [...members.values()].filter(m => m.length >= s.minSize);
+  };
+  let threshold = clampThreshold(heights, s.threshold);
+  if (!drill && s.path.length && s.threshold === null) threshold = splittingThreshold(heights, threshold, t => cutAt(t).length);
 
   let groups: Group[];
   if (drill && L[levelKey]) {
@@ -114,10 +128,7 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
   } else if (drill) {
     groups = treeGroups(F, D.facets[levelKey], scope, s.perLevel, s.minSize).map(m => ({ members: m, facet: levelKey }));
   } else {
-    // Cutting the whole tree and keeping the open group's papers equals cutting the tree restricted to them.
-    const raw = cutTree(F.linkage, n, threshold), members = new Map<number, number[]>();
-    scope.forEach(i => { if (!members.has(raw[i])) members.set(raw[i], []); members.get(raw[i])!.push(i); });
-    groups = [...members.values()].filter(m => m.length >= s.minSize).map(m => ({ members: m, facet: s.facet }));
+    groups = cutAt(threshold).map(m => ({ members: m, facet: s.facet }));
   }
   if (!groups[0]?.title) groups.sort((a, b) => b.members.length - a.members.length);
 

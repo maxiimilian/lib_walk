@@ -272,7 +272,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   its groups are as stable as a cut into 40 on the papers it clusters (0.83-0.93 between seeds), but 8-16% of papers
   are noise and which ones changes between runs: counting that, 0.65-0.82 against the cut's 0.71-0.86. The noise is
   mostly ordinary articles on rare subjects (free-space optical links, aerosol flux), not junk. Its gain, groups of
-  different granularity per region (largest 60 papers instead of 84-181), is what Split in the distance cut gives by
+  different granularity per region (largest 60 papers instead of 84-181), is what opening a group in the distance cut gives by
   hand, e.g. the 181-paper boundary-layer group fell into Cabauw/SBL, mesoscale schemes and surface-layer turbulence
   either way.
 - Other algorithms, tested the same way (ARI between seed sets / after dropping 10%, goal and method): k-means on one
@@ -287,12 +287,17 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   `web/src/lib/model.ts` holds the clustering logic; `web/` paths below are under `app/`). The
   browser cuts the trees and draws on a canvas, so every control updates instantly. Two modes, both on the
   same hierarchical clustering (the average-linkage consensus tree; neither is density-based), named in the app after
-  how they cut it and in code and URLs `flat` and `drill`. Distance cut (`flat`): the tree cut at one distance, set by a
-  slider or a click on the curve of groups per distance; a selected group's Split opens it, and its part of the tree
+  how they cut it and in code and URLs `flat` and `drill`. In both, and in any mode added later, a click on a group (its
+  name on the map or its entry in the cluster list) opens it into its subgroups (`openCluster`; until December 2026 a
+  distance cut zoomed to it and had a Split button). Distance cut (`flat`): the tree cut at one distance, set by a
+  slider or a click on the curve of groups per distance; an opened group's part of the tree
   is cut again at a distance of its own (its own curve; groups 1.1, 1.1.2, ...; each level's distance kept in the URL as
   `cut=`, and restored on the way back up; the distance of each facet's whole map and of each
-  group, by facet and papers, is remembered per browser, so switching facets or splitting a group again restores the
-  cut set there; a URL's `cut=` wins, a level without one falls back to the remembered distance, then the default). Top-down split (`drill`): splits the papers into a set number of groups
+  group, by facet and papers, is remembered per browser, so switching facets or opening a group again restores the
+  cut set there; a URL's `cut=` wins, a level without one falls back to the remembered distance, then the default,
+  which for an opened group is low enough for at least two groups if any distance gives them: of 244 groups of
+  10 or more papers in all facets' first two levels, 104 instead of 133 do not split; in many of them every UMAP run kept the papers
+  together, so no distance does). Top-down split (`drill`): splits the papers into a set number of groups
   level by level and opens any group into the next level. Esc, a click on the empty map (after 250 ms, as a double
   click zooms in; nothing at the top level), or the path above the map goes back up in both;
   switching modes closes the open groups. The levels are
@@ -313,11 +318,11 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   the legend's x ends the coloring, the selection's x clears it. On a phone they are sheets, one open at a time; a folded one is just a bar, so the
   results can stay as a bar over the map. Cmd+click (Ctrl+click) on a paper, on the map or in a list, selects it, and
   on a group's name selects all its papers (again: drops them); Shift+drag on the map adds the papers in a box, without
-  those faded by a search, a focused group, or a legend category; on a phone, Select in the paper's details. Selected papers get an orange outer ring and keep their titles when zoomed in; the "Selected" panel lists
+  those faded by a search or a legend category; on a phone, Select in the paper's details. Selected papers get an orange outer ring and keep their titles when zoomed in; the "Selected" panel lists
   them (Show zooms to them, Ask opens the assistant, "Add to" files them in Zotero), on the Topics page a bar at the
   bottom; kept per browser. `MapHints.tsx` lists the mouse and keyboard commands at the map's bottom left (folds to a "?"). Clicking a paper opens its details in a pop-up (contribution with quoted
   evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
-  on the map or in the list opens or zooms to it. Every control has a (?) explaining it. Also cluster
+  on the map or in the list opens it. Every control has a (?) explaining it. Also cluster
   shading, "pull groups together" (gravity), a paper-type menu in the top bar (a funnel, with a dot while a type is hidden) that leaves Zotero item
   types out of the clustering, map, search and topic list (books hidden by default, remembered per browser), zoom and pan, paper titles when zoomed in (only
   the picked-out papers' while search results, the assistant's list or a legend category are shown). "Color points" in the Adjust panel (until December 2026 in the top bar, where it was little used) colors
@@ -367,8 +372,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   The hues avoid the contribution roles' (`--role-*`: new here red-orange, modified here amber, evaluated steel blue),
   the selection's orange and the accent purple. Per-value colors stay for coloring the map. Filters and grouping are in the URL. A node lists the papers whose primary is in it, then those tagged with it or a
   node below it, apart.
-  "Paper list" on the map (a selected group of a distance cut, under its terms next to Split; the open group in the path
-  bar) opens this page limited to that group's papers (`?set=<name>&papers=<ids>`, a banner with Back to the map and ×):
+  The sheet icon at each group in the cluster list (every mode) and "Paper list" in the path bar (the open group) open this page limited to that group's papers (`?set=<name>&papers=<ids>`, a banner with Back to the map and ×):
   the tree's counts then show how the group spreads over the topics. Clicking a paper opens the same
   pop-up as on the map; its "Show on map" switches to the map, which applies the pending view once it has its size.
 - Group names (`cluster_labels.py`, `/api/cluster-labels`, `web/src/lib/clusterNames.ts`) for every group without a

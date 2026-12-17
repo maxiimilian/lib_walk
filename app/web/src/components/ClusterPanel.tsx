@@ -5,7 +5,7 @@ import { loadOptions, useChat } from "../assistant/chat";
 import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, openedGroups, unnamed } from "../lib/clusterNames";
 import { clusterTerms, idsOf, levelName, levelsOf, spread, thresholdRange, type Mode } from "../lib/model";
 import {
-  openCluster, save, setColorBy, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, splitCluster, togglePanel, useModel, useStore,
+  openCluster, save, setColorBy, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, togglePanel, useModel, useStore,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
@@ -121,14 +121,11 @@ function ColorBy() {
 export function ClusterPanel() {
   const m = useModel();
   const s = useStore(useShallow(s => ({
-    D: s.D, facet: s.facet, mode: s.mode, path: s.path, perLevel: s.perLevel, minSize: s.minSize, focus: s.focus,
+    D: s.D, facet: s.facet, mode: s.mode, path: s.path, perLevel: s.perLevel, minSize: s.minSize,
     hoverCluster: s.hoverCluster, saveNote: s.saveNote, colorBy: s.colorBy, gravity: s.gravity, llmNames: s.llmNames,
     llmUnnamed: s.llmUnnamed, naming: s.naming,
   })));
   const [adjust, setAdjust] = useState(false);
-  const depth = s.path.length;
-  // Opening a group of a distance cut starts a cut of its own: show its distance curve.
-  useEffect(() => { if (s.mode === "flat" && depth) setAdjust(true); }, [s.mode, depth]);
   const terms = useMemo(() => m && s.D ? m.clusters.map(c => clusterTerms(m.F, s.D!.facets[c.facet] ?? m.F, c.members, 6)) : [], [m, s.D]);
   if (!m || !s.D) return null;
   const D = s.D, drill = s.mode === "drill";
@@ -138,7 +135,7 @@ export function ClusterPanel() {
   return (
     <Panel id="clusters" label={T.clusters.title} className="panel-left" title={T.clusters.title} count={m.clusters.length}
       onClose={() => togglePanel("clusters", false)} closeLabel={T.clusters.hide}
-      help={rich(drill ? T.clusters.help_drill : T.clusters.help_flat)}>
+      help={rich(T.clusters.help)}>
 
       <div className="panel-section">
         <div className="seg-row">
@@ -157,7 +154,7 @@ export function ClusterPanel() {
               <>
                 <Slider label={T.clusters.distance} value={Math.round((1000 * (m.threshold - lo)) / (hi - lo))} min={0} max={1000}
                   shown={m.threshold.toFixed(2)} onChange={v => setSetting({ threshold: lo + ((hi - lo) * v) / 1000 })}
-                  help={rich(T.clusters.distance_help, { within: depth ? T.clusters.distance_within : "" })} />
+                  help={rich(T.clusters.distance_help, { within: s.path.length ? T.clusters.distance_within : "" })} />
                 {m.heights.length > 1 && <ThresholdCurve heights={m.heights} threshold={m.threshold} onPick={t => setSetting({ threshold: t })} />}
               </>
             )}
@@ -181,7 +178,7 @@ export function ClusterPanel() {
           const llm = llmName(m, c);
           const other = c.facet !== s.facet ? fmt(T.clusters.other_terms, { facet: D.facet_names[c.facet] }) : "";
           return (
-            <li key={c.k} className={`${s.focus === c.k ? "on" : ""}${s.hoverCluster === c.k ? " hot" : ""}`}
+            <li key={c.k} className={s.hoverCluster === c.k ? "hot" : ""}
               onMouseEnter={() => setHoverCluster(c.k)} onClick={() => openCluster(c.k)}>
               <span className="dot" style={{ background: c.color }} />
               <div className="cl-body">
@@ -195,16 +192,12 @@ export function ClusterPanel() {
                     {sp.counts.map(([l, n]) => <i key={l} style={{ flexGrow: n, background: m.cmpCats[l].color }} />)}
                   </div>
                 )}
-                {!drill && s.focus === c.k && (
-                  <div className="cl-actions" onClick={e => e.stopPropagation()}>
-                    {c.members.length >= 2 && (
-                      <button className="small" title={T.clusters.split_title} onClick={() => splitCluster(c.k)}>{T.clusters.split}</button>
-                    )}
-                    <button className="small" title={T.clusters.paper_list_title} onClick={() => showPaperSet(fmt(T.clusters.paper_set, { facet: D.facet_names[c.facet], group: groupLabel(m, c) }), idsOf(m.F, c.members))}>{T.clusters.paper_list}</button>
-                  </div>
-                )}
               </div>
               <span className="n">{c.members.length}</span>
+              <button className="icon small cl-list" title={T.clusters.paper_list_title} aria-label={fmt(T.clusters.paper_list, { group: groupLabel(m, c) })}
+                onClick={e => { e.stopPropagation(); showPaperSet(fmt(T.clusters.paper_set, { facet: D.facet_names[c.facet], group: groupLabel(m, c) }), idsOf(m.F, c.members)); }}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.8h6l3 3v9.4h-9zM9.5 1.8v3h3M5.8 8h4.4M5.8 10.8h4.4" /></svg>
+              </button>
             </li>
           );
         })}

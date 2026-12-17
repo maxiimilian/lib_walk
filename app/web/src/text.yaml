@@ -89,14 +89,13 @@ clusters:
   title: Clusters
   open: Clusters {n}
   hide: Hide
-  help_drill: Click a group to open it.
-  help_flat: Click a group to zoom; Split cuts it again, Paper list lists it.
+  help: Click a group to open it; the sheet icon lists its papers.
   clustering: Clustering
   flat: Distance cut
   drill: Top-down split
   mode_help: |-
     Both cut the consensus tree (average linkage over 8 UMAP runs).
-    **Distance cut:** one distance per level; Split gives a group its own.
+    **Distance cut:** one distance per level; an opened group gets its own.
     **Top-down split:** k groups per level, by the levels below, then this facet's tree.
   adjust: Adjust
   levels: Levels
@@ -117,10 +116,8 @@ clusters:
   summary: "{clustered} of {shown} papers in {groups} groups"
   unclustered: ", {n} unclustered"
   spread: "{n} categories (effective {eff}): "
-  split: Split
-  split_title: Cut this group at its own distance
-  paper_list: Paper list
-  paper_list_title: List on the Topics page
+  paper_list: List the papers of {group}
+  paper_list_title: List its papers on the Topics page
   paper_set: "{facet} group {group}"
   other_terms: "{facet} terms: "
   save: Save clusters
