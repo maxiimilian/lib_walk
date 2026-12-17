@@ -323,6 +323,8 @@ assistant:
   saved: Saved conversations
   close: Close
   close_title: Close
+  resize: Width of the assistant
+  resize_title: Drag to resize, double-click for the default width
   tools:
     library_overview: Overview
     search_papers: Searched

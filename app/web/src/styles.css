@@ -121,15 +121,20 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
   max-width: calc(100% - 24px); padding: 5px 12px; border-radius: 999px; background: var(--panel); box-shadow: var(--shadow); font-size: 13px;
 }
 .has-left .crumbs { left: 364px; max-width: calc(100% - 376px); }
-/* panels on the right: beside them where there is room, else above them */
-@media (min-width: 1301px) {
-  .crumb:not(:has(b)):not(:first-child) { min-width: 7.5em; }
-  .stage:has(.right-col > .panel) .crumbs { max-width: calc(100% - 376px); }
-  .has-left:has(.right-col > .panel) .crumbs { max-width: calc(100% - 728px); }
-}
-@media (max-width: 1300px) {
-  .stage:has(.crumbs) .right-col { top: 52px; }
-  .crumbs .next, .crumb:not(:has(b)) .n { display: none; }
+/* panels on the right: beside them where the map is wide (data-room, set in MapView.tsx: the assistant takes a width of
+   its own, so the window's says little), else above them. No container query: it would clip the fixed help pop-ups. */
+.stage[data-room="wide"] .crumb:not(:has(b)):not(:first-child) { min-width: 7.5em; }
+.stage[data-room="wide"]:has(.right-col > .panel) .crumbs { max-width: calc(100% - 376px); }
+.stage[data-room="wide"].has-left:has(.right-col > .panel) .crumbs { max-width: calc(100% - 728px); }
+.stage:not([data-room="wide"]):has(.crumbs) .right-col { top: 52px; }
+.stage:not([data-room="wide"]) .crumbs .next, .stage:not([data-room="wide"]) .crumb:not(:has(b)) .n { display: none; }
+/* too narrow for a panel on either side next to a wide assistant: they share the width, below the path */
+@media (min-width: 761px) {
+  .stage[data-room="tight"] .crumbs { left: 12px; max-width: calc(100% - 24px); }
+  .stage[data-room="tight"]:has(.crumbs) .panel-left { top: 52px; }
+  .stage[data-room="tight"].has-left:has(.right-col > .panel) :is(.panel-left, .right-col) { width: calc(50% - 18px); }
+  .stage[data-room="tight"] .hints { display: none; }
+  .stage[data-room="tight"] .seg-row { flex-wrap: wrap; }
 }
 .crumb { display: flex; align-items: baseline; min-width: 0; }
 .crumb:not(:has(b)) { flex-shrink: 3; min-width: 5em; }  /* at least the group's number */
@@ -316,9 +321,15 @@ dialog.paper::backdrop { background: rgba(20, 18, 28, .38); backdrop-filter: blu
 
 /* ---------- assistant ---------- */
 .assistant {
-  display: flex; flex-direction: column; width: 400px; flex: none; min-height: 0;
+  position: relative; display: flex; flex-direction: column; flex: none; min-height: 0;
+  width: clamp(320px, var(--width, 400px), max(400px, 100vw - var(--keep, 560px)));  /* --width: as dragged; --keep: what stays for the page */
   background: var(--panel); border-left: 1px solid var(--line); z-index: 2;
 }
+.topics-page ~ .assistant { --keep: 800px; }  /* the tree and a readable list */
+.resize-edge { position: absolute; z-index: 1; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; user-select: none; }
+.resize-edge::after { content: ""; position: absolute; inset: 0 3px; background: transparent; transition: background .15s; }
+.resize-edge:hover::after, .resize-edge:active::after, .resize-edge:focus-visible::after { background: var(--accent); }
+.resize-edge:focus-visible { outline: none; }
 .assistant .panel-head { padding: 10px 8px 8px 14px; border-bottom: 1px solid var(--line); }
 .model-chip {
   max-width: 150px; overflow: hidden; text-overflow: ellipsis; padding: 2px 9px; border-radius: 999px;
@@ -606,6 +617,7 @@ a.st-title:hover, button.link.st-title:hover { color: var(--accent); }
   .has-left:not(.left-folded) .right-col { display: none; }  /* one open sheet at a time; a folded one is just a bar */
   .panel-left.folded { max-height: none; }
   .paper-inner { padding: 18px 18px 22px; }
+  .resize-edge { display: none; }
   .assistant { position: fixed; inset: 0; width: auto; z-index: 20; border-left: none; padding-top: env(safe-area-inset-top, 0px); }
   .topic-side { position: fixed; z-index: 15; top: 0; bottom: 0; left: 0; width: min(340px, 86vw); box-shadow: var(--shadow); padding-top: env(safe-area-inset-top, 0px); }
   .scrim { display: block; position: fixed; inset: 0; z-index: 14; background: rgba(20, 18, 28, .38); }

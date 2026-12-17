@@ -1,5 +1,5 @@
 // The assistant panel on the right: a chat with an LLM of the server that searches the library with the MCP server's tools.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useShallow } from "zustand/react/shallow";
@@ -9,6 +9,7 @@ import {
 } from "../assistant/chat";
 import { choice, fetchModels, type BackendId, type Effort, type ModelInfo } from "../assistant/settings";
 import { paperId, paperPath } from "../lib/slug";
+import { loadText, saveText } from "../lib/storage";
 import { plainClick } from "../lib/ui";
 import { openPaper, showPaperList, useStore } from "../store";
 import { T, fmt, plural as pick, rich } from "../text";
@@ -323,12 +324,51 @@ function SettingsView() {
   );
 }
 
+const WIDTH_KEY = "assistant-width";  // in this browser; px
+
+/** The panel's left edge: drag it (or focus it and press the arrow keys) for another width, double-click for the default.
+ * It sets the panel's --width itself, so that a drag does not render the conversation again; styles.css limits it. */
+function ResizeEdge() {
+  const edge = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; width: number } | null>(null);
+  const [width, setWidth] = useState<number | null>(() => Number(loadText(WIDTH_KEY)) || null);  // null: the default
+  const panel = () => edge.current!.parentElement!;
+  const now = () => Math.round(panel().getBoundingClientRect().width);
+  useLayoutEffect(() => {
+    if (width === null) panel().style.removeProperty("--width"); else panel().style.setProperty("--width", `${width}px`);
+    edge.current!.setAttribute("aria-valuenow", String(now()));
+  }, [width]);
+  const keep = (w: number | null) => { setWidth(w); saveText(WIDTH_KEY, w === null ? null : String(w)); };
+  const down = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    edge.current!.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, width: now() };
+  };
+  const move = (e: PointerEvent) => { if (drag.current) setWidth(drag.current.width + drag.current.x - e.clientX); };
+  const up = (e: PointerEvent) => {
+    if (drag.current && e.clientX !== drag.current.x) keep(now());  // as wide as the limits let it get
+    drag.current = null;
+  };
+  const key = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowLeft" ? 40 : e.key === "ArrowRight" ? -40 : 0;
+    if (!step) return;
+    e.preventDefault();
+    panel().style.setProperty("--width", `${now() + step}px`);
+    keep(now());
+  };
+  return (
+    <div ref={edge} className="resize-edge" role="separator" aria-orientation="vertical" aria-label={T.assistant.resize} tabIndex={0}
+      title={T.assistant.resize_title} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      onKeyDown={key} onDoubleClick={() => keep(null)} />
+  );
+}
+
 export function AssistantPanel() {
   const s = useChat(useShallow(s => ({ open: s.open, view: s.view, settings: s.settings, options: s.options, n: s.items.length })));
   if (!s.open) return null;
   const model = choice(s.options, s.settings)?.model;
   return (
     <aside className="assistant" aria-label={T.assistant.title}>
+      <ResizeEdge />
       <header className="panel-head">
         <h2>{T.assistant.title}</h2>
         <Help>{rich(T.assistant.help)}</Help>

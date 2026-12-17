@@ -462,6 +462,9 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   (`<bookmarked_papers>`, likewise); the last three by title, year and goal for the
   first 40, the rest by id. A set that went with an earlier message of the conversation unchanged goes as a one-line
   `unchanged` note. Chips above the message box show the sets and leave one out with a click.
+  The panel's left edge drags to another width (arrow keys too, double-click for the default 400 px; `ResizeEdge`,
+  remembered per browser); styles.css limits it so that the map keeps 560 px and the Topics page 800. As the window's
+  width then says little about the map's, MapView sets `data-room` (wide, some, tight) on the stage for the panels' layout.
   Conversations are saved in the browser only (IndexedDB `libwalk`, `web/src/assistant/saved.ts`; a conversation with
   its tool results can take a few hundred kB, too much for localStorage) after every finished exchange: the messages
   for the server, the paper-set signatures and the panel's items (tool results cut to 4000 characters). The clock

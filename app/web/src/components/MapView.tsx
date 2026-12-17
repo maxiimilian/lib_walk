@@ -440,6 +440,7 @@ export function MapView() {
     function resize() {
       const b = wrap.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, first = !S.W;
       S.W = b.width; S.H = b.height;
+      wrap.parentElement!.dataset.room = S.W > 1300 ? "wide" : S.W > 715 ? "some" : "tight";  // for the panels, styles.css
       for (const c of [canvas, shade]) { c.width = S.W * dpr; c.height = S.H * dpr; }
       canvas.style.width = `${S.W}px`; canvas.style.height = `${S.H}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
