@@ -10,3 +10,4 @@ IGRXFXAY  # references of Sub-Seasonal to Seasonal Prediction
 ITENQZXG  # references of Statistical Analysis of Spherical Data
 MHSX6PQH  # references of Orbital Mechanics for Engineering Students
 KNNR24AJ  # reading list, misfiled under Beljaars 1982
+3659YTN2  # exclude full dissertation because only collection of papers
