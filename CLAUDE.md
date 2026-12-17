@@ -293,9 +293,9 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   slider or a click on the curve of groups per distance; an opened group's part of the tree
   is cut again at a distance of its own (its own curve; groups 1.1, 1.1.2, ...; each level's distance kept in the URL as
   `cut=`, and restored on the way back up; the distance of each facet's whole map and of each
-  group, by facet and papers, is remembered per browser, so switching facets or opening a group again restores the
-  cut set there; a URL's `cut=` wins, a level without one falls back to the remembered distance, then the default,
-  which for an opened group is low enough for at least two groups if any distance gives them: of 244 groups of
+  group, by facet and papers, is kept in one place (`cuts` in the store, remembered per browser), so switching facets or
+  opening a group again restores the cut set there; a URL's `cut=` becomes the one set there, a level without one takes
+  the remembered distance, then the default, which for an opened group is low enough for at least two groups if any distance gives them: of 244 groups of
   10 or more papers in all facets' first two levels, 104 instead of 133 do not split; in many of them every UMAP run kept the papers
   together, so no distance does). Top-down split (`drill`): splits the papers into a set number of groups
   level by level and opens any group into the next level. Esc, a click on the empty map (after 250 ms, as a double
@@ -303,7 +303,7 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   switching modes closes the open groups. The levels are
   chosen in order (none by default, so the facet's own tree splits from the top; until December 2026 topic, subtopic,
   intent): labels (domain, topic, and subtopic from step 3c's primary; from step
-  3b intent, new method main/besides/none, or kind of knowledge) and other facets' largest clusters
+  3b intent, new method main/besides/none, or kind of knowledge) and other facets' clusters
   among the open group's papers (e.g. goal, then the method tree inside each goal group); below them
   this facet's own tree splits further (named 2, 2.3, 2.3.1, ...). Intent is one verb per paper derived
   from step 3b: develops (new method is the main contribution), else evaluates / applies / provides
@@ -311,6 +311,13 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   embedding: bge-m3 barely separates proposing from using a method, and a weighted mix would either be
   drowned by topic or split by category anyway, only without names. Every tree level restricts a library-wide consensus tree to the group's papers (no re-run of
   UMAP).
+- A facet's clusters are the same everywhere (`facetClusters` in `model.ts`, December 2026): another facet's clusters, as a
+  level of the top-down split or to color by, are those of its own map's distance cut, at the distance set there (else
+  the default), with the same numbers and colors. In an opened group that lies in a single one of them they are that
+  cluster's subclusters (Method 1.1, 1.2), at the distance set there. "Groups per level" only splits the facet's own
+  tree. Before, coloring cut the other facet into as many clusters as the map showed, and a level into "Groups per
+  level", so neither matched the other facet's map. A distance is rounded to the URL's four decimals when it is set: a
+  link rounded later could fall on the other side of a merge (6 clusters became 5).
 - UI layout: the map fills the window; the cluster list (left) and the search results and color legend
   (right) are floating panels (`web/src/components/Panel.tsx`: title, count, help, – folds a panel to its title and +
   or a tap on the title unfolds it, x closes it; fold states remembered per browser, and new search results unfold

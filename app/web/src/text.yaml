@@ -99,15 +99,16 @@ clusters:
     **Top-down split:** k groups per level, by the levels below, then this facet's tree.
   adjust: Adjust
   levels: Levels
-  levels_help: A label or another facet's clusters per level; this facet's tree below the last.
+  levels_help: A label or another facet's clusters (at the distance set on its map) per level; this facet's tree below the last.
   remove_level: Remove {name}
   then_own: then {facet} clusters
   add_level: Add a level
   add_level_option: + Level…
   per_level: Groups per level
-  per_level_help: k for splits by clusters; labels give one group per category.
+  per_level_help: k for splits by this facet's tree; labels and other facets' clusters bring their own groups.
   distance: Distance
-  distance_help: Share of UMAP runs that separate two papers. The curve gives groups per distance{within}; click to set.
+  distance_help: Share of UMAP runs that separate two papers. The curve gives groups per distance{within}; click to set. Kept per
+    facet and opened group, and used wherever this facet's clusters appear.
   distance_within: " in the open group"
   min_size: Smallest group
   min_size_help: Smaller groups stay unclustered (grey).
@@ -278,9 +279,10 @@ legend:
   title: By {name}
   facet_clusters: "{facet} clusters"
   stop: End coloring
-  facet_help: Clusters of {facet}, cut into as many as this facet shows.
+  facet_help: The {facet} map's clusters, at the distance set there (Distance cut); in an opened group that lies in one of them, its subclusters.
   help: "{first} Shading keeps the {facet} clusters. Click a category to highlight it."
   no_label: no label
+  unclustered: unclustered
   neighbours: Unexpected neighbours
   neighbours_help: Pairs among each other's 10 nearest in {facet}, far apart in {other} (z-scores).
   back: ‹ Legend

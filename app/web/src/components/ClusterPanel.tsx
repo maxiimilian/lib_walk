@@ -5,7 +5,7 @@ import { loadOptions, useChat } from "../assistant/chat";
 import { groupLabel, llmName, nameable, nameClustersWithLlm, namerOf, openedGroups, unnamed } from "../lib/clusterNames";
 import { clusterTerms, idsOf, levelName, levelsOf, spread, thresholdRange, type Mode } from "../lib/model";
 import {
-  openCluster, save, setColorBy, setHoverCluster, setLevels, setMode, setSetting, showPaperSet, togglePanel, useModel, useStore,
+  openCluster, save, setColorBy, setHoverCluster, setDistance, setLevels, setMode, setSetting, showPaperSet, togglePanel, useModel, useStore,
 } from "../store";
 import { T, fmt, plural, rich } from "../text";
 import { Help } from "./Help";
@@ -153,9 +153,9 @@ export function ClusterPanel() {
             ) : (
               <>
                 <Slider label={T.clusters.distance} value={Math.round((1000 * (m.threshold - lo)) / (hi - lo))} min={0} max={1000}
-                  shown={m.threshold.toFixed(2)} onChange={v => setSetting({ threshold: lo + ((hi - lo) * v) / 1000 })}
+                  shown={m.threshold.toFixed(2)} onChange={v => setDistance(lo + ((hi - lo) * v) / 1000)}
                   help={rich(T.clusters.distance_help, { within: s.path.length ? T.clusters.distance_within : "" })} />
-                {m.heights.length > 1 && <ThresholdCurve heights={m.heights} threshold={m.threshold} onPick={t => setSetting({ threshold: t })} />}
+                {m.heights.length > 1 && <ThresholdCurve heights={m.heights} threshold={m.threshold} onPick={setDistance} />}
               </>
             )}
             <Slider label={T.clusters.min_size} value={s.minSize} min={1} max={30} onChange={v => setSetting({ minSize: v })}

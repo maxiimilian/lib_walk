@@ -2,7 +2,8 @@
 // browser's back and forward buttons move through them.
 //   /<facet>/<mode>[/<open group>/<open subgroup>...][?color=<label or facet>&levels=<a,b,c>&cut=<d0,d1,..>]
 //                             mode: flat (distance cut) or drill (top-down split); cut: a distance cut's distance per
-//                             level, the whole map's first (empty: the one last set there in this browser, else the default)
+//                             level, the whole map's first (empty: the one last set there in this browser, else the default);
+//                             it becomes the one set there, as other facets' views use it too
 //   /topics[/<domain>[/<topic>[/<subtopic>]]][?intent=<a,b>&component=..&term=..&dataset=..&group=<g>]
 //                                    the topic tree and the (filtered, grouped) list of papers of its open node
 //                    [&set=<name>&papers=<id,id,..>]  only these papers (a group of the map, "Paper list")
@@ -11,7 +12,7 @@
 // Every part is a lowercase slug (lib/slug.ts): labels by their name ('new-method'), facets by their key
 // ('data-and-regime'). Open groups are named by their short names, which the clustering reproduces from the same settings.
 import { searchTargets } from "./api";
-import { DEFAULT_LEVELS, getModel, openDetails, savedCut, setColorBy, setFacet, showOpenGroup, TOP_KS, useStore } from "./store";
+import { cutOf, DEFAULT_LEVELS, getModel, openDetails, setColorBy, setCut, setFacet, showOpenGroup, TOP_KS, useStore } from "./store";
 import type { Crumb, Mode } from "./lib/model";
 import { bySlug, paperId, paperPath, slug } from "./lib/slug";
 import { T } from "./text";
@@ -33,7 +34,7 @@ function mapUrl(s: State) {
   if (s.colorBy) q.set("color", keySlug(s, s.colorBy));
   if (!sameList(s.levels, DEFAULT_LEVELS)) q.set("levels", s.levels.map(k => keySlug(s, k)).join(","));
   if (s.mode === "flat") {
-    const cuts = [...s.path.map(p => p.cut ?? null), s.threshold];
+    const cuts = [null, ...s.path.map(p => p.members)].map(members => cutOf(s, s.facet, members));
     if (cuts.some(t => t !== null)) q.set("cut", cuts.map(t => (t === null ? "" : t.toFixed(4))).join(","));
   }
   const path = "/" + [s.facet, s.mode, ...s.path.map(p => p.short)].map(slug).join("/");
@@ -106,8 +107,6 @@ function apply() {
     const mode: Mode = segs[1] === "flat" || segs[1] === "drill" ? segs[1] : s.mode;
     const levels = q.get("levels")?.split(",").flatMap(x => keyOf(s, x) ?? []) ?? DEFAULT_LEVELS;
     const cuts = mode === "flat" ? (q.get("cut") ?? "").split(",").map(x => (x && isFinite(+x) ? +x : null)) : [];
-    // A level without a distance in the URL gets the one last set there in this browser, else its default.
-    const cutAt = (d: number, path: Crumb[]) => cuts[d] ?? savedCut(facet, d ? path[d - 1].members : null);
     const color = q.get("color") ? keyOf(s, q.get("color")!) ?? "" : "";
     const groups = segs.slice(2);
     const before = mapUrl(s);
@@ -117,15 +116,19 @@ function apply() {
     if (!sameList(levels, s.levels) || mode !== s.mode) useStore.setState({ levels, mode });
     // Reopen the groups one level at a time, by name (a distance cut at that level's distance).
     let path: Crumb[] = [];
+    const show = () => {
+      useStore.setState({ path });
+      const cut = cuts[path.length] ?? null, members = path.at(-1)?.members ?? null;
+      // A distance remembered from before they were rounded (setDistance) keeps its exact value.
+      if (cut !== null && cut.toFixed(4) !== cutOf(useStore.getState(), facet, members)?.toFixed(4)) setCut(facet, members, cut);
+    };
     for (const g of groups) {
-      if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length, path) });
-      else useStore.setState({ path });
+      show();
       const c = bySlug(getModel()?.clusters ?? [], g, c => c.short);
       if (!c) break;
-      path = [...path, { name: c.name, short: c.short, members: c.members, ...(mode === "flat" ? { cut: cutAt(path.length, path) } : {}) }];
+      path = [...path, { name: c.name, short: c.short, members: c.members }];
     }
-    if (mode === "flat") useStore.setState({ path, threshold: cutAt(path.length, path) });
-    else useStore.setState({ path });
+    show();
     if (mapUrl(useStore.getState()) !== before) showOpenGroup();
   } finally {
     applying = false;

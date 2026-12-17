@@ -1,8 +1,11 @@
 // The clustering on screen, computed from the settings. Both modes cut the facet's consensus tree (average linkage):
 // "flat" (shown as Distance cut) cuts the open group's part of it at one distance, and an opened group is cut again
 // at a distance of its own; "drill" (Top-down split) splits the open group by the next level (a label, another
-// facet's clusters, or this facet's own tree below the chosen levels) into a number of groups.
+// facet's clusters, or this facet's own tree below the chosen levels, into a number of groups).
+// The distances set in a facet's distance cut (`cuts`) hold everywhere: wherever another facet's clusters are used (as a
+// level, to color by), they are the ones its own map shows (facetClusters).
 import type { Data, Facet } from "../api";
+import { fnv } from "./hash";
 import { color, NOISE, type Category, type Labels } from "./labels";
 import { countsUnder, cutTree, leavesOf, splitNode } from "./tree";
 import { T, fmt } from "../text";
@@ -13,11 +16,13 @@ const MAX_CLUSTERS = 150;
 const DEFAULT_CLUSTERS = 20;
 
 export type Mode = "flat" | "drill";
-/** An opened group. cut: in a distance cut, the distance of the level it was opened from (null: that level's default). */
-export type Crumb = { name: string; short: string; members: number[]; cut?: number | null };
+/** An opened group */
+export type Crumb = { name: string; short: string; members: number[] };
+/** The distances set in the facets' distance cuts, by cutKey; what is not in it has its default. */
+export type Cuts = Record<string, number>;
 export type Settings = {
   facet: string; mode: Mode; levels: string[]; path: Crumb[];
-  perLevel: number; minSize: number; threshold: number | null; colorBy: string;
+  perLevel: number; minSize: number; cuts: Cuts; colorBy: string;
   hiddenTypes: string[];  // item types left out of everything
 };
 type Group = { members: number[]; short?: string; title?: string; definition?: string; facet?: string; color?: string };
@@ -73,51 +78,82 @@ function scopeHeights(F: Facet, scope: number[]): number[] {
   return F.linkage.flatMap(([a, b, h]) => (cnt[a] && cnt[b] ? [h] : [])).sort((x, y) => x - y);
 }
 
-/** The largest branches of facet G's tree restricted to `scope` (rows of F). Papers missing from G stay unclustered. */
-function treeGroups(F: Facet, G: Facet, scope: number[], k: number, minSize: number): number[][] {
-  const n = G.ids.length, mask = new Uint8Array(n);
-  rowsOf(G, idsOf(F, scope)).forEach(j => { mask[j] = 1; });
-  const cnt = countsUnder(G.linkage, n, mask);
-  return splitNode(G.linkage, n, 2 * n - 2, k, minSize, v => cnt[v])
-    .map(v => leavesOf(G.linkage, n, v).filter(j => mask[j]).map(j => F.row.get(G.ids[j])!));
+/** Where `cuts` keeps the distance of a facet's whole map (members null) or of one of its groups: by the group's papers
+ * (rows of the facet), so it is found again however it was reached. */
+export const cutKey = (facet: string, members: number[] | null) =>
+  members ? `${facet}:${members.length}:${fnv([...members].sort((a, b) => a - b))}` : `${facet}:all`;
+
+/** The rows of F whose item types are shown. Hidden ones leave the whole clustering. */
+function keptRows(D: Data, F: Facet, hiddenTypes: string[]) {
+  const hidden = new Set(hiddenTypes);
+  return F.ids.flatMap((id, i) => (hidden.has(D.papers[id].type_group) ? [] : [i]));
 }
 
-/** Clusters of facet G with the same count as on screen, largest first; names and colors by rank. */
-function facetCategories(D: Data, facet: string, k: number): { label: Map<string, number>; cats: Category[] } {
-  const G = D.facets[facet], n = G.ids.length, members = new Map<number, number[]>();
-  cutTree(G.linkage, n, Infinity, n - k).forEach((r, i) => {
-    if (!members.has(r)) members.set(r, []);
-    members.get(r)!.push(i);
-  });
-  const groups = [...members.values()].sort((a, b) => b.length - a.length);
-  const label = new Map<string, number>();
-  groups.forEach((m, c) => m.forEach(i => label.set(G.ids[i], c)));
-  const cats = groups.map((m, c) => ({
-    name: `${D.facet_names[facet]} ${c + 1}`, short: String(c + 1), color: color(c),
-    definition: topTerms(G, m, 3).map(([t]) => t).join(", "),
+type Shown = Pick<Settings, "cuts" | "minSize" | "hiddenTypes">;
+/** The distance cut of a facet's whole map (members null) or of one of its groups, at the distance set there or else the
+ * default: its groups (rows of the facet), largest first. */
+function distanceCut(D: Data, s: Shown, facet: string, members: number[] | null) {
+  const F = D.facets[facet], rows = members ?? keptRows(D, F, s.hiddenTypes), set = s.cuts[cutKey(facet, members)] ?? null;
+  const heights = members ? scopeHeights(F, members) : F.heights;
+  // Cutting the whole tree and keeping the group's papers equals cutting the tree restricted to them.
+  const cutAt = (t: number) => {
+    const raw = cutTree(F.linkage, F.ids.length, t), by = new Map<number, number[]>();
+    rows.forEach(i => { if (!by.has(raw[i])) by.set(raw[i], []); by.get(raw[i])!.push(i); });
+    return [...by.values()].filter(m => m.length >= s.minSize).sort((a, b) => b.length - a.length);
+  };
+  let threshold = clampThreshold(heights, set);
+  if (members && set === null) threshold = splittingThreshold(heights, threshold, t => cutAt(t).length);
+  return { heights, threshold, groups: cutAt(threshold) };
+}
+
+/** The distance a facet's whole map is cut at. */
+export const mapDistance = (D: Data, cuts: Cuts, facet: string) => clampThreshold(D.facets[facet].heights, cuts[cutKey(facet, null)] ?? null);
+
+/** A facet's clusters as its own map shows them in a distance cut, with the same numbers and colors. For an opened group
+ * (within: its papers) that lies in a single cluster, that cluster's subclusters (3.1, 3.2, ...), at the distance set
+ * there, and so on down. */
+function facetClusters(D: Data, s: Shown, facet: string, within: string[] | null) {
+  const asked = within ? rowsOf(D.facets[facet], within) : [];
+  let prefix = "", { groups } = distanceCut(D, s, facet, null);
+  while (asked.length) {
+    const k = groups.findIndex(g => { const has = new Set(g); return asked.every(i => has.has(i)); });
+    const below = k < 0 ? [] : distanceCut(D, s, facet, groups[k]).groups;
+    if (below.length < 2) break;
+    prefix += `${k + 1}.`;
+    groups = below;
+  }
+  return groups.map((members, k) => ({ members, short: prefix + (k + 1), color: color(k) }));
+}
+
+/** The k largest branches of the tree restricted to these rows, largest first. */
+function treeGroups(F: Facet, scope: number[], k: number, minSize: number): number[][] {
+  const n = F.ids.length, mask = new Uint8Array(n);
+  scope.forEach(i => { mask[i] = 1; });
+  const cnt = countsUnder(F.linkage, n, mask);
+  return splitNode(F.linkage, n, 2 * n - 2, k, minSize, v => cnt[v])
+    .map(v => leavesOf(F.linkage, n, v).filter(i => mask[i])).sort((a, b) => b.length - a.length);
+}
+
+/** Another facet's clusters as categories of the papers. */
+function facetCategories(D: Data, s: Shown, facet: string, within: string[] | null): { label: Map<string, number>; cats: Category[] } {
+  const G = D.facets[facet], groups = facetClusters(D, s, facet, within), label = new Map<string, number>();
+  groups.forEach((g, c) => g.members.forEach(i => label.set(G.ids[i], c)));
+  const cats = groups.map(g => ({
+    name: `${D.facet_names[facet]} ${g.short}`, short: g.short, color: g.color,
+    definition: topTerms(G, g.members, 3).map(([t]) => t).join(", "),
   }));
   return { label, cats };
 }
 
 export function computeModel(D: Data, L: Labels, s: Settings): Model {
   const F = D.facets[s.facet], n = F.ids.length, drill = s.mode === "drill";
-  // Hidden item types leave the whole clustering, like papers outside an open drill-down group.
-  const hidden = new Set(s.hiddenTypes);
-  const kept = F.ids.flatMap((id, i) => (hidden.has(D.papers[id].type_group) ? [] : [i]));
+  const kept = keptRows(D, F, s.hiddenTypes);
   const scope = s.path.length ? s.path[s.path.length - 1].members : kept;
   const levels = levelsOf(D, L, s);
   const keyAt = (d: number) => levels[d] ?? s.facet;
   const levelKey = keyAt(s.path.length);
-  // An opened group of a distance cut is cut again at a distance of its own, on its part of the tree.
-  const heights = !drill && s.path.length ? scopeHeights(F, scope) : F.heights;
-  // Cutting the whole tree and keeping the open group's papers equals cutting the tree restricted to them.
-  const cutAt = (t: number) => {
-    const raw = cutTree(F.linkage, n, t), members = new Map<number, number[]>();
-    scope.forEach(i => { if (!members.has(raw[i])) members.set(raw[i], []); members.get(raw[i])!.push(i); });
-    return [...members.values()].filter(m => m.length >= s.minSize);
-  };
-  let threshold = clampThreshold(heights, s.threshold);
-  if (!drill && s.path.length && s.threshold === null) threshold = splittingThreshold(heights, threshold, t => cutAt(t).length);
+  const open = s.path.length ? scope : null, openIds = open && idsOf(F, open);
+  const cut = drill ? null : distanceCut(D, s, s.facet, open);
 
   let groups: Group[];
   if (drill && L[levelKey]) {
@@ -125,12 +161,16 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
     scope.forEach(i => { const j = of(D.papers[F.ids[i]]); if (j >= 0) by[j].push(i); });
     groups = by.flatMap((m, j) => (m.length >= s.minSize
       ? [{ members: m, short: cats[j].short, title: cats[j].name, definition: cats[j].definition, color: cats[j].color }] : []));
-  } else if (drill) {
-    groups = treeGroups(F, D.facets[levelKey], scope, s.perLevel, s.minSize).map(m => ({ members: m, facet: levelKey }));
+  } else if (drill && levelKey !== s.facet) {
+    // Another facet's clusters keep their numbers and colors; here only their papers in the open group.
+    const G = D.facets[levelKey], here = new Set(scope);
+    groups = facetClusters(D, s, levelKey, openIds).map(g => ({
+      members: rowsOf(F, idsOf(G, g.members)).filter(i => here.has(i)),
+      short: `${D.facet_names[levelKey]} ${g.short}`, color: g.color, facet: levelKey,
+    })).filter(g => g.members.length >= s.minSize);
   } else {
-    groups = cutAt(threshold).map(m => ({ members: m, facet: s.facet }));
+    groups = (cut ? cut.groups : treeGroups(F, scope, s.perLevel, s.minSize)).map(members => ({ members, facet: s.facet }));
   }
-  if (!groups[0]?.title) groups.sort((a, b) => b.members.length - a.members.length);
 
   const labels = new Int32Array(n).fill(EXCLUDED);
   kept.forEach(i => { labels[i] = HIDDEN; });
@@ -144,7 +184,7 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
       short = `${parent.short}.${k + 1}`;
       name = `${parent.name}.${k + 1}`;
     } else {
-      short = g.short ?? (!drill || g.facet === s.facet ? String(k + 1) : `${D.facet_names[g.facet!]} ${k + 1}`);
+      short = g.short ?? String(k + 1);
       name = parent ? `${parent.name} / ${short}` : short;
     }
     let cx = 0, cy = 0;
@@ -161,11 +201,14 @@ export function computeModel(D: Data, L: Labels, s: Settings): Model {
     cmp = Int32Array.from(F.ids, id => of(D.papers[id]));
     cmpCats = cats;
   } else if (D.facets[s.colorBy] && s.colorBy !== s.facet) {
-    const { label, cats } = facetCategories(D, s.colorBy, Math.max(2, clusters.length));
+    const { label, cats } = facetCategories(D, s, s.colorBy, openIds);
     cmp = Int32Array.from(F.ids, id => label.get(id) ?? -1);
     cmpCats = cats;
   }
-  return { F, labels, clusters, scope, kept: kept.length, levelKey, threshold, cmp, cmpCats, heights };
+  return {
+    F, labels, clusters, scope, kept: kept.length, levelKey, cmp, cmpCats,
+    threshold: cut?.threshold ?? mapDistance(D, s.cuts, s.facet), heights: cut?.heights ?? F.heights,
+  };
 }
 
 /** The rows of facet F that these papers have (those without one are left out), and the other way around. */

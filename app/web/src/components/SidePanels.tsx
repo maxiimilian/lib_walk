@@ -129,7 +129,7 @@ export function LegendPanel() {
             <li key={j}>
               <button className={s.cat === j ? "on" : s.cat !== null ? "off" : ""} onClick={() => setLegendCat(j)} title={c?.definition}>
                 <span className="dot" style={{ background: c?.color ?? NOISE }} />
-                <span className="lg-name">{c ? (label ? c.short : c.name) : T.legend.no_label}{!label && c?.definition && <span className="lg-def"> · {c.definition}</span>}</span>
+                <span className="lg-name">{c ? (label ? c.short : c.name) : label ? T.legend.no_label : T.legend.unclustered}{!label && c?.definition && <span className="lg-def"> · {c.definition}</span>}</span>
                 <span className="n">{counts.get(j)}</span>
               </button>
             </li>
