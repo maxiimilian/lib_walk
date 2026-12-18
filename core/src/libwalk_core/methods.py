@@ -42,6 +42,7 @@ NOT_A_METHOD = "not a method"  # in the list so that its wordings align, but not
 ROLES = ("proposed", "modified", "evaluated", "used", "explained")
 TEXT_ROLES = (*ROLES, "mentioned", "other meaning")
 RANK = {r: i for i, r in enumerate(TEXT_ROLES)}
+KIND_ACRONYMS = {"PBL", "ABL", "SBL", "CBL", "SGS", "TKE", "LSM", "NWP"}  # say what kind a method is, not which variant
 
 
 def key(name: str) -> str:
@@ -92,10 +93,23 @@ def index(methods: list[dict]) -> dict[str, dict]:
     return {key(f): e for e in methods for f in (e["name"], *e["also"])}
 
 
+def name_variant(name: str, entry_name: str) -> str:
+    """What a name adds to its entry's name when that is a variant: a level or version, a number, or an acronym
+    ('Mellor-Yamada level 2.5' under 'Mellor-Yamada': 'level 2.5'; 'WRF-ARW' under 'WRF': 'ARW'). '' when it adds
+    nothing, or only words ('planar fit algorithm' under 'planar fit', 'MYNN PBL scheme' under 'MYNN')."""
+    words, base = re.split(r"[\s\-–_/]+", name.strip()), key(entry_name).split()
+    if key(name) == key(entry_name) or not key(name).startswith(" ".join(base) + " "):
+        return ""
+    rest = words[len(base):]
+    acronym = len(rest) == 1 and re.fullmatch(r"[A-Z]{2,}", rest[0]) and rest[0] not in KIND_ACRONYMS
+    return " ".join(rest) if acronym or any(re.search(r"\d", w) for w in rest) else ""
+
+
 def align(record: dict | None, methods: list[dict] | None) -> list[dict]:
     """A paper's methods under the list's names, strongest role first: [{name, variant, role, kind, listed, source,
     wordings (step 3b's, source '3b') or passage (source 'text')}]. Two wordings of one method become one label with
-    the stronger role; text answers count only for entries still in the list and roles shown (ROLES)."""
+    the stronger role; text answers count only for entries still in the list and roles shown (ROLES). A level or
+    version in the paper's name of an entry ('Mellor-Yamada level 2.5' under 'Mellor-Yamada') goes to the variant."""
     if not record:
         return []
     idx = index(methods or [])
@@ -108,8 +122,9 @@ def align(record: dict | None, methods: list[dict] | None) -> list[dict]:
                                    "listed": bool(e), "source": "3b", "wordings": []})
         if RANK[s["role"]] < RANK[m["role"]]:
             m["role"] = s["role"]
-        if s["variant"] and s["variant"] not in m["variant"].split("; "):
-            m["variant"] = "; ".join(filter(None, [m["variant"], s["variant"]]))
+        for v in (name_variant(s["name"], name) if e else "", s["variant"]):
+            if v and v not in m["variant"].split("; "):
+                m["variant"] = "; ".join(filter(None, [m["variant"], v]))
         if s["wording"] not in m["wordings"]:
             m["wordings"].append(s["wording"])
     for name, a in (record.get("text") or {}).items():

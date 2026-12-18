@@ -65,7 +65,9 @@ HEADER = """\
 #   name:   the name shown, as specific as the papers' own (Businger-Dyer stability functions, not similarity functions)
 #   kind:   one of the kinds in core's methods.KINDS; 'not a method' entries align but are not searched in the text
 #   also:   the other names papers use for the very same method (spellings, acronym and full name, with or without a
-#           word for its kind). Not a relative, successor, or family member: those are entries of their own.
+#           word for its kind). Not a relative, successor, or family member: those are entries of their own. A name
+#           that adds a level, version, or acronym to the entry's name gives it as the variant: 'Mellor-Yamada level
+#           2.5' under 'Mellor-Yamada' shows as 'Mellor-Yamada · level 2.5'.
 #   search: false to leave an entry out of the text search (names too common or too vague to search for)
 #
 # A name may belong to one entry only. Merge two entries by moving one's names into the other's `also`; split one by

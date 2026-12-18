@@ -57,6 +57,22 @@ def test_align():
     assert align(None, methods) == [] and align(record, None)[0]["name"] == "flux footprint model"
 
 
+def test_level_in_a_name_becomes_the_variant():
+    from libwalk_core.methods import name_variant
+    assert name_variant("Mellor-Yamada level 2.5", "Mellor-Yamada") == "level 2.5"
+    assert name_variant("WRF-ARW", "WRF") == "ARW"
+    assert name_variant("planar fit algorithm", "planar fit") == ""
+    assert name_variant("MYNN PBL scheme", "MYNN") == name_variant("MYNN PBL", "MYNN") == ""
+    assert name_variant("Mellor-Yamada", "Mellor-Yamada") == "" and name_variant("MYJ", "Mellor-Yamada-Janjic") == ""
+    methods = parse_methods("- name: Mellor-Yamada\n  also: [Mellor-Yamada level 2.5, Mellor-Yamada level 3]\n")
+    record = {"split": [
+        {"wording": "MY 2.5 closure", "role": "used", "name": "Mellor-Yamada level 2.5", "variant": "", "established": True},
+        {"wording": "Improved MY3", "role": "modified", "name": "Mellor-Yamada level 3", "variant": "improved",
+         "established": True}]}
+    [m] = align(record, methods)
+    assert (m["name"], m["role"], m["variant"]) == ("Mellor-Yamada", "modified", "level 2.5; level 3; improved")
+
+
 def test_contribution_text_uses_aligned_names():
     c = {"new_method": "", "method_is_main": False, "knowledge": "methods",
          "methods": [{"name": "MYNN PBL scheme", "role": "modified"}]}

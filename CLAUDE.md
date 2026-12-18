@@ -268,7 +268,10 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   again when the list's hash changes, but the LLM is asked again only for entries whose own hash changed; `--recheck`
   names entries to ask about anew everywhere, after a change of how names are searched (a year in parentheses was
   once searched as an acronym and found every 1971 citation for Businger-Dyer). Labels are
-  aligned at load time (`library.load_library`), so renaming or merging entries shows without a run; 'mentioned' and
+  aligned at load time (`library.load_library`), so renaming or merging entries shows without a run; a paper's name
+  that adds a level, version, or acronym to its entry's name gives the variant (`methods.name_variant`: 'Mellor-Yamada
+  level 2.5' under 'Mellor-Yamada', 'WRF-ARW' under WRF; not kind words or kind acronyms such as PBL), so levels need
+  no entries of their own (Mellor-Yamada levels 2, 2.5, and 3 were three entries in the draft); 'mentioned' and
   'other meaning' are stored, not shown.
 - Step 3d: reads the title, the goal and method summaries and step 3b's method roles under step 3e's names (~1.1k tokens per paper; 7 min
   for the library on GPU 2), and sees the list grouped by domain; it also names a component the list lacks, if the
