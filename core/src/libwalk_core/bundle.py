@@ -17,6 +17,7 @@ MANIFEST = "manifest.json"      # when, where and from what it was built
 PAPERS = "papers.json"          # step 4: the papers on the map, with metadata, summaries, terms and contribution
 TOPICS = "topics.json"          # step 3c's assignments as stored, by paper id (library.current_topics names them)
 COMPONENTS = "components.json"  # step 3d's labels as stored, by paper id (components.current_components)
+METHODS = "methods.json"        # step 3e's records as stored, by paper id (methods.current_methods)
 VOCABULARY = "vocabulary.json"  # step 2's entries: other names of terms, acronyms
 STATUS = "status.json"          # the pipeline's progress per Zotero PDF, for the status page
 EMBEDDINGS = "embeddings"       # <facet>.npz (step 4: embeddings, 2-D layout, consensus tree) and contribution.npz

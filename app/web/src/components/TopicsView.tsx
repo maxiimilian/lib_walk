@@ -5,7 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { ListKind, Paper } from "../api";
 import { SEP, type Labels } from "../lib/labels";
 import {
-  countPapers, groupOf, GROUPS, membership, NO_COMPONENT, nodeAt, passes, selectionName, UNASSIGNED, type Entry, type Group,
+  countPapers, groupsOf, GROUPS, membership, NO_COMPONENT, nodeAt, passes, selectionName, UNASSIGNED, type Entry, type Group,
 } from "../lib/topics";
 import { narrow } from "../lib/ui";
 import {
@@ -26,12 +26,14 @@ const byYear = (dir: number) => (a: Paper, b: Paper) => (a.year == null ? (b.yea
 const COMPARE: Record<Exclude<Sort, "relevance">, (a: Paper, b: Paper) => number> = { new: byYear(-1), old: byYear(1), title: (a, b) => a.title.localeCompare(b.title) };
 
 /** Section order when grouped: the list's own order for labels, newest decade first, the rest alphabetical. */
-function sectionOrder(L: Labels, group: Group, names: string[]): string[] {
+function sectionOrder(L: Labels, group: Group, names: string[], by: Map<string, Entry[]>): string[] {
   const fixed = group === "component" ? [...(L["@component"]?.cats.map(c => c.name) ?? []), NO_COMPONENT]
     : group === "intent" ? L["@intent"].cats.map(c => c.name) : null;
-  const LAST: string[] = [T.topics.not_labelled, T.topics.year_unknown, UNASSIGNED];
+  const LAST: string[] = [T.topics.not_labelled, T.topics.year_unknown, UNASSIGNED, T.topics.no_method];
   const rank = (x: string) => LAST.includes(x) ? 1e6 : fixed ? (fixed.includes(x) ? fixed.indexOf(x) : fixed.length) : 0;
-  return [...names].sort((a, b) => rank(a) - rank(b) || (group === "decade" ? b.localeCompare(a) : a.localeCompare(b)));
+  const size = (x: string) => group === "method" ? by.get(x)!.length : 0;  // methods: the most papers first
+  return [...names].sort((a, b) => rank(a) - rank(b) || size(b) - size(a)
+    || (group === "decade" ? b.localeCompare(a) : a.localeCompare(b)));
 }
 
 export function TopicsView() {
@@ -83,8 +85,8 @@ export function TopicsView() {
   const sections = useMemo(() => {
     if (!s.group) return [["", main]] as [string, Entry[]][];
     const by = new Map<string, Entry[]>();
-    for (const e of main) { const g = groupOf(s.L, e[1], s.group), es = by.get(g); if (es) es.push(e); else by.set(g, [e]); }
-    return sectionOrder(s.L, s.group, [...by.keys()]).map(g => [g, by.get(g)!] as [string, Entry[]]);
+    for (const e of main) for (const g of groupsOf(s.L, e[1], s.group)) { const es = by.get(g); if (es) es.push(e); else by.set(g, [e]); }
+    return sectionOrder(s.L, s.group, [...by.keys()], by).map(g => [g, by.get(g)!] as [string, Entry[]]);
   }, [main, s.group, s.L]);
 
   useEffect(() => { list.current?.scrollTo({ top: 0 }); }, [s.sel]);

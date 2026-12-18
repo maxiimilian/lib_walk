@@ -1,0 +1,1347 @@
+# The methods papers name, one entry per specific method (step 3e). Kept by hand; `lw step 3e --draft-list` wrote the
+# first version. Step 3e aligns step 3b's method labels to these entries and searches the papers' text for their names.
+#
+#   name:   the name shown, as specific as the papers' own (Businger-Dyer stability functions, not similarity functions)
+#   kind:   one of the kinds in core's methods.KINDS; 'not a method' entries align but are not searched in the text
+#   also:   the other names papers use for the very same method (spellings, acronym and full name, with or without a
+#           word for its kind). Not a relative, successor, or family member: those are entries of their own.
+#   search: false to leave an entry out of the text search (names too common or too vague to search for)
+#
+# A name may belong to one entry only. Merge two entries by moving one's names into the other's `also`; split one by
+# making a new entry. The next run searches the text again for the entries an edit changed.
+
+- name: ACM2
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Anisotropy-invariant map
+  kind: turbulence closure or boundary-layer scheme
+
+- name: BouLac
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Dynamic Smagorinsky model
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - Dynamic Smagorinsky
+
+- name: Gayno-Seaman
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Holtslag-Boville scheme
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - Holtslag-Boville
+
+- name: k-epsilon turbulence model
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - k-epsilon
+  - K-epsilon model
+
+- name: K-theory
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - first-order K-theory
+
+- name: k-ε model
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - k-ε turbulence model
+
+- name: Mellor-Yamada level 2
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Mellor-Yamada level 2.5
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Mellor-Yamada level 3
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Mellor-Yamada-Janjic
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - MYJ
+
+- name: MRF PBL scheme
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - MRF
+
+- name: MYNN
+  kind: turbulence closure or boundary-layer scheme
+
+- name: MYNN-EDMF
+  kind: turbulence closure or boundary-layer scheme
+
+- name: QNSE
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Smagorinsky subgrid model
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - Lilly-Smagorinsky subgrid turbulence model
+  - Smagorinsky
+  - Smagorinsky model
+  - Smagorinsky subgrid-scale eddy viscosity
+  - Smagorinsky subgrid-scale model
+  - Smagorinsky-Lilly subgrid scale model
+
+- name: subgrid energy model
+  kind: turbulence closure or boundary-layer scheme
+  also:
+  - subgrid-scale models
+
+- name: TKE closure
+  kind: turbulence closure or boundary-layer scheme
+
+- name: turbulence energy balance model
+  kind: turbulence closure or boundary-layer scheme
+
+- name: UW
+  kind: turbulence closure or boundary-layer scheme
+
+- name: YSU
+  kind: turbulence closure or boundary-layer scheme
+
+- name: Businger-Dyer stability functions
+  kind: similarity theory or stability function
+  also:
+  - Businger et al. (1971) stability functions
+  - Businger et al. flux-profile relationships
+
+- name: CB05
+  kind: similarity theory or stability function
+
+- name: Dyer and Hicks (1970) flux-profile relationships
+  kind: similarity theory or stability function
+  also:
+  - Dyer-Hicks flux-profile relationships
+
+- name: extended self-similarity
+  kind: similarity theory or stability function
+
+- name: Kolmogorov turbulence theory
+  kind: similarity theory or stability function
+  also:
+  - Kolmogoroff similarity hypothesis
+  - Kolmogorov 1941 similarity hypotheses
+  - Kolmogorov 1941 theory
+  - Kolmogorov equilibrium theory
+  - Kolmogorov turbulence model
+  - Kolmogorov-Obukhov turbulence model
+  - Kolmogorov-Obukhov turbulence theory
+
+- name: local scaling
+  kind: similarity theory or stability function
+  also:
+  - local scaling hypothesis
+  - local scaling theory
+
+- name: logarithmic wind profile
+  kind: similarity theory or stability function
+  also:
+  - log-linear wind profile law
+  - logarithmic velocity profile
+
+- name: Monin-Obukhov similarity theory
+  kind: similarity theory or stability function
+
+- name: Nieuwstadt 1984 analytic model
+  kind: similarity theory or stability function
+  also:
+  - Nieuwstadt 1984 formula
+  - Nieuwstadt analytical model
+
+- name: Paulson stability functions
+  kind: similarity theory or stability function
+
+- name: Wyngaard 1971 Cn2 similarity
+  kind: similarity theory or stability function
+  also:
+  - W71
+  - W71 Cn2 parameterization
+  - Wyngaard 1971 Cn2 model
+  - Wyngaard 1971 Cn2 parameterization
+
+- name: Kain-Fritsch
+  kind: other model parameterization
+
+- name: LIM
+  kind: other model parameterization
+
+- name: Local Climate Zone (LCZ) classification
+  kind: other model parameterization
+  also:
+  - Local Climate Zone
+
+- name: Modified Gamma distribution
+  kind: other model parameterization
+
+- name: NASA Standard Satellite Breakup Model
+  kind: other model parameterization
+
+- name: Penman-Monteith equation
+  kind: other model parameterization
+
+- name: Priestley-Taylor equation
+  kind: other model parameterization
+  also:
+  - Priestley-Taylor approach
+
+- name: single-column model
+  kind: other model parameterization
+  also:
+  - single-column model simulation
+
+- name: SLUCM
+  kind: other model parameterization
+
+- name: SURFEX
+  kind: other model parameterization
+
+- name: Urban Canopy Model (UCM)
+  kind: other model parameterization
+  also:
+  - UCM
+
+- name: Dewan et al. 1993 vertical gradient model
+  kind: optical turbulence model
+
+- name: Dewan model
+  kind: optical turbulence model
+
+- name: Gamma-Gamma distribution
+  kind: optical turbulence model
+  also:
+  - Gamma-Gamma turbulence model
+
+- name: HMNSP99 model
+  kind: optical turbulence model
+  also:
+  - HMNSP99
+
+- name: Hufnagel Cn2 profile
+  kind: optical turbulence model
+
+- name: Hufnagel-Valley Cn2 profile
+  kind: optical turbulence model
+  also:
+  - Hufnagel-Valley
+  - Hufnagel-Valley model
+
+- name: K distribution
+  kind: optical turbulence model
+
+- name: Kim and Kruse model
+  kind: optical turbulence model
+  also:
+  - Kim & Kruse model
+  - Kim and Kruze models
+
+- name: Kunkel-Walters Cn2 profile
+  kind: optical turbulence model
+  also:
+  - Walters-Kunkel Cn2 profile
+
+- name: Rytov variance
+  kind: optical turbulence model
+
+- name: SHABAR
+  kind: optical turbulence model
+
+- name: Tatarskii Cn2 expression
+  kind: optical turbulence model
+  also:
+  - Tatarski Cn2 expression
+  - Tatarskii Cn2 formulation
+  - Tatarskii Cn2 model
+  - Tatarsky Cn2 profile
+
+- name: temperature structure functions
+  kind: optical turbulence model
+
+- name: Trinquet-Vernin model
+  kind: optical turbulence model
+  also:
+  - Trinquet-Vernin
+  - Trinquet-Vernin regression model
+
+- name: Van Atta ramp model
+  kind: optical turbulence model
+
+- name: von Kármán spectrum
+  kind: optical turbulence model
+
+- name: APAC
+  kind: optical propagation model or theory
+
+- name: free-space optical communication
+  kind: optical propagation model or theory
+  also:
+  - free-space optical link
+
+- name: HELCAP
+  kind: optical propagation model or theory
+
+- name: Kim fog attenuation model
+  kind: optical propagation model or theory
+
+- name: MODTRAN
+  kind: optical propagation model or theory
+
+- name: Monte Carlo simulation
+  kind: optical propagation model or theory
+
+- name: Rytov approximation
+  kind: optical propagation model or theory
+  also:
+  - Rytov method
+  - Rytov theory
+
+- name: split-step beam propagation method
+  kind: optical propagation model or theory
+  also:
+  - split-step beam propagation
+  - split-step propagation method
+
+- name: AROME
+  kind: weather or climate model
+
+- name: ASTRO-MESO-NH
+  kind: weather or climate model
+  also:
+  - Astro-MesoNH
+
+- name: CAM6
+  kind: weather or climate model
+
+- name: CFSv2
+  kind: weather or climate model
+
+- name: CLASS
+  kind: weather or climate model
+
+- name: CMIP5
+  kind: weather or climate model
+
+- name: CMIP6
+  kind: weather or climate model
+  also:
+  - CMIP6 models
+
+- name: COAMPS
+  kind: weather or climate model
+
+- name: Dinosaur
+  kind: weather or climate model
+
+- name: ECMWF ENS
+  kind: weather or climate model
+
+- name: ECMWF model
+  kind: weather or climate model
+  also:
+  - ECMWF
+
+- name: ECMWF-HRES
+  kind: weather or climate model
+  also:
+  - HRES
+
+- name: GEOS-5
+  kind: weather or climate model
+
+- name: GFS
+  kind: weather or climate model
+  also:
+  - Global Forecast System
+
+- name: HARMONIE-AROME
+  kind: weather or climate model
+
+- name: HRRR
+  kind: weather or climate model
+
+- name: ICON
+  kind: weather or climate model
+
+- name: IFS
+  kind: weather or climate model
+  also:
+  - ECMWF IFS
+
+- name: Land-Surface Models
+  kind: weather or climate model
+  also:
+  - land-surface schemes
+
+- name: MEPS
+  kind: weather or climate model
+
+- name: Meso-Nh
+  kind: weather or climate model
+
+- name: MM5
+  kind: weather or climate model
+
+- name: Noah land-surface model
+  kind: weather or climate model
+  also:
+  - Noah
+  - Noah LSM
+
+- name: Noah-MP
+  kind: weather or climate model
+
+- name: Numerical Weather Prediction
+  kind: weather or climate model
+
+- name: ORDEM
+  kind: weather or climate model
+
+- name: RACMO
+  kind: weather or climate model
+
+- name: RAMS
+  kind: weather or climate model
+
+- name: S2S
+  kind: weather or climate model
+  also:
+  - sub-seasonal to seasonal prediction
+
+- name: SAM
+  kind: weather or climate model
+  also:
+  - Stochastic adjoint method
+  - System for Atmospheric Modeling
+
+- name: SPEEDY
+  kind: weather or climate model
+
+- name: Super-parameterized Community Atmosphere Model (SPCAM)
+  kind: weather or climate model
+  also:
+  - Superparameterized Community Atmosphere Model
+
+- name: Unified Model (UM)
+  kind: weather or climate model
+  also:
+  - Met Office Unified Model
+  - UM
+
+- name: WRF
+  kind: weather or climate model
+  also:
+  - Weather Research and Forecasting
+  - WRF-ARW
+
+- name: AIFS
+  kind: machine learning weather or climate model
+  also:
+  - Artificial Intelligence Forecasting System
+
+- name: Anemoi
+  kind: machine learning weather or climate model
+
+- name: Aurora
+  kind: machine learning weather or climate model
+
+- name: Earthformer
+  kind: machine learning weather or climate model
+
+- name: FourCastNet
+  kind: machine learning weather or climate model
+
+- name: FuXi
+  kind: machine learning weather or climate model
+
+- name: GenCast
+  kind: machine learning weather or climate model
+
+- name: GraphCast
+  kind: machine learning weather or climate model
+
+- name: NeuralGCM
+  kind: machine learning weather or climate model
+
+- name: Pangu-Weather
+  kind: machine learning weather or climate model
+
+- name: 3D-CNN
+  kind: machine learning architecture or algorithm
+  also:
+  - CNN-3D
+
+- name: artificial neural network
+  kind: machine learning architecture or algorithm
+  also:
+  - neural network
+
+- name: Autoencoder
+  kind: machine learning architecture or algorithm
+
+- name: backpropagation
+  kind: machine learning architecture or algorithm
+
+- name: CART
+  kind: machine learning architecture or algorithm
+
+- name: CatBoost
+  kind: machine learning architecture or algorithm
+
+- name: CLARANS
+  kind: machine learning architecture or algorithm
+
+- name: Conditional Diffusion Models (CDM)
+  kind: machine learning architecture or algorithm
+
+- name: ConvLSTM
+  kind: machine learning architecture or algorithm
+
+- name: convolutional neural network
+  kind: machine learning architecture or algorithm
+
+- name: CorrDiff
+  kind: machine learning architecture or algorithm
+
+- name: Deep Ensembles
+  kind: machine learning architecture or algorithm
+
+- name: Denoising Diffusion Probabilistic Model (DDPM)
+  kind: machine learning architecture or algorithm
+  also:
+  - DDPM
+
+- name: diffusion posterior sampling
+  kind: machine learning architecture or algorithm
+
+- name: Elucidated Diffusion Model (EDM)
+  kind: machine learning architecture or algorithm
+  also:
+  - EDM
+
+- name: Eureqa
+  kind: machine learning architecture or algorithm
+
+- name: Exclusive Feature Bundling (EFB)
+  kind: machine learning architecture or algorithm
+  also:
+  - EFB
+
+- name: FLAML
+  kind: machine learning architecture or algorithm
+
+- name: Fourier Neural Operator
+  kind: machine learning architecture or algorithm
+
+- name: gradient tree boosting
+  kind: machine learning architecture or algorithm
+  also:
+  - gradient boosted tree
+  - gradient boosting
+
+- name: Gradient-based One-Side Sampling (GOSS)
+  kind: machine learning architecture or algorithm
+  also:
+  - GOSS
+
+- name: graph neural network
+  kind: machine learning architecture or algorithm
+
+- name: LightGBM
+  kind: machine learning architecture or algorithm
+
+- name: LIME
+  kind: machine learning architecture or algorithm
+
+- name: logistic regression
+  kind: machine learning architecture or algorithm
+
+- name: Long Short-Term Memory
+  kind: machine learning architecture or algorithm
+  also:
+  - LSTM
+
+- name: machine learning
+  kind: machine learning architecture or algorithm
+
+- name: Multi-Task Learning
+  kind: machine learning architecture or algorithm
+
+- name: multilayer perceptron
+  kind: machine learning architecture or algorithm
+  also:
+  - MLP
+
+- name: neural operator
+  kind: machine learning architecture or algorithm
+
+- name: Neural Ordinary Differential Equations (Neural ODEs)
+  kind: machine learning architecture or algorithm
+  also:
+  - Neural ODEs
+
+- name: PhyDNet
+  kind: machine learning architecture or algorithm
+
+- name: physics-informed neural networks
+  kind: machine learning architecture or algorithm
+
+- name: PredRNN
+  kind: machine learning architecture or algorithm
+
+- name: random forest
+  kind: machine learning architecture or algorithm
+
+- name: Recurrent Neural Network
+  kind: machine learning architecture or algorithm
+
+- name: regression tree
+  kind: machine learning architecture or algorithm
+  also:
+  - decision tree regression
+
+- name: Reservoir Computing
+  kind: machine learning architecture or algorithm
+
+- name: ResNet
+  kind: machine learning architecture or algorithm
+
+- name: RetinaNet
+  kind: machine learning architecture or algorithm
+
+- name: SatCLIP
+  kind: machine learning architecture or algorithm
+
+- name: SFNO
+  kind: machine learning architecture or algorithm
+  also:
+  - Spherical Fourier Neural Operators
+
+- name: SGD with momentum
+  kind: machine learning architecture or algorithm
+
+- name: SimVP
+  kind: machine learning architecture or algorithm
+
+- name: Squeezeformer
+  kind: machine learning architecture or algorithm
+
+- name: Stochastic Gradient Boosting
+  kind: machine learning architecture or algorithm
+  also:
+  - SGB
+
+- name: support vector machine
+  kind: machine learning architecture or algorithm
+  also:
+  - SVM
+
+- name: symbolic regression
+  kind: machine learning architecture or algorithm
+
+- name: TabNet
+  kind: machine learning architecture or algorithm
+
+- name: tensor basis neural network
+  kind: machine learning architecture or algorithm
+
+- name: Transformer
+  kind: machine learning architecture or algorithm
+
+- name: U-Net
+  kind: machine learning architecture or algorithm
+  also:
+  - UNet
+
+- name: Vision Transformer (ViT)
+  kind: machine learning architecture or algorithm
+  also:
+  - ViT
+
+- name: WGAN-GP
+  kind: machine learning architecture or algorithm
+
+- name: XGBoost
+  kind: machine learning architecture or algorithm
+
+- name: approximate deconvolution method
+  kind: turbulence simulation technique or code
+  also:
+  - approximate deconvolution
+
+- name: DALES
+  kind: turbulence simulation technique or code
+
+- name: direct numerical simulation
+  kind: turbulence simulation technique or code
+  also:
+  - DNS
+
+- name: FastEddy
+  kind: turbulence simulation technique or code
+
+- name: GALES
+  kind: turbulence simulation technique or code
+
+- name: large-eddy simulation
+  kind: turbulence simulation technique or code
+
+- name: lattice Boltzmann method
+  kind: turbulence simulation technique or code
+
+- name: MATLES
+  kind: turbulence simulation technique or code
+
+- name: MicroHH
+  kind: turbulence simulation technique or code
+
+- name: PALM
+  kind: turbulence simulation technique or code
+
+- name: POD Galerkin models
+  kind: turbulence simulation technique or code
+  also:
+  - POD-Galerkin projection
+
+- name: Reynolds-Averaged Navier-Stokes (RANS)
+  kind: turbulence simulation technique or code
+  also:
+  - RANS
+
+- name: TPOT
+  kind: turbulence simulation technique or code
+
+- name: automatic differentiation
+  kind: numerical method
+
+- name: ECF/ECI coordinate transformation
+  kind: numerical method
+  also:
+  - ECI to ECF coordinate transformation
+
+- name: fast Fourier transform
+  kind: numerical method
+
+- name: finite difference method
+  kind: numerical method
+  also:
+  - finite-difference
+
+- name: finite volume method
+  kind: numerical method
+  also:
+  - finite-volume
+
+- name: Fourier-based spectral methods
+  kind: numerical method
+  also:
+  - Fourier spectral analysis
+  - Fourier spectral method
+
+- name: Gauss method
+  kind: numerical method
+  also:
+  - Gauss's method
+
+- name: Gibbs method
+  kind: numerical method
+  also:
+  - Gibbs' method
+
+- name: Haar wavelet transform
+  kind: numerical method
+
+- name: immersed boundary methods
+  kind: numerical method
+
+- name: model-order reduction
+  kind: numerical method
+  also:
+  - reduced order model
+
+- name: Runge-Kutta
+  kind: numerical method
+
+- name: semi-implicit semi-Lagrangian time integration
+  kind: numerical method
+  also:
+  - Semi-Lagrangian semi-implicit method
+
+- name: spectral methods
+  kind: numerical method
+
+- name: wavelet-based filtering
+  kind: numerical method
+  also:
+  - wavelet filter
+
+- name: adaptive optics
+  kind: instrument
+
+- name: Compact Differential Image Motion Monitor (C-DIMM)
+  kind: instrument
+
+- name: deformable mirror
+  kind: instrument
+
+- name: Differential Image Motion Monitor (DIMM)
+  kind: instrument
+  also:
+  - DIMM
+
+- name: Distributed Temperature Sensing (DTS)
+  kind: instrument
+  also:
+  - fibre-optic distributed temperature sensing
+
+- name: generalized SCIDAR
+  kind: instrument
+  also:
+  - G-SCIDAR
+
+- name: high-resolution Doppler lidar
+  kind: instrument
+
+- name: hot-wire anemometry
+  kind: instrument
+  also:
+  - hot-wire anemometer
+
+- name: large-aperture scintillometer
+  kind: instrument
+  also:
+  - large aperture scintillometry
+  - large-aperture optical scintillometer
+  - large-aperture scintillometer flux retrieval
+  - LAS
+
+- name: laser scintillometer
+  kind: instrument
+
+- name: LITOS
+  kind: instrument
+
+- name: MASS
+  kind: instrument
+
+- name: MASS-DIMM
+  kind: instrument
+
+- name: Microwave Radiometer
+  kind: instrument
+  also:
+  - microwave radiometry
+
+- name: microwave scintillometer
+  kind: instrument
+
+- name: MODEST telescope
+  kind: instrument
+  also:
+  - MODEST
+
+- name: radiosonde
+  kind: instrument
+  also:
+  - balloon thermosonde
+  - radiosonde sounding
+
+- name: S-DIMM
+  kind: instrument
+
+- name: SCIDAR
+  kind: instrument
+
+- name: Scintec Boundary Layer Scintillometer
+  kind: instrument
+  also:
+  - boundary layer scintillometer
+
+- name: Shack-Hartmann sensor
+  kind: instrument
+  also:
+  - Shack-Hartmann wavefront sensor
+
+- name: Sky Brightness Monitor
+  kind: instrument
+
+- name: SLODAR
+  kind: instrument
+
+- name: SODAR
+  kind: instrument
+
+- name: Solar Scintillometer
+  kind: instrument
+
+- name: sonic anemometry
+  kind: instrument
+  also:
+  - 3D Sonic Anemometer
+  - sonic anemometer
+
+- name: weather station
+  kind: instrument
+
+- name: Bowen ratio method
+  kind: measurement or retrieval technique
+  also:
+  - Bowen method
+  - Bowen ratio
+
+- name: bulk aerodynamic method
+  kind: measurement or retrieval technique
+  also:
+  - bulk aerodynamic relationships
+  - Bulk Aerodynamic Technique
+
+- name: CMOD4
+  kind: measurement or retrieval technique
+
+- name: DISCOS
+  kind: measurement or retrieval technique
+
+- name: double rotation
+  kind: measurement or retrieval technique
+  also:
+  - double rotation method
+
+- name: eddy covariance
+  kind: measurement or retrieval technique
+  also:
+  - eddy correlation
+
+- name: Energy Balance Bowen Ratio (EBBR) method
+  kind: measurement or retrieval technique
+  also:
+  - Energy Balance Bowen Ratio
+
+- name: Frost point hygrometer measurements
+  kind: measurement or retrieval technique
+
+- name: Heisenberg spectral fit
+  kind: measurement or retrieval technique
+  also:
+  - Heisenberg spectrum fit
+
+- name: high-speed imaging
+  kind: measurement or retrieval technique
+
+- name: image analysis
+  kind: measurement or retrieval technique
+
+- name: Inertial dissipation method
+  kind: measurement or retrieval technique
+  also:
+  - inertial dissipation technique
+
+- name: scintillometry
+  kind: measurement or retrieval technique
+  also:
+  - scintillation measurement
+  - scintillometer
+  - scintillometer measurements
+
+- name: stereo-SCIDAR
+  kind: measurement or retrieval technique
+
+- name: variance method
+  kind: measurement or retrieval technique
+
+- name: CASES-99
+  kind: dataset, reanalysis, or campaign
+
+- name: CERRA
+  kind: dataset, reanalysis, or campaign
+
+- name: ERA-Interim
+  kind: dataset, reanalysis, or campaign
+
+- name: ERA5
+  kind: dataset, reanalysis, or campaign
+
+- name: GABLS3
+  kind: dataset, reanalysis, or campaign
+
+- name: GASP
+  kind: dataset, reanalysis, or campaign
+
+- name: HITRAN
+  kind: dataset, reanalysis, or campaign
+
+- name: MERRA-2
+  kind: dataset, reanalysis, or campaign
+  also:
+  - MERRA2
+
+- name: New York State Mesonet (NYSM)
+  kind: dataset, reanalysis, or campaign
+  also:
+  - NYSM
+
+- name: OMI
+  kind: dataset, reanalysis, or campaign
+  also:
+  - OLR-based MJO Index
+
+- name: SHEBA
+  kind: dataset, reanalysis, or campaign
+
+- name: SRTM4.1dev DEM
+  kind: dataset, reanalysis, or campaign
+  also:
+  - SRTM
+  - SRTM DEM
+
+- name: Wangara atmospheric boundary layer data
+  kind: dataset, reanalysis, or campaign
+  also:
+  - Wangara boundary layer data
+
+- name: WeatherBench
+  kind: dataset, reanalysis, or campaign
+
+- name: Brier Score
+  kind: statistical or data analysis method
+
+- name: Brier score decomposition
+  kind: statistical or data analysis method
+
+- name: Continuous Ranked Probability Score (CRPS)
+  kind: statistical or data analysis method
+  also:
+  - CRPS
+
+- name: continuous wavelet transform
+  kind: statistical or data analysis method
+
+- name: DBSCAN
+  kind: statistical or data analysis method
+
+- name: Detrended Fluctuation Analysis
+  kind: statistical or data analysis method
+
+- name: Dynamic Mode Decomposition
+  kind: statistical or data analysis method
+
+- name: Fisher distribution
+  kind: statistical or data analysis method
+
+- name: Fisher-Bingham distribution
+  kind: statistical or data analysis method
+
+- name: Gaussian process
+  kind: statistical or data analysis method
+
+- name: GDBSCAN
+  kind: statistical or data analysis method
+
+- name: Generalized Extreme Value Distribution
+  kind: statistical or data analysis method
+
+- name: HDBSCAN
+  kind: statistical or data analysis method
+
+- name: k-means clustering
+  kind: statistical or data analysis method
+  also:
+  - K-means
+
+- name: kernel density estimation
+  kind: statistical or data analysis method
+
+- name: LASSO
+  kind: statistical or data analysis method
+
+- name: linear regression
+  kind: statistical or data analysis method
+
+- name: Mexican Hat wavelet analysis
+  kind: statistical or data analysis method
+  also:
+  - Mexican Hat wavelet transform
+
+- name: multiresolution decomposition
+  kind: statistical or data analysis method
+  also:
+  - multi-resolution decomposition
+
+- name: multiresolution flux decomposition
+  kind: statistical or data analysis method
+  also:
+  - multi-resolution flux decomposition
+
+- name: non-negative matrix factorization
+  kind: statistical or data analysis method
+
+- name: Nonhomogeneous Gaussian Regression
+  kind: statistical or data analysis method
+  also:
+  - NGR
+
+- name: Normal Inverse Gaussian distribution
+  kind: statistical or data analysis method
+
+- name: ogive analysis
+  kind: statistical or data analysis method
+  also:
+  - ogive method
+
+- name: peaks-over-threshold
+  kind: statistical or data analysis method
+
+- name: planar fit
+  kind: statistical or data analysis method
+  also:
+  - planar fit algorithm
+  - planar fit coordinate system
+  - planar fit tilt correction
+
+- name: Principal Component Analysis (PCA)
+  kind: statistical or data analysis method
+
+- name: proper orthogonal decomposition
+  kind: statistical or data analysis method
+  also:
+  - POD
+
+- name: Quadrant-Hole analysis
+  kind: statistical or data analysis method
+
+- name: quantile delta mapping
+  kind: statistical or data analysis method
+
+- name: quantile mapping
+  kind: statistical or data analysis method
+
+- name: Quantile Regression
+  kind: statistical or data analysis method
+
+- name: rank histogram
+  kind: statistical or data analysis method
+
+- name: score matching
+  kind: statistical or data analysis method
+  also:
+  - score matching estimator
+
+- name: SHAP
+  kind: statistical or data analysis method
+
+- name: SINDy
+  kind: statistical or data analysis method
+
+- name: Smirnov two-sample test
+  kind: statistical or data analysis method
+  also:
+  - Smirnov's statistic
+
+- name: statistical orbit determination
+  kind: statistical or data analysis method
+
+- name: statistical postprocessing
+  kind: statistical or data analysis method
+
+- name: structure function
+  kind: statistical or data analysis method
+  also:
+  - structure function analysis
+  - structure function method
+
+- name: Taylor diagram
+  kind: statistical or data analysis method
+
+- name: Thorpe analysis
+  kind: statistical or data analysis method
+  also:
+  - Thorpe displacement analysis
+
+- name: Thorpe scale
+  kind: statistical or data analysis method
+  also:
+  - Thorpe lengthscale
+  - Thorpe method
+  - Thorpe scale analysis
+
+- name: Tree SHAP
+  kind: statistical or data analysis method
+  also:
+  - TreeSHAP
+
+- name: UMAP
+  kind: statistical or data analysis method
+
+- name: Watson distribution
+  kind: statistical or data analysis method
+
+- name: wavelet transform
+  kind: statistical or data analysis method
+  also:
+  - wavelet analysis
+  - wavelet method
+
+- name: Weibull distribution
+  kind: statistical or data analysis method
+
+- name: 3DVAR
+  kind: data assimilation or ensemble method
+  also:
+  - 3D-Var
+
+- name: 4DVAR
+  kind: data assimilation or ensemble method
+  also:
+  - 4D-Var
+
+- name: Bayesian Model Averaging (BMA)
+  kind: data assimilation or ensemble method
+  also:
+  - BMA
+
+- name: bred vectors
+  kind: data assimilation or ensemble method
+  also:
+  - bred-vector perturbation method
+
+- name: data assimilation
+  kind: data assimilation or ensemble method
+
+- name: Ensemble Copula Coupling
+  kind: data assimilation or ensemble method
+
+- name: ensemble forecasting
+  kind: data assimilation or ensemble method
+
+- name: IFS ensemble
+  kind: data assimilation or ensemble method
+  also:
+  - ECMWF ensemble
+  - IFS ENS
+
+- name: Kalman filter
+  kind: data assimilation or ensemble method
+
+- name: RTMA
+  kind: data assimilation or ensemble method
+
+- name: score-based data assimilation
+  kind: data assimilation or ensemble method
+
+- name: Beer-Lambert law
+  kind: physical theory or concept
+  also:
+  - Beer's law
+
+- name: Buckingham Pi theorem
+  kind: physical theory or concept
+  also:
+  - Buckingham Π theorem
+  - Buckingham's pi-theorem
+
+- name: Clohessy-Wiltshire equations
+  kind: physical theory or concept
+
+- name: Gauss variational equations
+  kind: physical theory or concept
+
+- name: Gladstone's relationship
+  kind: physical theory or concept
+  also:
+  - Gladstone relationship
+
+- name: Hill spectrum
+  kind: physical theory or concept
+
+- name: Hohmann transfer
+  kind: physical theory or concept
+
+- name: Kuramoto-Sivashinsky system
+  kind: physical theory or concept
+
+- name: Köppen-Geiger climate classification
+  kind: physical theory or concept
+
+- name: Lambert's problem
+  kind: physical theory or concept
+
+- name: Lorenz equations
+  kind: physical theory or concept
+  also:
+  - Lorenz system
+
+- name: Lorenz-96 system
+  kind: physical theory or concept
+  also:
+  - Lorenz 96 model
+
+- name: Mie theory
+  kind: physical theory or concept
+  also:
+  - Mie scattering theory
+
+- name: Rayleigh-Bénard convection
+  kind: physical theory or concept
+  also:
+  - Rayleigh-Benard convection
+
+- name: Reynolds decomposition
+  kind: physical theory or concept
+
+- name: stochastic stability equation
+  kind: physical theory or concept
+
+- name: Taylor hypothesis
+  kind: physical theory or concept
+  also:
+  - Taylor's frozen-flow hypothesis
+  - Taylor's hypothesis
+
+- name: FAST
+  kind: software or hardware
+
+- name: JAX
+  kind: software or hardware
+
+- name: Keras
+  kind: software or hardware
+
+- name: NumPy
+  kind: software or hardware
+
+- name: OpenFOAM
+  kind: software or hardware
+
+- name: OptiSystem
+  kind: software or hardware
+
+- name: PySTEPS
+  kind: software or hardware
+
+- name: RINGSS
+  kind: software or hardware
+
+- name: SRun
+  kind: software or hardware
+
+- name: WPS
+  kind: software or hardware
+  also:
+  - WRF preprocessing system
+
+- name: LDPC codes
+  kind: not a method
+  search: false
+
+- name: link budget analysis
+  kind: not a method
+  search: false
+
+- name: R*-tree
+  kind: not a method
+  search: false
+
+- name: Visible light communication
+  kind: not a method
+  search: false

@@ -11,7 +11,7 @@ import os
 
 # config first: it picks the GPUs before torch is imported
 from libwalk_core.config import (CONTRIBUTION_DIR, CONTRIBUTION_EMBED_PATH, EMBED_CACHE_PATH, EMBED_DIR as OUTPUT_DIR,
-                                 PAPERS_PATH, SUMMARY_DIR as INPUT_DIR, TEXT_DIR, TOPIC_DIR, cfg)
+                                 METHOD_DIR, PAPERS_PATH, SUMMARY_DIR as INPUT_DIR, TEXT_DIR, TOPIC_DIR, cfg)
 from joblib import Parallel, delayed
 import numpy as np
 from scipy.cluster.hierarchy import fcluster, linkage
@@ -19,6 +19,7 @@ from scipy.spatial.distance import squareform
 from umap import UMAP
 
 from libwalk_core.library import FACETS, contribution_text, current_topics, facet_text, in_facet, read_labels
+from libwalk_core.methods import current_methods
 from .ignored import papers_in
 from .paper_text import guess_title
 from libwalk_core.topic_tree import load_tree
@@ -165,6 +166,8 @@ def main() -> None:
 def embed_contributions(papers: dict[str, dict]) -> None:
     """The contribution index: an embedding of what each paper contributes (library.contribution_text), searched in
     the app and by the MCP server; no layout or clusters."""
+    methods = current_methods(read_labels(METHOD_DIR))  # step 3e's names, as the app aligns them
+    papers = {i: {**p, "methods": methods.get(i)} for i, p in papers.items()}
     ids = [i for i in papers if contribution_text(papers[i])]
     np.savez(CONTRIBUTION_EMBED_PATH, ids=np.array(ids), embedding=embed([contribution_text(papers[i]) for i in ids]))
     print(f"contribution: {len(ids)} papers")

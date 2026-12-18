@@ -12,6 +12,7 @@ component list or renames.json, is picked up within seconds (watch()); the UI se
 
 import argparse
 from collections import Counter
+from functools import lru_cache
 import hashlib
 import sys
 from threading import Event, Lock, Thread
@@ -19,7 +20,7 @@ import time
 from typing import Literal
 
 # config first: it picks the GPUs before torch is imported
-from libwalk_core.config import COMPONENTS_PATH, RENAMES_PATH, TOPIC_TREE_PATH, cfg
+from libwalk_core.config import COMPONENTS_PATH, METHODS_PATH, RENAMES_PATH, TOPIC_TREE_PATH, cfg
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -29,6 +30,7 @@ import numpy as np
 from libwalk_core import bundle
 from libwalk_core.components import load_components
 from libwalk_core.library import FACETS, contribution_text, facet_text, load_library
+from libwalk_core.methods import index, key, load_methods
 from libwalk_core.topic_tree import SEP, load_tree
 
 from .acronyms import build_acronyms, expand
@@ -51,6 +53,7 @@ FACET_INFO = {
     "findings": "what it found (left out for books, manuals and software)",
 }
 CONTRIBUTION_INFO = "what a paper contributes: its new method and other methods it proposes or modifies (step 3b)"
+SHOWN_ROLES = ("proposed", "modified", "evaluated", "used", "explained")
 
 INSTRUCTIONS = """\
 A personal Zotero library of ~1150 papers and books on atmospheric turbulence, boundary-layer \
@@ -59,8 +62,10 @@ LLM-written summary per facet (goal, method, datasets, data_and_regime, findings
 of each facet summary, a place in a hand-kept topic tree of domains, topics, and subtopics (a primary \
 subtopic, what the paper advances, and up to three tags, like Zotero collections), and a contribution label: \
 whether it proposes a new method (as main contribution, besides other results, or none), the kind of \
-knowledge it adds, and the role of each of its main methods (proposed, modified, evaluated, used); what a \
-paper contributes is embedded too. A \
+knowledge it adds; what a paper contributes is embedded too. Its methods (models, schemes, instruments, \
+datasets, algorithms) carry one name each across the library (a hand-kept method list: 'MYNN' whether a paper \
+says 'MYNN PBL scheme' or 'MYNN closure'), each with its role in the paper: proposed, modified, evaluated, used, \
+or explained (a textbook or review); some were found by searching the paper's text. A \
 second hand-kept list labels the model component a paper works on, if any (a turbulence scheme, cloud \
 microphysics, radiation, the dynamical core, ...): a main one and up to two more, across topics.
 
@@ -68,7 +73,8 @@ Start with library_overview for the topic tree and label counts. search_papers r
 meaning within one facet, so pick the facet that matches the question: a method question searches \
 'method', a question about what was studied searches 'goal', who proposed or modified a kind of method \
 searches 'contribution' ('method' matches papers that only use it too), and 'all' takes each paper's best match. find_papers matches words in titles, \
-authors, new-method names and dataset names, and lists papers by label. get_paper gives one paper's \
+authors, method names and dataset names, and lists papers by label; its method filter lists the papers \
+that work with a method, under any of its names. get_paper gives one paper's \
 full record. Paper ids are Zotero attachment keys; zotero_key is the parent item (chapters of a book \
 share it). Summaries were written by an LLM from the paper text and can be wrong in details."""
 
@@ -83,6 +89,7 @@ row: dict[str, dict[str, int]] = {}        # facet or "contribution" -> paper id
 pair_sims: dict[str, np.ndarray] = {}      # facet or "contribution" -> sorted cosine similarities of all paper pairs
 vocabulary: list[dict] = []                # step 2's entries
 acronyms: dict[str, str] = {}
+method_index: dict[str, dict] = {}         # key() of every name of the method list -> its entry
 version = ""                               # data_version() of what is loaded
 encoder = None           # SentenceTransformer, loaded in the background at startup
 encoder_ready = Event()  # set once it is
@@ -92,16 +99,16 @@ _load_lock = Lock()
 def data_version() -> str:
     """Changes with a new bundle and with every edit of the hand-kept lists that name the labels."""
     return bundle.version() + "".join(hashlib.sha256(f.read_bytes()).hexdigest()[:12]
-                                      for f in (TOPIC_TREE_PATH, COMPONENTS_PATH, RENAMES_PATH) if f.exists())
+                                      for f in (TOPIC_TREE_PATH, COMPONENTS_PATH, METHODS_PATH, RENAMES_PATH) if f.exists())
 
 
 def load() -> None:
     """The library from the bundle, swapped in at once."""
-    global papers, emb, ids, row, pair_sims, vocabulary, acronyms, version
+    global papers, emb, ids, row, pair_sims, vocabulary, acronyms, method_index, version
     with _load_lock:
         v, at = data_version(), bundle.root()
         new_papers = load_library(bundle.read_json(bundle.PAPERS, {}, at), bundle.read_json(bundle.TOPICS, {}, at),
-                                  bundle.read_json(bundle.COMPONENTS, {}, at))
+                                  bundle.read_json(bundle.COMPONENTS, {}, at), bundle.read_json(bundle.METHODS, {}, at))
         new_emb, new_ids, new_row, new_sims = {}, {}, {}, {}
         for facet in (*FACETS, "contribution"):
             path = bundle.embedding_path(facet, at)
@@ -115,6 +122,7 @@ def load() -> None:
         new_vocabulary = (bundle.read_json(bundle.VOCABULARY, {}, at) or {}).get("entries", [])
         new_acronyms = build_acronyms([facet_text(p, f) for p in new_papers.values() for f in FACETS], new_vocabulary)
         papers, emb, ids, row, pair_sims = new_papers, new_emb, new_ids, new_row, new_sims
+        method_index = index(load_methods() or [])
         vocabulary, acronyms, version = new_vocabulary, new_acronyms, v
     if not papers:
         print(f"No bundle in {bundle.root()} yet: the library is empty until the pipeline publishes one.", file=sys.stderr)
@@ -168,6 +176,8 @@ def brief(paper_id: str, score: float | None = None, facet: str | None = None) -
             out["tags"] = t["tags"]
     if (k := p.get("component")) and k["main"]:
         out["component"] = k["main"] + "".join(f"; also {x}" for x in k["secondary"])
+    if ms := [f"{m['name']} ({m['role']})" for m in p.get("methods") or []][:8]:
+        out["methods"] = ms
     if c:
         out["new_method"] = {"main": c["new_method"], "besides": c["new_method"] + " (besides other results)",
                              "none": None}[new_method_label(p)]
@@ -189,8 +199,31 @@ def resolve(paper_id: str) -> str:
     raise ToolError(f"No paper with id {paper_id}")
 
 
+def method_matches(p: dict, method: str) -> bool:
+    """Whether the paper has a method with this name (any of the list's names for it, case-insensitive), or one whose
+    name contains it."""
+    return any(m["name"] in method_names(method) or method.casefold() in m["name"].casefold()
+               for m in p.get("methods") or [])
+
+
+@lru_cache(maxsize=64)
+def _method_names(method: str, loaded: str) -> frozenset[str]:
+    k = key(method)
+    names = {e["name"] for e in (method_index.get(k),) if e}
+    return frozenset(names | {m["name"] for p in papers.values() for m in p.get("methods") or []
+                              if any(key(w) == k for w in m.get("wordings", []))})
+
+
+def method_names(method: str) -> frozenset[str]:
+    """The aligned names a method's name stands for: the list's entry with that name or other name, and the names of
+    the methods papers word that way ('MYNN PBL scheme' -> MYNN). Cached per loaded library."""
+    return _method_names(method, version)
+
+
 def keep(p: dict, topic: str | None, new_method: NewMethod | None, knowledge: Knowledge | None,
-         year_min: int | None, year_max: int | None, component: str | None = None) -> bool:
+         year_min: int | None, year_max: int | None, component: str | None = None, method: str | None = None) -> bool:
+    if method and not method_matches(p, method):
+        return False
     if component:
         k = p.get("component") or {}
         if not any(component.lower() in x.lower() for x in [k.get("main") or "", *k.get("secondary", [])] if x):
@@ -261,8 +294,9 @@ def ranked(target: str, query: np.ndarray, top_k: int, filters: dict, exclude: s
 def library_overview() -> dict:
     """The library at a glance: facets, the topic tree (domains, topics, subtopics) with definitions and
     paper counts ('papers': primary subtopic there or below; 'tagged': tagged with that very node), the
-    counts of each contribution label, and the model components (grouped by domain) with paper counts. Call
-    this first to learn the topic and component names used as filters."""
+    counts of each contribution label, the model components (grouped by domain) with paper counts, and the 60
+    methods most papers work with (roles proposed to explained), by kind. Call this first to learn the topic,
+    component, and method names used as filters."""
     primary = Counter(p["topic"]["subtopic"] for p in papers.values() if p.get("topic"))
     tagged = Counter(x for p in papers.values() if p.get("topic") for x in p["topic"]["tags"])
     tree = load_tree() or []
@@ -289,13 +323,26 @@ def library_overview() -> dict:
             "papers_any": sum(k["name"] in [(p.get("component") or {}).get("main"), *(p.get("component") or {}).get("secondary", [])]
                               for p in papers.values()),
         } for k in load_components() or []],
+        "top_methods": top_methods(60),
     }
+
+
+def top_methods(n: int) -> list[dict]:
+    """The listed methods most papers work with: [{method, kind, papers}]."""
+    count, kinds = Counter(), {}
+    for p in papers.values():
+        for m in p.get("methods") or []:
+            if m["listed"] and m["role"] in SHOWN_ROLES:
+                count[m["name"]] += 1
+                kinds[m["name"]] = m["kind"]
+    return [{"method": name, "kind": kinds[name], "papers": c} for name, c in count.most_common(n)]
 
 
 @mcp.tool(annotations=READ_ONLY)
 def search_papers(query: str, facet: Target = "goal", top_k: int = 10, expand_acronyms: bool = True,
                   topic: str | None = None, new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
-                  year_min: int | None = None, year_max: int | None = None, component: str | None = None) -> dict:
+                  year_min: int | None = None, year_max: int | None = None, component: str | None = None,
+                  method: str | None = None) -> dict:
     """Rank papers by meaning: cosine similarity of the query's bge-m3 embedding to each paper's
     summary of one facet. Phrase the query like a summary of that facet (e.g. for 'method': 'a
     mass-flux scheme for shallow convection'). 'contribution' searches what papers contribute (their new
@@ -305,7 +352,8 @@ def search_papers(query: str, facet: Target = "goal", top_k: int = 10, expand_ac
 
     Filters: topic matches any part of a paper's primary subtopic or tags ('Domain › Topic › Subtopic',
     case-insensitive); component matches any
-    part of a model component's name, main or secondary (e.g. 'microphysics', 'turbulence'); new_method
+    part of a model component's name, main or secondary (e.g. 'microphysics', 'turbulence'); method keeps papers
+    that work with a method (any of its names, e.g. 'MYNN PBL scheme' finds MYNN; or part of a name); new_method
     'main', 'besides', 'none' or 'any' (main or besides); knowledge; publication years.
     With expand_acronyms, acronyms in the query are written out as the summaries do ('LES' ->
     'large-eddy simulation (LES)'); the reply's query_used shows what was searched."""
@@ -313,21 +361,22 @@ def search_papers(query: str, facet: Target = "goal", top_k: int = 10, expand_ac
         raise ToolError(f"Facet {facet} has no embeddings")
     q = expand(query, acronyms) if expand_acronyms else query
     filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max,
-                   component=component)
+                   component=component, method=method)
     return {"query_used": q, "facet": facet, "results": ranked(facet, encode([q])[0], min(top_k, MAX_RESULTS), filters)}
 
 
 @mcp.tool(annotations=READ_ONLY)
 def similar_papers(paper_id: str, facet: Facet = "method", top_k: int = 10, topic: str | None = None,
                    new_method: NewMethod | None = None, knowledge: Knowledge | None = None,
-                   year_min: int | None = None, year_max: int | None = None, component: str | None = None) -> dict:
+                   year_min: int | None = None, year_max: int | None = None, component: str | None = None,
+                   method: str | None = None) -> dict:
     """Papers whose summary of one facet is closest to this paper's, e.g. facet 'method' for papers
     using a similar approach regardless of topic. Same filters and result format as search_papers."""
     paper_id = resolve(paper_id)
     if facet not in emb or paper_id not in row[facet]:
         raise ToolError(f"Paper {paper_id} has no {facet} summary")
     filters = dict(topic=topic, new_method=new_method, knowledge=knowledge, year_min=year_min, year_max=year_max,
-                   component=component)
+                   component=component, method=method)
     return {"paper": brief(paper_id, facet=facet), "facet": facet,
             "results": ranked(facet, emb[facet][row[facet][paper_id]], min(top_k, MAX_RESULTS), filters, exclude=paper_id)}
 
@@ -335,16 +384,19 @@ def similar_papers(paper_id: str, facet: Facet = "method", top_k: int = 10, topi
 @mcp.tool(annotations=READ_ONLY)
 def find_papers(text: str = "", topic: str | None = None, new_method: NewMethod | None = None,
                 knowledge: Knowledge | None = None, year_min: int | None = None, year_max: int | None = None,
-                component: str | None = None, limit: int = 50, offset: int = 0) -> dict:
+                component: str | None = None, method: str | None = None, limit: int = 50, offset: int = 0) -> dict:
     """List papers by words and labels. text matches (case-insensitive) titles, authors, the names of
-    new methods and dataset names; leave it empty to list every paper that passes the filters. Same
-    filters as search_papers. Sorted by year, newest first; page with limit and offset."""
+    new methods, the papers' methods (aligned names and the papers' own wordings) and dataset names; leave
+    it empty to list every paper that passes the filters. Same filters as search_papers ('method' lists the
+    papers that work with a method, under any of its names). Sorted by year, newest first; page with limit and
+    offset."""
     t = text.lower()
     hits = [
         i for i, p in papers.items()
-        if keep(p, topic, new_method, knowledge, year_min, year_max, component) and (not t or t in " ".join(
+        if keep(p, topic, new_method, knowledge, year_min, year_max, component, method) and (not t or t in " ".join(
             [p["title"], *(p.get("authors") or []), (p.get("contribution") or {}).get("new_method", ""),
-             *(p.get("datasets") or [])]).lower())
+             *(p.get("datasets") or []), *(m["name"] for m in p.get("methods") or []),
+             *(w for m in p.get("methods") or [] for w in m.get("wordings", []))]).lower())
     ]
     hits.sort(key=lambda i: str(papers[i].get("year") or ""), reverse=True)
     limit = min(limit, MAX_RESULTS)
@@ -355,9 +407,12 @@ def find_papers(text: str = "", topic: str | None = None, new_method: NewMethod 
 def get_paper(paper_id: str) -> dict:
     """One paper's full record: Zotero metadata, the summary of every facet, named datasets, its
     vocabulary terms, topic (domain, topic, primary subtopic, up to three tags anywhere in the tree,
-    how well the primary fits, its subject in a few words, whether its model forecasts or estimates), model component (main, up to two more, what part of a model it works on) and contribution (new
-    method, whether it is the main contribution, kind of knowledge, role of each main method, and the
-    sentence the label rests on). paper_id is an attachment key or a
+    how well the primary fits, its subject in a few words, whether its model forecasts or estimates), model
+    component (main, up to two more, what part of a model it works on), contribution (new method, whether it is
+    the main contribution, kind of knowledge, the sentence the label rests on, and its main methods as the paper
+    words them), and methods: each under the method list's name, with its variant, its role (proposed,
+    modified, evaluated, used, explained), and its source: 'labels' (from the contribution's methods, with the
+    paper's wordings) or 'text' (found in the paper's text, with a passage). paper_id is an attachment key or a
     Zotero item key."""
     paper_id = resolve(paper_id)
     p = papers[paper_id]
@@ -368,7 +423,13 @@ def get_paper(paper_id: str) -> dict:
         "terms": p.get("terms"),
         "topic": p.get("topic"),
         "model_component": p.get("component"),
-        "contribution": p.get("contribution"),
+        "contribution": (c := p.get("contribution")) and {
+            **{k: v for k, v in c.items() if k != "methods"}, "methods_as_written": c["methods"]},
+        "methods": [{"name": m["name"], **({"variant": m["variant"]} if m["variant"] else {}), "role": m["role"],
+                     **({"kind": m["kind"]} if m["kind"] else {}),
+                     "source": "labels" if m["source"] == "3b" else "text",
+                     **({"wordings": m["wordings"]} if m["source"] == "3b" else {"passage": m["passage"]})}
+                    for m in p.get("methods") or []],
     }
 
 

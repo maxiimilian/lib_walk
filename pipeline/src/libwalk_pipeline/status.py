@@ -4,8 +4,8 @@ bundle (status.json); the app adds the duplicates.
 
 Every PDF attachment of a Zotero item (step 0's copy of the library) is listed under the first step it still lacks:
 its file (paths.pdfs), the converted document (step 1), enough text, the vocabulary terms (step 2), the summary (step 3),
-the contribution (3b), the topic (3c, for the current tree), the model component (3d, for the current list), and a
-place on the map (step 4). PDFs in data/curated/ignore.txt are left out.
+the contribution (3b), the aligned methods (3e, for the current method list), the topic (3c, for the current tree), the
+model component (3d, for the current list), and a place on the map (step 4). PDFs in data/curated/ignore.txt are left out.
 """
 
 from collections import defaultdict
@@ -13,9 +13,10 @@ import json
 import time
 
 from libwalk_core.components import current_components
-from libwalk_core.config import (COMPONENT_DIR, CONTRIBUTION_DIR, PAPERS_PATH, SUMMARY_DIR, TERMS_PATH, TEXT_DIR,
-                                 TOPIC_DIR, ZOTERO_CACHE_PATH, paper_key, pdf_files)
+from libwalk_core.config import (COMPONENT_DIR, CONTRIBUTION_DIR, METHOD_DIR, PAPERS_PATH, SUMMARY_DIR, TERMS_PATH,
+                                 TEXT_DIR, TOPIC_DIR, ZOTERO_CACHE_PATH, paper_key, pdf_files)
 from libwalk_core.library import current_topics, read_labels
+from libwalk_core.methods import index, key, list_hash, load_methods
 
 from .ignored import ignored
 from .paper_text import MIN_CHARS, is_reference_list, markdown, without_references
@@ -31,6 +32,8 @@ STAGES = [  # (key, what is missing, what to do)
     ("terms", "No vocabulary terms", "Step 2 (lw step 2)."),
     ("summary", "No summary", "Step 3 (lw step 3)."),
     ("contribution", "No contribution label", "Step 3b (lw step 3b)."),
+    ("methods", "Methods not aligned", "Step 3e (lw step 3e): its methods are not split into single methods yet, or its "
+                "text is not searched for the current method list (data/curated/methods.yaml)."),
     ("topic", "No topic", "Step 3c (lw step 3c): no assignment yet, or one under a subtopic the tree no longer has."),
     ("component", "No model component label", "Step 3d (lw step 3d): none yet, or from an older component list."),
     ("map", "Not on the map", "Step 4 (lw step 4), then lw bundle."),
@@ -83,6 +86,9 @@ def pipeline_status() -> dict:
     done["terms"] = set(json.loads(TERMS_PATH.read_text(encoding="utf-8"))) if TERMS_PATH.exists() else set()
     done["topic"] = set(current_topics(read_labels(TOPIC_DIR)))
     done["component"] = set(current_components(read_labels(COMPONENT_DIR)))
+    records, methods = read_labels(METHOD_DIR), load_methods()
+    version = list_hash(methods) if methods else None
+    done["methods"] = {k for k, r in records.items() if "split" in r and r.get("list") == version}
     done["map"] = set(json.loads(PAPERS_PATH.read_text(encoding="utf-8"))) if PAPERS_PATH.exists() else set()
 
     stuck: dict[str, list[dict]] = defaultdict(list)
@@ -130,6 +136,20 @@ def pipeline_status() -> dict:
         "no_pdf": sorted(no_pdf, key=lambda e: (e["item_type"] in NO_PDF_EXPECTED, e["title"].lower())),
         "no_pdf_expected": sorted(NO_PDF_EXPECTED),
         "orphans": orphans,
+        "unlisted_methods": unlisted_methods(records, methods or []),
     }
+
+
+def unlisted_methods(records: dict[str, dict], methods: list[dict], min_papers: int = 2) -> list[dict]:
+    """Method names (step 3e's split, established ones) in min_papers or more papers that no entry of the method list
+    has: candidates for data/curated/methods.yaml. [{name, papers: [ids]}], most papers first."""
+    idx, papers, shown = index(methods), defaultdict(set), defaultdict(lambda: defaultdict(int))
+    for pid, r in records.items():
+        for s in r.get("split", []):
+            if s["established"] and key(s["name"]) not in idx:
+                papers[key(s["name"])].add(pid)
+                shown[key(s["name"])][s["name"]] += 1
+    return sorted(({"name": max(shown[k], key=shown[k].get), "papers": sorted(p)} for k, p in papers.items()
+                   if len(p) >= min_papers), key=lambda x: (-len(x["papers"]), x["name"].casefold()))
 
 

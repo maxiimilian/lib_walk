@@ -4,7 +4,7 @@ the work it has already done, so a run without new papers only checks. Data move
 (sync.py): `lw pull <remote>` and `lw push <remote>`, with the remotes the config names.
 
   lw run                        # all steps, then the bundle (0 and 6 skipped without a Zotero API key)
-  lw run --from 3               # steps 3, 3b, 3c, 3d, 4 and 6, then the same
+  lw run --from 3               # steps 3, 3b, 3e, 3c, 3d, 4 and 6, then the same
   lw run --only 3c 3d           # just these
   lw run --pull ws --push vps   # pull from the remote ws first; push to vps after (the bundle only if all went well)
   lw step 3 --limit 20          # one step with its own options (lw step 3 --help); no bundle
@@ -13,7 +13,7 @@ the work it has already done, so a run without new papers only checks. Data move
   lw push vps [curated work bundle]  # the same to a remote
   lw bundles [vps]              # the bundles here (or there), the one in use marked
 
-Steps 2-3d need the LLM of the config (llm.steps) and stop early if it does not answer; step 1 needs docling-serve
+Steps 2-3e need the LLM of the config (llm.steps) and stop early if it does not answer; step 1 needs docling-serve
 unless docling.mode is "local".
 """
 
@@ -32,12 +32,13 @@ STEPS = {
     "2": "step_2_build_vocab",
     "3": "step_3_summarize",
     "3b": "step_3b_contribution",
+    "3e": "step_3e_methods",  # before 3c and 3d: step 3d reads its names
     "3c": "step_3c_topics",
     "3d": "step_3d_components",
     "4": "step_4_embed",
     "6": "step_6_zotero_collections",
 }
-LLM_STEPS = {"2", "3", "3b", "3c", "3d"}
+LLM_STEPS = {"2", "3", "3b", "3e", "3c", "3d"}
 
 
 def llm_answers() -> bool:

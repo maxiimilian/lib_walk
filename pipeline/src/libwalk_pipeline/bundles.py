@@ -18,9 +18,10 @@ import time
 
 from libwalk_core import bundle
 from libwalk_core.components import components_hash, load_components
-from libwalk_core.config import (BUNDLE_DIR, BUNDLES_DIR, COMPONENT_DIR, CONTRIBUTION_EMBED_PATH, EMBED_DIR, PAPERS_PATH,
-                                 ROOT, TOPIC_DIR, VOCAB_PATH, cfg)
+from libwalk_core.config import (BUNDLE_DIR, BUNDLES_DIR, COMPONENT_DIR, CONTRIBUTION_EMBED_PATH, EMBED_DIR, METHOD_DIR,
+                                 PAPERS_PATH, ROOT, TOPIC_DIR, VOCAB_PATH, cfg)
 from libwalk_core.library import FACETS, read_labels
+from libwalk_core.methods import list_hash, load_methods
 from libwalk_core.topic_tree import load_tree, tree_hash
 
 from .status import pipeline_status
@@ -97,14 +98,14 @@ def build() -> None:
     if VOCAB_PATH.exists():
         shutil.copy2(VOCAB_PATH, tmp / bundle.VOCABULARY)
     for name, value in [(bundle.TOPICS, read_labels(TOPIC_DIR)), (bundle.COMPONENTS, read_labels(COMPONENT_DIR)),
-                        (bundle.STATUS, pipeline_status())]:
+                        (bundle.METHODS, read_labels(METHOD_DIR)), (bundle.STATUS, pipeline_status())]:
         (tmp / name).write_text(json.dumps(value), encoding="utf-8")
     for target in (*FACETS, "contribution"):
         src = CONTRIBUTION_EMBED_PATH if target == "contribution" else EMBED_DIR / f"{target}.npz"
         if src.exists():
             shutil.copy2(src, bundle.embedding_path(target, tmp))
     papers = json.loads(PAPERS_PATH.read_text(encoding="utf-8"))
-    tree, comps = load_tree(), load_components()
+    tree, comps, methods = load_tree(), load_components(), load_methods()
     manifest = {
         "created": datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc).isoformat(timespec="seconds"),
         "host": socket.gethostname(),
@@ -112,6 +113,7 @@ def build() -> None:
         "papers": len(papers),
         "topic_tree": tree_hash(tree) if tree else None,
         "components": components_hash(comps) if comps else None,
+        "methods": list_hash(methods) if methods else None,
     }
     (tmp / bundle.MANIFEST).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     if previous:

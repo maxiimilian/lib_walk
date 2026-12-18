@@ -1,5 +1,6 @@
 // The library's status (/status, status.py): papers that are probably in the library twice, what the pipeline
-// has not done yet for each PDF in Zotero, items without a PDF, and files whose item is gone from Zotero.
+// has not done yet for each PDF in Zotero, items without a PDF, method names the method list lacks, and files whose
+// item is gone from Zotero.
 import { useEffect, useState, type ReactNode } from "react";
 import { libraryStatus, markNotDuplicates, type LibraryStatus, type StatusItem } from "../api";
 import { useShallow } from "zustand/react/shallow";
@@ -207,6 +208,18 @@ export function StatusView() {
               </details>
             )}
           </Section>
+
+          {st.unlisted_methods && (
+            <Section title={T.status.unlisted} count={st.unlisted_methods.length} help={rich(T.status.unlisted_help)}>
+              <Folding rows={st.unlisted_methods} render={u => (
+                <li key={u.name}>
+                  <div className="st-body"><span className="st-title">{u.name}</span>
+                    <span className="st-meta">{u.papers.length} {plural(u.papers.length, T.word.paper)}</span></div>
+                  <button className="small" onClick={() => showPaperList(u.papers, u.name, true)}>{T.new.show_on_map}</button>
+                </li>
+              )} />
+            </Section>
+          )}
 
           <Section title={T.status.orphans} count={st.orphans.length} help={rich(T.status.orphans_help)}>
             <Folding rows={st.orphans} render={o => (

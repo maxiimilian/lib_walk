@@ -3,7 +3,7 @@
 // (new here, modified here, evaluated), the selection's orange and the accent. Per-value colors are only for the map.
 import type { ReactNode } from "react";
 
-export type LabelKind = "intent" | "comp" | "topic" | "group" | "term" | "dataset" | "project" | "bookmark" | "new";
+export type LabelKind = "intent" | "comp" | "method" | "topic" | "group" | "term" | "dataset" | "project" | "bookmark" | "new";
 
 type Props = {
   kind: LabelKind;

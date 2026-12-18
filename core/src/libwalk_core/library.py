@@ -1,8 +1,9 @@
 """The library as step 4 and the servers see it: the summary facets, a paper's text per facet, and its labels.
 
 load_library() is papers.json (step 4) with each paper's topic under the current tree's names (subtopic renames since
-step 3c ran are applied) and its model components (step 3d, current list only). The UI server and the MCP server both
-read it from the bundle, the pipeline from its own directories, so all show the same topics.
+step 3c ran are applied), its model components (step 3d, current list only), and its methods (step 3e, under the
+current method list's names). The UI server and the MCP server both read it from the bundle, the pipeline from its own
+directories, so all show the same topics.
 """
 
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from .components import current_components
 from .config import RENAMES_PATH
+from .methods import current_methods
 from .topic_tree import SEP, labels, load_tree, nodes
 
 # `datasets` is a list of names and empty when a paper names none; those papers are left out of it.
@@ -46,14 +48,17 @@ def facet_text(paper: dict, facet: str) -> str:
 
 
 def contribution_text(paper: dict) -> str:
-    """What a paper contributes, from step 3b: its new method and the other methods it proposes or modifies ('' for
-    none). Embedded for search apart from the facets: bge-m3 hardly tells proposing a method from using it, so a
-    method summary matches papers that use a method as well as those that propose it."""
+    """What a paper contributes: step 3b's new method and the other methods it proposes or modifies, by their aligned
+    names (step 3e, `methods`; step 3b's own wordings while a paper has none), '' for none. Embedded for search apart
+    from the facets: bge-m3 hardly tells proposing a method from using it, so a method summary matches papers that use
+    a method as well as those that propose it."""
     c = paper.get("contribution")
     if not c:
         return ""
     named = c["new_method"].lower()
-    roles = {r: [m["name"] for m in c["methods"] if m["role"] == r and m["name"].lower() not in named]
+    methods = paper.get("methods") or [{"name": m["name"], "variant": "", "role": m["role"]} for m in c["methods"]]
+    roles = {r: [m["name"] + (f" ({m['variant']})" if m["variant"] else "") for m in methods
+                 if m["role"] == r and m["name"].lower() not in named]
              for r in ("proposed", "modified")}
     return ". ".join([c["new_method"]] * bool(c["new_method"])
                      + [f"{verb} {', '.join(roles[r])}" for r, verb in (("proposed", "Proposes"), ("modified", "Modifies"))
@@ -115,10 +120,14 @@ def current_topics(assignments: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
-def load_library(papers: dict[str, dict], assignments: dict[str, dict], component_labels: dict[str, dict]) -> dict:
-    """papers.json with current topics (step 3c's assignments) and model components (step 3d's labels)."""
+def load_library(papers: dict[str, dict], assignments: dict[str, dict], component_labels: dict[str, dict],
+                 method_records: dict[str, dict] | None = None) -> dict:
+    """papers.json with current topics (step 3c's assignments), model components (step 3d's labels), and methods
+    (step 3e's records, aligned to the current method list)."""
     topics, components = current_topics(assignments), current_components(component_labels)
+    methods = current_methods(method_records or {})
     for i, p in papers.items():
         p["topic"] = topics.get(i)
         p["component"] = components.get(i)
+        p["methods"] = methods.get(i, [])
     return papers

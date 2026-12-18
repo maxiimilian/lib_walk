@@ -37,6 +37,7 @@ from werkzeug.exceptions import HTTPException
 
 from libwalk_core import bundle, llm
 from libwalk_core.components import load_components
+from libwalk_core.methods import load_methods
 from libwalk_core.library import FACET_NAMES, FACETS, byline, facet_terms, facet_text
 from libwalk_core.topic_tree import load_tree
 
@@ -84,6 +85,7 @@ def build_payload() -> dict:
                 "facets": {f: facet_text(p, f) for f in FACETS},
                 "terms": [t for vf in ("goals", "methods", "data_regimes") for t in p["terms"][vf]],
                 "contribution": p.get("contribution"),  # step 3b, None until it has run
+                "methods": p["methods"],                 # step 3e: aligned to the method list (methods.align)
                 "topic": p["topic"],                    # step 3c, under the current tree's names
                 "component": p["component"],            # step 3d: {main (None: no component), secondary, about}
                 "datasets": p.get("datasets") or [],
@@ -92,6 +94,8 @@ def build_payload() -> dict:
         },
         # for the keyword search: other names of the papers' vocabulary terms, and acronyms' long forms
         "aliases": term_aliases(papers),
+        # the method list's other names of the methods papers have, for the keyword search
+        "method_aliases": method_aliases(papers),
         "acronyms": mcp_server.acronyms,
     }
 
@@ -104,6 +108,12 @@ def term_aliases(papers: dict[str, dict]) -> dict[str, list[str]]:
         if e["canonical"] in used and e["aliases"]:
             out.setdefault(e["canonical"], set()).update(e["aliases"])
     return {t: sorted(a) for t, a in out.items()}
+
+
+def method_aliases(papers: dict[str, dict]) -> dict[str, list[str]]:
+    """Each listed method the papers have -> the list's other names for it (step 3e)."""
+    used = {m["name"] for p in papers.values() for m in p["methods"] if m["listed"]}
+    return {e["name"]: e["also"] for e in load_methods() or [] if e["name"] in used and e["also"]}
 
 
 app = Flask(__name__)

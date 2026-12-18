@@ -2,14 +2,14 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { loadText, saveText } from "../lib/storage";
-import { FILTER_KEYS, hasFilters, NO_COMPONENT, passes, valuesOf, type Entry, type FilterKey } from "../lib/topics";
+import { FILTER_KEYS, hasFilters, methodsOf, NO_COMPONENT, passes, valuesOf, type Entry, type FilterKey } from "../lib/topics";
 import { narrow } from "../lib/ui";
 import { setTopicFilters, toggleTopicFilter, useStore } from "../store";
 import { T, fmt, rich } from "../text";
 import { Help } from "./Help";
 import { Label, type LabelKind } from "./Label";
 
-const TOP_TERMS = 14, TOP_DATASETS = 10;  // chips offered, besides the picked ones
+const TOP_TERMS = 14, TOP_DATASETS = 10, TOP_METHODS = 14;  // chips offered, besides the picked ones
 const OVERVIEW_KEY = "topics-overview-open";  // whether the components × intent table is unfolded, per browser
 
 function FilterRow({ name, help, children }: { name: string; help: ReactNode; children: ReactNode }) {
@@ -26,7 +26,10 @@ export function FilterBar({ base }: { base: Entry[] }) {
   const s = useStore(useShallow(s => ({ D: s.D!, L: s.L, f: s.topicFilters })));
   const df = useMemo(() => {  // papers per term and dataset in the whole library, to rank the distinctive ones
     const n = new Map<string, number>();
-    for (const p of Object.values(s.D.papers)) for (const t of new Set([...p.terms, ...p.datasets])) n.set(t, (n.get(t) ?? 0) + 1);
+    for (const p of Object.values(s.D.papers)) {
+      for (const t of new Set([...p.terms, ...p.datasets])) n.set(t, (n.get(t) ?? 0) + 1);
+      for (const m of new Set(methodsOf(p))) n.set(`m:${m}`, (n.get(`m:${m}`) ?? 0) + 1);
+    }
     return n;
   }, [s.D]);
   const counts = useMemo(() => Object.fromEntries(FILTER_KEYS.map(k => {
@@ -43,7 +46,9 @@ export function FilterBar({ base }: { base: Entry[] }) {
   const total = Object.keys(s.D.papers).length;
   const terms = top("term", TOP_TERMS, (v, n) => n * Math.log(total / (df.get(v) ?? 1)));
   const datasets = top("dataset", TOP_DATASETS, (_, n) => n);
-  const kinds: Record<FilterKey, LabelKind> = { intent: "intent", component: "comp", term: "term", dataset: "dataset" };
+  // the methods by count, damped for those half the library has (ERA5, WRF): sqrt of the rarity
+  const methods = top("method", TOP_METHODS, (v, n) => n * Math.sqrt(Math.log(1 + total / (df.get(`m:${v}`) ?? 1))));
+  const kinds: Record<FilterKey, LabelKind> = { intent: "intent", component: "comp", method: "method", term: "term", dataset: "dataset" };
   const chips = (k: FilterKey, values: string[], title?: (v: string) => string | undefined) =>
     values.filter(v => (counts[k].get(v) ?? 0) > 0 || picked(k, v)).map(v => (
       <Label key={v} kind={kinds[k]} count={counts[k].get(v) ?? 0} on={picked(k, v)} title={title?.(v) ?? v} onClick={() => toggleTopicFilter(k, v)}>{v}</Label>
@@ -68,6 +73,11 @@ export function FilterBar({ base }: { base: Entry[] }) {
       {comp && (
         <FilterRow name={T.filters.component} help={rich(T.filters.component_help)}>
           {chips("component", [...comp.cats.map(c => c.name), NO_COMPONENT], v => comp.cats.find(c => c.name === v)?.definition)}
+        </FilterRow>
+      )}
+      {methods.length > 0 && (
+        <FilterRow name={T.filters.methods} help={rich(T.filters.methods_help)}>
+          {chips("method", methods)}
         </FilterRow>
       )}
       {moreOpen ? <>

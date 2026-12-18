@@ -163,7 +163,8 @@ topics:
   component_about: "Component: {about}"
   intent_tag: Intent
   sorts: {relevance: Best match, new: Newest, old: Oldest, title: Title}
-  groups: {none: No grouping, component: Component, intent: Intent, subtopic: Subtopic, decade: Decade}
+  groups: {none: No grouping, component: Component, intent: Intent, method: Method, subtopic: Subtopic, decade: Decade}
+  no_method: No listed method
   group_by: Group by {name}
   group_label: Group by
   sort_label: Sort
@@ -194,6 +195,10 @@ filters:
   intent_help: Step 3b.
   component: Component
   component_help: Step 3d, main and secondary.
+  methods: Method
+  methods_help: >-
+    Step 3e: the methods, models, instruments, and datasets papers work with, one name each (data/curated/methods.yaml),
+    whatever the role. The most common in this list, by count and rarity in the library.
   terms: Terms
   terms_help: Step 2 terms, by tf-idf in this list.
   datasets: Datasets
@@ -214,7 +219,7 @@ overview:
 
 paper:
   close: Close
-  roles: {proposed: new here, modified: modified here, evaluated: evaluated, used: used}
+  roles: {proposed: new here, modified: modified here, evaluated: evaluated, used: used, explained: explained}
   fit: {good: "", partial: partial fit, poor: poor fit}
   intent_title: "Intent: {definition}"
   primary_title: "Primary: {name}"
@@ -233,6 +238,18 @@ paper:
   open_it: Open
   contribution: Contribution
   contribution_help: Step 3b, from the paper's start and end.
+  methods: Methods
+  methods_help: >-
+    The methods, models, instruments, and datasets the paper works with, each under one name across the library (step 3e
+    and the method list, data/curated/methods.yaml): MYNN whether the paper says MYNN PBL scheme or MYNN closure. Most
+    come from the contribution's labels; those marked **text** were found in the paper's text, and the LLM read the
+    passages to tell the role. **explained**: a textbook or review teaches it without applying it.
+    **As written** shows the contribution's labels as the paper words them.
+  from_text: text
+  from_text_title: "Found in the paper's text: click for the passage"
+  wordings_title: "As written: {wordings}"
+  as_written: "As written ({n})"
+  as_written_title: The contribution's method labels (step 3b), as the paper words them
   new_method: "New method: "
   new_method_besides: "New method (besides): "
   no_new_method: No new method.
@@ -448,6 +465,11 @@ status:
   no_pdf_help: Web pages, software, datasets, and the like apart.
   attached: "attached: {files}"
   no_pdf_other: "{n} web pages, software, datasets, and the like"
+  unlisted: Methods not on the list
+  unlisted_help: >-
+    Names step 3e split from the papers' method labels that two or more papers use but no entry of
+    data/curated/methods.yaml has. Add one as an entry, or to an entry's `also`, then run step 3e. The papers show
+    them under these names meanwhile.
   orphans: Files no longer in Zotero
   orphans_help: Matched by `paths.pdfs`, attachment deleted or trashed; left off the map by step 4.
 

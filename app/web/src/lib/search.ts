@@ -1,6 +1,7 @@
 // Searching the library, the same on the map and the Topics page. Keyword search looks for the query's words in a
-// paper's names: title, authors, venue, the methods it proposes, modifies, evaluates or uses (step 3b), its datasets and
-// its vocabulary terms with their aliases (step 2); an acronym also matches its long form. Every word must match
+// paper's names: title, authors, venue, the methods it proposes, modifies, evaluates, uses, or explains (step 3e: by any
+// of their names, as the method list aligns them), its datasets and its vocabulary terms with their aliases (step 2);
+// an acronym also matches its long form. Every word must match
 // somewhere, and papers rank by where: a title or a proposed method counts more than a term. Semantic search (the
 // server's embeddings) is fused with a looser keyword ranking, so names that embeddings handle poorly (MYNN, ERA5,
 // Cabauw) still lift the papers that carry them.
@@ -11,7 +12,7 @@ import { T, fmt } from "../text";
 export type Hit = { id: string; score: number | null; why: string[] };
 
 type Field = { text: string; weight: number; why?: string };  // `why`: shown with the result; none for title and authors
-const ROLE_WEIGHT = { proposed: 4, modified: 3, evaluated: 2, used: 2 } as const;
+const ROLE_WEIGHT = { proposed: 4, modified: 3, evaluated: 2, used: 2, explained: 1.5 } as const;
 // Words that say nothing about a paper's subject; kept out of the ranking fused with semantic search
 const STOP = new Set(("a an and are as at by for from in into is of on or the to with without about using based via new novel " +
   "improved study studies analysis approach method methods model models paper toward towards").split(" "));
@@ -25,7 +26,13 @@ function fields(D: Data, p: Paper): Field[] {
   if (p.venue) f.push({ text: p.venue, weight: 1, why: fmt(T.match.venue, { v: p.venue }) });
   const c = p.contribution;
   if (c?.new_method) f.push({ text: c.new_method, weight: 4, why: fmt(T.match.new_method, { v: c.new_method }) });
-  for (const m of c?.methods ?? []) f.push({ text: m.name, weight: ROLE_WEIGHT[m.role], why: fmt(T.match.method, { role: m.role, v: m.name }) });
+  // Methods under their aligned names (step 3e), found by any name the method list or the paper gives them; step 3b's
+  // labels as written while a paper has none
+  const methods = p.methods.length ? p.methods : (c?.methods ?? []).map(m => ({ ...m, variant: "", wordings: [] as string[] }));
+  for (const m of methods) {
+    const names = [m.name, m.variant, ...(D.method_aliases?.[m.name] ?? []), ...(m.wordings ?? [])].filter(Boolean);
+    f.push({ text: names.join("; "), weight: ROLE_WEIGHT[m.role], why: fmt(T.match.method, { role: m.role, v: m.name }) });
+  }
   for (const d of p.datasets) f.push({ text: d, weight: 2, why: fmt(T.match.dataset, { v: d }) });
   for (const t of new Set(p.terms)) f.push({ text: [t, ...(D.aliases?.[t] ?? [])].join("; "), weight: 1.5, why: fmt(T.match.term, { v: t }) });
   return f.map(x => ({ ...x, text: x.text.toLowerCase() }));

@@ -139,11 +139,12 @@ if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
 #   app/      what the app writes: saved clusters, cached group names
 DATA_DIR = _path(cfg.paths.data_dir)
 
-# Kept by hand: the topic tree (step 3c), the model components (step 3d), subtopic renames since step 3c ran, groups
-# the status page marked as not duplicates, and the PDFs every step leaves out.
+# Kept by hand: the topic tree (step 3c), the model components (step 3d), the methods (step 3e), subtopic renames since
+# step 3c ran, groups the status page marked as not duplicates, and the PDFs every step leaves out.
 CURATED_DIR = ROOT / "data" / "curated"
 TOPIC_TREE_PATH = CURATED_DIR / "topic_tree.yaml"
 COMPONENTS_PATH = CURATED_DIR / "components.yaml"
+METHODS_PATH = CURATED_DIR / "methods.yaml"
 RENAMES_PATH = CURATED_DIR / "renames.json"
 NOT_DUPLICATES_PATH = CURATED_DIR / "not_duplicates.yaml"
 IGNORE_PATH = CURATED_DIR / "ignore.txt"
@@ -163,6 +164,7 @@ SUMMARY_DIR = WORK_DIR / "3_summaries"          # step 3
 CONTRIBUTION_DIR = WORK_DIR / "3b_contributions"  # step 3b
 TOPIC_DIR = WORK_DIR / "3c_topics"              # step 3c
 COMPONENT_DIR = WORK_DIR / "3d_components"      # step 3d
+METHOD_DIR = WORK_DIR / "3e_methods"            # step 3e: methods split from step 3b's names, and found in the text
 EMBED_DIR = WORK_DIR / "4_embeddings"           # step 4
 PAPERS_PATH = EMBED_DIR / "papers.json"
 EMBED_CACHE_PATH = EMBED_DIR / "embedding_cache.npz"

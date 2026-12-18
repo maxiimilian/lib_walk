@@ -83,19 +83,21 @@ export function countPapers(D: Data, shown: (id: string) => boolean): Map<string
 
 export const selectionName = (sel: string[]) => sel.length ? sel.join(SEP) : T.topics.all_papers;
 
-// ---------- filters: intent, model component, vocabulary terms, named datasets ----------
+// ---------- filters: intent, model component, method, vocabulary terms, named datasets ----------
 // Within one kind a paper needs any of the picked values, across kinds all of them. A paper has every
-// component it works on (main and secondary), so a paper about turbulence and clouds is under both.
-export const FILTER_KEYS = ["intent", "component", "term", "dataset"] as const;
+// component it works on (main and secondary), so a paper about turbulence and clouds is under both, and every
+// method the method list names (step 3e), whatever its role.
+export const FILTER_KEYS = ["intent", "component", "method", "term", "dataset"] as const;
 export type FilterKey = typeof FILTER_KEYS[number];
 export type Filters = Partial<Record<FilterKey, string[]>>;
 export const NO_COMPONENT = T.topics.no_component;
-export const GROUPS = { "": T.topics.groups.none, component: T.topics.groups.component, intent: T.topics.groups.intent, subtopic: T.topics.groups.subtopic, decade: T.topics.groups.decade } as const;
+export const GROUPS = { "": T.topics.groups.none, component: T.topics.groups.component, intent: T.topics.groups.intent, method: T.topics.groups.method, subtopic: T.topics.groups.subtopic, decade: T.topics.groups.decade } as const;
 export type Group = keyof typeof GROUPS;
 
 export function valuesOf(L: Labels, p: Paper, key: FilterKey): string[] {
   if (key === "intent") { const c = intentOf(L, p); return c ? [c.name] : []; }
   if (key === "component") return !p.component ? [] : p.component.main ? componentsOf(p) : [NO_COMPONENT];
+  if (key === "method") return methodsOf(p);
   return key === "term" ? p.terms : p.datasets;
 }
 
@@ -114,6 +116,9 @@ export const hasFilters = (f: Filters) => FILTER_KEYS.some(k => f[k]?.length);
 /** A paper of a list, with its id */
 export type Entry = [string, Paper];
 
+/** The methods of the method list a paper works with (step 3e), strongest role first. */
+export const methodsOf = (p: Paper) => p.methods.filter(m => m.listed).map(m => m.name);
+
 /** A paper's model components, the main one first; none if it works on no component. */
 export const componentsOf = (p: Paper) => (p.component?.main ? [p.component.main, ...p.component.secondary] : []);
 
@@ -126,8 +131,13 @@ export function allValues(D: Data, L: Labels, key: FilterKey): string[] {
   return [...all];
 }
 
-/** The section a paper is listed under when the list is grouped. */
-export function groupOf(L: Labels, p: Paper, group: Group): string {
+/** The sections a paper is listed under when the list is grouped: one, or under method each of its methods. */
+export function groupsOf(L: Labels, p: Paper, group: Group): string[] {
+  if (group === "method") { const ms = methodsOf(p); return ms.length ? ms : [T.topics.no_method]; }
+  return [groupOf(L, p, group)];
+}
+
+function groupOf(L: Labels, p: Paper, group: Group): string {
   if (group === "component") return !p.component ? T.topics.not_labelled : p.component.main ?? NO_COMPONENT;
   if (group === "intent") return intentOf(L, p)?.name ?? T.topics.not_labelled;
   if (group === "subtopic") return p.topic?.subtopic.split(SEP).slice(1).join(SEP) ?? UNASSIGNED;

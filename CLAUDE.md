@@ -38,6 +38,22 @@ only, one facet at a time, tuned by hand in an interactive UI.
   full text. The prompt judges by what a paper delivers, not by its verbs: classic papers present
   new schemes as "testing" or "a simulation of" a data set. Asking for contributed datasets in the
   same prompt made the method answers worse, so datasets are left out for now.
+- Method names (step 3e, December 2026): step 3b names a paper's methods as the paper words them, so one method had
+  many names ('MYNN PBL scheme', 'MYNN turbulence closure', 'Mellor-Yamada-Nakanishi-Niino'). The names should stay as
+  specific as the papers' (Businger-Dyer stability functions, GraphCast; never 'similarity relationships' or 'ML global
+  weather model'), only aligned: a hand-kept list (`data/curated/methods.yaml`) gives each method one name and lists
+  its other names; kind (closure, instrument, ...) and variant (level 2.5) are kept apart from the name. Sonic
+  anemometry and eddy covariance stay two entries: 14 of 17 papers labelled only with sonic anemometers never mention
+  eddy covariance. Prototype on the library (`data/drafts/methods/`): mentions of a method shared with another paper
+  rose from 19% to 39%, papers sharing a method from 43% to 73%; of 100 random merges ~93 right. Step 3b's five labels
+  miss methods a paper also uses (MYNN in 14 more papers, ERA5 in 69), so the text is searched for the list's names
+  and the LLM tells the role from up to three passages: of 22 new 'used'/'evaluated' labels 19 right; 'explained'
+  (textbooks and reviews) was added after they came out as 'used'. Acronyms clash (EFB: Exclusive Feature Bundling,
+  or energy and flux budget): a match that is only an acronym the paper spells out as something else is dropped in
+  code, as showing the LLM the full name did not stop it. The aligned labels are the default everywhere (pop-up,
+  search, Topics filter and grouping, contribution search, step 3d, MCP); step 3b's wordings stay, behind "As written"
+  in the pop-up and as `methods_as_written` in `get_paper`. Citations by author and year ('Businger et al. 1971') are
+  not searched.
 - Topic tree: three levels of research subjects (`data/curated/topic_tree.yaml`, kept by hand): domains (Atmosphere,
   Optics, Space, Methods, Other; Ocean maybe later), their topics, and the topics' subtopics. It gives the drill-down
   named top levels that do not move when papers are added. Subjects only: how a paper works (measurement, modelling,
@@ -72,7 +88,7 @@ only, one facet at a time, tuned by hand in an interactive UI.
   standard formulas get none (about 57% of the library). Combined with intent this answers e.g. "NWP papers that
   propose a cloud scheme".
 - The hand-kept lists live in `data/curated/`, in git (only they of `data/`), so edits show as diffs: `topic_tree.yaml`,
-  `components.yaml`, `renames.json`, `not_duplicates.yaml`, and `ignore.txt`. They are edited where the app runs and committed there;
+  `components.yaml`, `methods.yaml`, `renames.json`, `not_duplicates.yaml`, and `ignore.txt`. They are edited where the app runs and committed there;
   `lw pull`/`lw push` carry them between machines, the newer file winning. (Before December 2026 they sat first in
   `data/` with the pipeline's outputs, then in `curated/` at the top of the repository.)
   YAML (`yaml_io.py`): lists of entries with `name` and `definition` (domains with `topics`, topics with `subtopics`;
@@ -95,8 +111,8 @@ only, one facet at a time, tuned by hand in an interactive UI.
   (config, facets and labels, the hand-kept lists, the bundle's format, the LLM client). Separate projects rather than a
   uv workspace, so the app's environment has no docling, UMAP or CUDA: torch comes from the CPU index there (image
   1.3 GB) and from the cu126 one for the pipeline.
-- The bundle (`core/src/libwalk_core/bundle.py`) is the only thing the app reads of the pipeline: papers.json, step 3c
-  and 3d labels as stored (topics.json, components.json), the vocabulary, the facet and contribution embeddings, the
+- The bundle (`core/src/libwalk_core/bundle.py`) is the only thing the app reads of the pipeline: papers.json, step 3c,
+  3d, and 3e labels as stored (topics.json, components.json, methods.json), the vocabulary, the facet and contribution embeddings, the
   pipeline's status for the status page, and a manifest (~30 MB). Labels are named at load time with the current
   curated lists, so an edit there shows without a pipeline run.
 - Bundles (`pipeline/.../bundles.py`): every machine keeps them alike, `data/bundles/<UTC time>/` behind the link
@@ -146,7 +162,7 @@ only, one facet at a time, tuned by hand in an interactive UI.
 Each step is a module of `pipeline/src/libwalk_pipeline/` (`step_<n>_<name>.py`) with the settings that define its
 results as constants at the top; settings that depend on the machine (paths, LLM, devices, hosts) are in the config
 (see Configuration). Steps skip work whose output already exists, so they can be stopped and rerun. `lw run` runs
-steps 0-4 and 6 in order (`--from 3`, `--only 3c 3d`), each in its own process, stops early if the LLM does not
+steps 0-4 and 6 in order (3e before 3c, as step 3d reads it) (`--from 3`, `--only 3c 3d`), each in its own process, stops early if the LLM does not
 answer, and builds the bundle (with `--pull`/`--push` around it); `lw step 3 --limit 20` runs one step with its
 options. Paths below are under `data/work/` unless they start with `data/`.
 
@@ -163,13 +179,14 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 | 3 | `lw step 3 [--limit N]` | text + vocabulary → `3_summaries/<key>.json` (facet texts, `datasets` list, canonical `terms`) | `start_vllm_qwen.sh` |
 | 3b | `lw step 3b [--limit N]` | text → `3b_contributions/<key>.json` (new method, whether it is the main contribution, kind of knowledge, method roles, quoted evidence) | `start_vllm_qwen.sh` |
 | 3c | `lw step 3c [--draft] [--limit N]` | `data/curated/topic_tree.yaml` + summaries + contributions → `3c_topics/<key>.json` (primary subtopic, up to 3 tags at any level, time, fit, a missing subtopic's name, tree hash) | `start_vllm_qwen.sh` |
-| 3d | `lw step 3d [--limit N]` | `data/curated/components.yaml` + summaries + contributions → `3d_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
+| 3e | `lw step 3e [--draft-list] [--recheck NAME...] [--limit N]` | contributions + text + `data/curated/methods.yaml` → `3e_methods/<key>.json` (step 3b's methods split into single methods, a hash of what they were split from; methods found in the text with role, mentions, and passage; the list's hash); `--draft-list` writes a first list | `start_vllm_qwen.sh` |
+| 3d | `lw step 3d [--limit N] [--redo]` | `data/curated/components.yaml` + summaries + contributions + step 3e → `3d_components/<key>.json` (main component or none, up to 2 more, what it works on, list hash) | `start_vllm_qwen.sh` |
 | 4 | `lw step 4` | summaries + contributions + topics + Zotero metadata → `4_embeddings/<facet>.npz` (bge-m3; consensus tree over 8 UMAP 15-D seeds, UMAP 2-D), `contribution.npz` (search only) + `papers.json` | GPU optional |
 | 6 | `lw step 6 [--dry-run]` | step 3c topics and step 3d components → the Zotero collections "TOPICS (auto)" and "MODEL COMPONENTS (auto)" (web API) | `ZOTERO_API_KEY` with write access |
 | — | `lw bundle`, `lw pull`, `lw push` | the outputs above → `data/bundles/<UTC time>/` (bundle.py) behind the link `data/bundle`; to and from other checkouts | ssh and rsync |
 | app | `libwalk-server` + `app/web/` | the bundle → browser UI on :8050, saves `data/app/<facet>.json` (an open group: `<facet>_drill_<group>.json` or `<facet>_flat_<group>.json`) | — |
 
-- LLM steps (2, 3, 3b, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config names
+- LLM steps (2, 3, 3b, 3e, 3c, 3d), the group names and the assistant call their LLM through `llm.py`. The config names
   any number of LLMs under `llms` (until December 2026 a fixed pair, `llm.local` and `llm.openrouter`), each with a
   `provider`, "local" (any OpenAI-style server, e.g. `pipeline/scripts/start_vllm_qwen.sh`; Qwen's thinking turned
   off) or "openrouter" (one key, in the variable `api_key_env` names), a `model`, and whatever differs from the
@@ -234,7 +251,26 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   subtopic that would fit, when the fit is not good: how the gaps of the first draft were found). Every output stores
   a hash of the tree; any edit to names or definitions makes all assignments stale, so the next run redoes the library
   (~8 min on three A6000s, ~20 on one), and labels from before the domains count as not assigned.
-- Step 3d: reads the title, the goal and method summaries and step 3b's method roles (~1.1k tokens per paper; 7 min
+- Step 3e (`step_3e_methods.py`; the list and `align()` in core's `methods.py`): three parts. Split: per paper, once
+  (again when its step 3b methods change), the LLM splits each step 3b wording into the specific methods it names
+  ('WRF with YSU and MRF schemes': WRF, YSU, MRF), with variant and whether it is established or the paper's own
+  description (~14 min for the library on chaos). The list: `--draft-list`, once, groups the established names with
+  bge-m3 (cosine distance 0.33) and shared acronyms, has the LLM split each group into entries and check each other
+  name, then near-duplicate entries pair by pair; two names split from one wording of one paper are never merged
+  ('RMSE and bias': it blocked 22 wrong merges in the prototype); entries need two papers; each gets a kind
+  (`methods.KINDS`), and names in more than a quarter of the papers' texts get `search: false`. After that the list is
+  kept by hand and frozen: a name may belong to one entry only (`parse_methods` refuses the file otherwise), and names
+  two papers use that no entry has are listed on the status page. Text search: each searched entry's names (kind words
+  dropped where what is left is still specific; a bare acronym left over, 'TKE' of 'TKE closure', is not searched;
+  word-like acronyms in `STOP`) are matched in the paper's text without references; where the paper's step 3b labels
+  lack a method named at least twice, the LLM reads up to three passages (indexes and tables skipped) and answers
+  proposed, modified, used, evaluated, explained, mentioned, or other meaning; 12 methods per call. A paper is searched
+  again when the list's hash changes, but the LLM is asked again only for entries whose own hash changed; `--recheck`
+  names entries to ask about anew everywhere, after a change of how names are searched (a year in parentheses was
+  once searched as an acronym and found every 1971 citation for Businger-Dyer). Labels are
+  aligned at load time (`library.load_library`), so renaming or merging entries shows without a run; 'mentioned' and
+  'other meaning' are stored, not shown.
+- Step 3d: reads the title, the goal and method summaries and step 3b's method roles under step 3e's names (~1.1k tokens per paper; 7 min
   for the library on GPU 2), and sees the list grouped by domain; it also names a component the list lacks, if the
   work develops one (`missing`; in December 2026 only two, neither worth adding). Like step 3c, any edit to
   `components.yaml` makes every label stale. The bundle carries
@@ -328,7 +364,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   those faded by a search or a legend category; on a phone, Select in the paper's details. Selected papers get an orange outer ring and keep their titles when zoomed in; the "Selected" panel lists
   them (Show zooms to them, Ask opens the assistant, "Add to" files them in Zotero), on the Topics page a bar at the
   bottom; kept per browser. `MapHints.tsx` lists the mouse and keyboard commands at the map's bottom left (folds to a "?"). Clicking a paper opens its details in a pop-up (contribution with quoted
-  evidence and method roles, topic, all summaries, "find similar by <facet>"); clicking a group's name
+  evidence; the methods under their aligned names with roles, those found in the text marked "text" with their passage
+  a click away, and step 3b's wordings behind "As written"; topic, all summaries, "find similar by <facet>"); clicking a group's name
   on the map or in the list opens it. Every control has a (?) explaining it. Also cluster
   shading, "pull groups together" (gravity), a paper-type menu in the top bar (a funnel, with a dot while a type is hidden) that leaves Zotero item
   types out of the clustering, map, search and topic list (books hidden by default, remembered per browser), zoom and pan, paper titles when zoomed in (only
@@ -338,11 +375,12 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   nearest in this facet that are least similar in the other (z-scores; chapters of one book skipped).
   Search (`web/src/components/SearchBox.tsx`, matching in `web/src/lib/search.ts`; the same box in the top bar on the
   map and the Topics page, each with its own query) is Semantic or Keyword. Keyword finds papers with every word of
-  the query in their names: title, authors, venue, the methods step 3b names with their roles (proposed, modified,
-  evaluated, used; 3503 names), the new method, datasets, and vocabulary terms with their aliases (step 2; `aliases`
+  the query in their names: title, authors, venue, the paper's methods with their roles (proposed, modified,
+  evaluated, used, explained) under step 3e's names, the method list's other names, and the paper's wordings
+  (`method_aliases` in `/api/data`), the new method, datasets, and vocabulary terms with their aliases (step 2; `aliases`
   in `/api/data`, ~70 kB); a word matches where a word starts ('les' finds LES, not 'particles'), and an acronym also
   its long form. Papers rank by the field matched (title 5, authors and proposed methods 4, modified 3, evaluated or
-  used methods and datasets 2, terms 1.5, venue 1; the whole phrase in one field adds twice its weight), and each
+  used methods and datasets 2, explained methods and terms 1.5, venue 1; the whole phrase in one field adds twice its weight), and each
   result says where it matched when that is not the title. Intent, component and topic names are not searched: they
   are categories with long generic names ('turbulence' would match the whole turbulence-scheme component), and the
   chips filter by them. Semantic embeds the query with bge-m3 on CPU (~0.1 s) and ranks by cosine similarity, fused
@@ -368,9 +406,10 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   (domains, topics, subtopics, counts of primary subtopics, "Not assigned" for stale assignments;
   on a phone a drawer that stays open while you pick, closed by "Show N papers")
   and the open node's papers (title, byline, venue, goal summary, intent, model component; sort by year or title, or
-  best match while searching; the top bar's search). Chip filters for intent, model component, the most distinctive vocabulary terms and the most named datasets
+  best match while searching; the top bar's search). Chip filters for intent, model component, methods (step 3e's listed names, by count damped by rarity), the most
+  distinctive vocabulary terms and the most named datasets
   (any value within a row, all rows; each chip counts what it would leave; the tree's counts follow them), grouping by
-  component, intent, subtopic or decade, and a table of components × intent whose cells filter to their papers.
+  component, intent, method (a paper under each of its methods, the largest groups first), subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Labels are shaded by kind, not by value, everywhere through one component
   (`web/src/components/Label.tsx`: the filter chips, the paper list's tags, the paper pop-up; the table's headers use
   the same `--k-*` shades): a paper's primary subtopic, its tags, and its components are tags, one label each
@@ -532,9 +571,11 @@ MCP (the app's assistant runs the tools in the UI server, which loads the librar
 default; `.mcp.json` registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
 headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
 `core/.../library.py` (papers.json with current topic names and components), so they show the same topics.
-Tools: `library_overview` (topic tree with counts of primaries and of tags, label counts, model components by domain), `search_papers` (semantic, per facet,
-contribution or all, with acronym expansion and topic/component/contribution/year filters), `similar_papers`, `find_papers` (words in
-titles, authors, new-method and dataset names; label filters), `get_paper` (full record),
+Tools: `library_overview` (topic tree with counts of primaries and of tags, label counts, model components by domain,
+the 60 most common methods), `search_papers` (semantic, per facet, contribution or all, with acronym expansion and
+topic/component/method/contribution/year filters; `method` matches any name the method list has for it),
+`similar_papers`, `find_papers` (words in titles, authors, new-method, method, and dataset names; label filters),
+`get_paper` (full record: aligned methods with role and source, step 3b's as `methods_as_written`),
 `compare_papers` (per-facet cosine with its percentile among all pairs, since raw cosines are hard to
 read) and `get_embeddings` (raw vectors, also of given texts). It loads the bundle at startup and again when a new one
 is published; bge-m3 runs on CPU.

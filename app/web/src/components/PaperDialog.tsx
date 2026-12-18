@@ -1,5 +1,5 @@
 // The details of one paper, in a pop-up over the map.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupLabel } from "../lib/clusterNames";
 import { intentOf, intentText } from "../lib/labels";
@@ -20,6 +20,9 @@ export function PaperDialog() {
   const s = useStore(useShallow(s => ({ D: s.D, L: s.L, id: s.selected, partner: s.partner, open: s.dialog, facet: s.facet,
     hiddenTypes: s.hiddenTypes, picked: s.picked, inbox: s.inbox })));
   const ref = useRef<HTMLDialogElement>(null);
+  const [asWritten, setAsWritten] = useState(false);
+  const [passage, setPassage] = useState<string | null>(null);  // the method whose passage is open
+  useEffect(() => { setAsWritten(false); setPassage(null); }, [s.id]);
 
   // Esc closes the pop-up and nothing behind it. Browsers close a modal dialog on Esc themselves, but not all embedded
   // ones do. An open explanation in it takes the key first (Help.tsx).
@@ -95,10 +98,39 @@ export function PaperDialog() {
               <p>{c.new_method ? <>{c.method_is_main ? T.paper.new_method : T.paper.new_method_besides}<b>{c.new_method}</b></> : T.paper.no_new_method}{" "}
                 <span className="faint">{fmt(T.paper.knowledge, { knowledge: c.knowledge })}</span></p>
               {c.evidence && <blockquote>{c.evidence}</blockquote>}
-              {c.methods.length > 0 && (
+            </section>
+          )}
+
+          {(p.methods.length > 0 || (c?.methods.length ?? 0) > 0) && (
+            <section>
+              <h3>{T.paper.methods} <Help>{rich(T.paper.methods_help)}</Help></h3>
+              {p.methods.length > 0 ? (
                 <ul className="roles">
+                  {p.methods.map(x => (
+                    <li key={x.name}>
+                      <span className={`role ${x.role}`}>{ROLE_NAMES[x.role]}</span>
+                      <span title={[x.kind, x.wordings && fmt(T.paper.wordings_title, { wordings: x.wordings.join("; ") })].filter(Boolean).join("\n")}>
+                        {x.name}</span>
+                      {x.variant && <span className="faint"> · {x.variant}</span>}
+                      {x.source === "text" && (
+                        <button className={`link from-text${passage === x.name ? " on" : ""}`} title={T.paper.from_text_title}
+                          aria-expanded={passage === x.name} onClick={() => setPassage(passage === x.name ? null : x.name)}>
+                          {T.paper.from_text}</button>
+                      )}
+                      {passage === x.name && <blockquote>…{x.passage}…</blockquote>}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {c && c.methods.length > 0 && (p.methods.length === 0 || asWritten) && (
+                <ul className="roles as-written">
                   {c.methods.map((x, j) => <li key={j}><span className={`role ${x.role}`}>{ROLE_NAMES[x.role]}</span>{x.name}</li>)}
                 </ul>
+              )}
+              {c && c.methods.length > 0 && p.methods.length > 0 && (
+                <button className="link faint as-written-toggle" aria-expanded={asWritten} title={T.paper.as_written_title}
+                  onClick={() => setAsWritten(!asWritten)}>
+                  {asWritten ? "▾ " : "▸ "}{fmt(T.paper.as_written, { n: c.methods.length })}</button>
               )}
             </section>
           )}

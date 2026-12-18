@@ -3,10 +3,10 @@
 The topic tree says what a paper studies; this says which part of a model it develops, modifies, evaluates or
 compares, e.g. a turbulence scheme, cloud microphysics or the dynamical core. The two are separate axes: half
 of the NWP model development papers touch two or more components, and turbulence schemes also appear under
-the boundary-layer and turbulence topics. Reads the title, the goal and method summaries and step 3b's method
-roles. The list is grouped by the topic tree's domains (a domain may have none yet), and the LLM sees it grouped; it
-also names a component the list lacks, if the work develops one (`missing`, kept for curating the list). Editing
-components.yaml makes all labels stale, so the next run redoes them.
+the boundary-layer and turbulence topics. Reads the title, the goal and method summaries and the methods with their
+roles (step 3b's, under step 3e's aligned names). The list is grouped by the topic tree's domains (a domain may have
+none yet), and the LLM sees it grouped; it also names a component the list lacks, if the work develops one
+(`missing`, kept for curating the list). Editing components.yaml makes all labels stale, so the next run redoes them.
 """
 
 import argparse
@@ -19,10 +19,16 @@ from pydantic import BaseModel, Field
 from tqdm import tqdm
 
 from libwalk_core.components import COMPONENTS_PATH, components_hash, flat, load_groups
-from libwalk_core.config import COMPONENT_DIR as OUTPUT_DIR, CONTRIBUTION_DIR, SUMMARY_DIR, TEXT_DIR
+from libwalk_core.config import COMPONENT_DIR as OUTPUT_DIR, CONTRIBUTION_DIR, METHOD_DIR, SUMMARY_DIR, TEXT_DIR
 from libwalk_core import llm
+from libwalk_core.methods import align, load_methods
 from .ignored import papers_in
 from .paper_text import guess_title
+
+
+def read_record(paper_id: str) -> dict | None:
+    path = METHOD_DIR / f"{paper_id}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 from .zotero_db import load_metadata
 
 NONE = "None"
@@ -71,7 +77,9 @@ def system_prompt(groups: list[dict], model: type[BaseModel]) -> str:
         + "\n\n" + llm.STYLE)
 
 
-def paper_text(paper_id: str, summary: dict, metadata: dict) -> str:
+def paper_text(paper_id: str, summary: dict, metadata: dict, methods: list[dict] | None) -> str:
+    """The title, goal and method summaries, step 3b's new method, and the paper's methods: aligned (step 3e, those
+    of step 3b's labels; not those found in the text, which are fewer for older papers) or else as step 3b wrote them."""
     title = metadata.get(paper_id, {}).get("title") or guess_title(TEXT_DIR / f"{paper_id}.json")
     text = f"Title: {title}\n\nGoal: {summary.get('goal', '')}\n\nMethod: {summary.get('method', '')}"
     path = CONTRIBUTION_DIR / f"{paper_id}.json"
@@ -79,8 +87,10 @@ def paper_text(paper_id: str, summary: dict, metadata: dict) -> str:
         c = json.loads(path.read_text(encoding="utf-8"))
         if c["new_method"]:
             text += f"\n\nNew method: {c['new_method']}"
-        if c["methods"]:
-            text += "\n\nMethods: " + "; ".join(f"{m['name']} ({ROLES[m['role']]})" for m in c["methods"])
+        named = [{"name": m["name"] + (f" ({m['variant']})" if m["variant"] else ""), "role": m["role"]}
+                 for m in methods or [] if m["source"] == "3b"] or c["methods"]
+        if named:
+            text += "\n\nMethods: " + "; ".join(f"{m['name']} ({ROLES[m['role']]})" for m in named)
     return text
 
 
@@ -92,7 +102,7 @@ def is_current(path: Path, version: str) -> bool:
     return path.exists() and json.loads(path.read_text(encoding="utf-8")).get("version") == version
 
 
-def main(limit: int | None = None) -> None:
+def main(limit: int | None = None, redo: bool = False) -> None:
     groups = load_groups()
     if not groups:
         print(f"No {COMPONENTS_PATH.name}; write one first.")
@@ -101,16 +111,19 @@ def main(limit: int | None = None) -> None:
     version, model = components_hash(components), label_model(components)
     system = system_prompt(groups, model)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    pending = [p for p in papers_in(SUMMARY_DIR) if not is_current(OUTPUT_DIR / p.name, version)]
+    pending = [p for p in papers_in(SUMMARY_DIR) if redo or not is_current(OUTPUT_DIR / p.name, version)]
     pending = pending[:limit]
     if not pending:
         print("All papers are labelled with the current components.")
         return
 
     metadata = load_metadata()
+    methods = load_methods()
     with ThreadPoolExecutor(llm.workers(LLM_CONCURRENCY)) as pool:
         futures = {
-            pool.submit(label_paper, paper_text(p.stem, json.loads(p.read_text(encoding="utf-8")), metadata), system, model): p
+            pool.submit(label_paper, paper_text(p.stem, json.loads(p.read_text(encoding="utf-8")), metadata,
+                                                align(read_record(p.stem), methods) if methods else None),
+                        system, model): p
             for p in pending
         }
         for fut in tqdm(as_completed(futures), total=len(futures), desc="Labelling components", unit="paper"):
@@ -129,4 +142,6 @@ def main(limit: int | None = None) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, help="label at most this many pending papers")
-    main(parser.parse_args().limit)
+    parser.add_argument("--redo", action="store_true", help="label every paper again, also those with current labels")
+    args = parser.parse_args()
+    main(args.limit, args.redo)

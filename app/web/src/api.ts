@@ -3,6 +3,12 @@
 import { T, fmt } from "./text";
 
 export type MethodRole = { name: string; role: "proposed" | "modified" | "evaluated" | "used" };
+// step 3e: a method under the method list's name (listed) or the paper's own; from step 3b's labels (with the paper's
+// wordings) or found in the text (with a passage). Strongest role first.
+export type Method = {
+  name: string; variant: string; role: "proposed" | "modified" | "evaluated" | "used" | "explained"; kind: string;
+  listed: boolean; source: "3b" | "text"; wordings?: string[]; passage?: string;
+};
 export type Contribution = {
   evidence: string; new_method: string; method_is_main: boolean; knowledge: string; methods: MethodRole[];
 };
@@ -15,6 +21,7 @@ export type Paper = {
   title: string; byline: string; authors: string[]; year: number | null; venue: string | null; item_type: string | null;
   zotero_key: string; doi: string | null; facets: Record<string, string>; terms: string[];
   contribution: Contribution | null;  // step 3b
+  methods: Method[];                  // step 3e, aligned to the current method list ([] before it ran)
   topic: Topic | null;                // step 3c, for the current topic tree
   component: Component | null;        // step 3d, for the current component list
   datasets: string[];
@@ -47,6 +54,7 @@ export type Data = {
   offline: boolean;  // added on load: the copy public/sw.js kept, as the server did not answer
   types: ItemType[];  // added on load, most common first
   aliases: Record<string, string[]>;  // vocabulary term -> its other names (step 2), for the keyword search
+  method_aliases: Record<string, string[]>;  // a listed method -> the method list's other names for it
   acronyms: Record<string, string>;   // short form -> long form, as the summaries write them
   acronymsLower: Map<string, string>; // added on load: the same in lower case
 };
@@ -61,6 +69,7 @@ function groupTypes(D: Data) {
   for (const p of Object.values(D.papers)) {
     const t = p.item_type ?? "other";
     p.type_group = raw.get(t)! >= RARE_TYPE ? t : "other";
+    p.methods ??= [];  // a library kept offline from before step 3e
     count.set(p.type_group, (count.get(p.type_group) ?? 0) + 1);
   }
   D.types = [...count].sort((a, b) => (a[0] === "other" ? 1 : b[0] === "other" ? -1 : b[1] - a[1]))
@@ -160,6 +169,7 @@ export type LibraryStatus = {
   no_pdf: (StatusItem & { other: string[] })[];
   no_pdf_expected: string[];
   orphans: { id: string; file: string; why: string }[];
+  unlisted_methods?: { name: string; papers: string[] }[];  // step 3e: names in 2+ papers the method list lacks
   duplicates: { ids: string[]; why: string[] }[];
 };
 export const libraryStatus = (fresh = false) => getJson<LibraryStatus>(`/api/status${fresh ? "?fresh=1" : ""}`);
