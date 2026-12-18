@@ -496,7 +496,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   more tools on OpenAlex. `related_literature` follows citations from up to 40 papers: the works they cite, or the works
   that cite at least two of them, ranked by how many of the papers they are linked to; `search_literature` searches
   titles and abstracts; `suggest_papers` shows the works an answer recommends as a list in the chat (DOI links, the
-  counts, "Copy DOIs" for Zotero's "Add Item(s) by Identifier"). The counting, and leaving out what the library has
+  counts, "Copy DOIs" for Zotero's "Add Item(s) by Identifier"; the exchange's last reply copies as Markdown with
+  its lists below the text). The counting, and leaving out what the library has
   (DOI, or the same title: a preprint and its article differ in DOI; Zotero items without a PDF and hidden books
   count as owned), happen in code, and the list is built from OpenAlex's records, so the LLM can neither invent a paper
   nor a count; it picks ids and writes the reasons. Papers are found in OpenAlex by DOI, else by title and year (at most

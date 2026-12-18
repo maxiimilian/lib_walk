@@ -143,10 +143,25 @@ async function copyText(text: string) {
   }
 }
 
-function CopyButton({ text }: { text: string }) {
+/** A list of suggested works as Markdown, with what the list on screen says about each. */
+function worksMarkdown({ title, works }: { title: string; works: Work[] }) {
+  const W = T.assistant.works;
+  const lines = works.map((w, i) => {
+    const meta = [w.authors, w.year, w.venue].filter(Boolean).join(" · ");
+    const links = [w.links.cited && fmt(W.cited, { links: w.links.cited }), w.links.citing && fmt(W.citing, { links: w.links.citing }),
+      `${w.citations.toLocaleString("en")} ${pick(w.citations, W.citations)}`].filter(Boolean).join(" · ");
+    return [`${i + 1}. [${w.title.replace(/[[\]]/g, "\\$&")}](${w.url})${meta ? ` — ${meta}` : ""}`, w.reason && `   ${w.reason}`, `   ${links}`]
+      .filter(Boolean).join("\n\n");
+  });
+  return `### ${title || W.title}\n\n${lines.join("\n\n")}`;
+}
+
+/** Copies a reply as Markdown, followed by the lists of suggested works its exchange showed. */
+function CopyButton({ text, works = [] }: { text: string; works?: Extract<Item, { kind: "works" }>[] }) {
   const { copy, done, said } = useCopy();
   // paper:ID links mean nothing outside this page; point them at the paper's URL here
-  const md = () => text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}${paperPath(id)})`);
+  const md = () => [text.replace(/\]\(paper:([^)\s]+)\)/g, (_, id) => `](${location.origin}${paperPath(id)})`), ...works.map(worksMarkdown)]
+    .filter(Boolean).join("\n\n");
   return (
     <button className="copy" onClick={() => copy(md())} title={T.assistant.copy_title} aria-label={T.assistant.copy}>
       {done ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
@@ -154,6 +169,18 @@ function CopyButton({ text }: { text: string }) {
       {said(T.assistant.copy)}
     </button>
   );
+}
+
+/** The lists of suggested works of the exchange that the reply at `i` ends: all of them go with its last reply, none
+ *  with an earlier one, wherever they stand among its replies. */
+function exchangeWorks(items: Item[], i: number) {
+  const isEnd = (it: Item) => it.kind === "user";
+  for (let j = i + 1; j < items.length && !isEnd(items[j]); j++) if (items[j].kind === "assistant") return [];
+  let start = i;
+  while (start > 0 && !isEnd(items[start - 1])) start--;
+  let end = i + 1;
+  while (end < items.length && !isEnd(items[end])) end++;
+  return items.slice(start, end).filter((it): it is Extract<Item, { kind: "works" }> => it.kind === "works");
 }
 
 function usageText(u: Usage) {
@@ -237,7 +264,7 @@ function Chat() {
             <div key={i} className="reply">
               <div className="msg bot"><Markdown remarkPlugins={[remarkGfm]} components={MD} urlTransform={urlTransform}>{it.text}</Markdown></div>
               {!(s.busy && i === s.items.length - 1) && <div className="reply-foot">
-                <CopyButton text={it.text} />
+                <CopyButton text={it.text} works={exchangeWorks(s.items, i)} />
                 {it.usage && <span className="usage">{usageText(it.usage)}</span>}
               </div>}
             </div>
