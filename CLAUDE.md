@@ -412,7 +412,8 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
   best match while searching; the top bar's search). Chip filters for intent, model component, methods (step 3e's listed names, by count damped by rarity), the most
   distinctive vocabulary terms and the most named datasets
   (any value within a row, all rows; each chip counts what it would leave; the tree's counts follow them), grouping by
-  component, intent, method (a paper under each of its methods, the largest groups first), subtopic or decade, and a table of components × intent whose cells filter to their papers.
+  component, intent, method (a paper under each of its methods, the largest groups first; a method the list is grouped or filtered by
+  shows on each row with its variant, 'MYNN · level 2.5'), subtopic or decade, and a table of components × intent whose cells filter to their papers.
   Labels are shaded by kind, not by value, everywhere through one component
   (`web/src/components/Label.tsx`: the filter chips, the paper list's tags, the paper pop-up; the table's headers use
   the same `--k-*` shades): a paper's primary subtopic, its tags, and its components are tags, one label each

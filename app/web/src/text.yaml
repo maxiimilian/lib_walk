@@ -162,6 +162,7 @@ topics:
   component_tag: Model component
   component_about: "Component: {about}"
   intent_tag: Intent
+  method_tag: "Method: {role}"
   sorts: {relevance: Best match, new: Newest, old: Oldest, title: Title}
   groups: {none: No grouping, component: Component, intent: Intent, method: Method, subtopic: Subtopic, decade: Decade}
   no_method: No listed method

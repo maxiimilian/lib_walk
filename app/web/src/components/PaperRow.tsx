@@ -16,10 +16,11 @@ type Props = {
   on: boolean; picked: boolean;
   hit?: Hit;           // what the search found
   project?: string; bookmark?: string; inbox?: string;  // names of the highlighted lists and the inbox it is in
+  methods?: string;    // the methods the list is grouped or filtered by, joined by "\n": shown with variant and role
 };
 
 /** Kept as it is while its own properties stay the same: the list can hold the whole library. */
-export const PaperRow = memo(function PaperRow({ id, p, L, tree, inNode, hideMain, on, picked, hit, project, bookmark, inbox }: Props) {
+export const PaperRow = memo(function PaperRow({ id, p, L, tree, inNode, hideMain, on, picked, hit, project, bookmark, inbox, methods }: Props) {
   const intent = intentOf(L, p), about = p.component?.about;
   const meta = [p.byline, p.venue].filter(Boolean).join(" · ");
   return (
@@ -41,6 +42,9 @@ export const PaperRow = memo(function PaperRow({ id, p, L, tree, inNode, hideMai
           {inbox && <Label kind="new" title={fmt(T.new.title, { name: inbox })}>{T.new.tag}</Label>}
           {project && <Label kind="project">{project}</Label>}
           {bookmark && <Label kind="bookmark">{bookmark}</Label>}
+          {methods && p.methods.filter(m => methods.split("\n").includes(m.name)).map(m =>
+            <Label key={m.name} kind="method" title={fmt(T.topics.method_tag, { role: T.paper.roles[m.role] })}>
+              {m.name}{m.variant && ` · ${m.variant}`}</Label>)}
           {intent && <Label kind="intent" title={T.topics.intent_tag}>{intentText(intent, p)}</Label>}
           {componentsOf(p).map(x => <Label key={x} kind="comp" title={about ? fmt(T.topics.component_about, { about }) : T.topics.component_tag}>{x}</Label>)}
           {p.topic && [...(hideMain ? [] : [p.topic.subtopic]), ...p.topic.tags].filter(x => x !== inNode).map(x =>

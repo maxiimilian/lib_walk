@@ -96,10 +96,13 @@ export function TopicsView() {
   const inNode = s.sel[0] === UNASSIGNED ? undefined : s.sel.join(SEP) || undefined;
   const hiddenNames = hiddenTypeNames();
   const chipped = base.length - main.length;
-  const row = (hideMain: boolean) => ([id, p]: Entry) =>
+  // a method the list is grouped or filtered by shows on each row with its variant ('Mellor-Yamada · level 2.5')
+  const shownMethods = (section: string) => [...(s.group === "method" ? [section] : []), ...(s.f.method ?? [])].join("\n") || undefined;
+  const row = (hideMain: boolean, methods?: string) => ([id, p]: Entry) =>
     <PaperRow key={id} id={id} p={p} L={s.L} tree={s.D.topic_tree} inNode={inNode} hideMain={hideMain} on={id === s.selected} picked={picked.has(id)}
       hit={hitOf?.get(id)?.h} inbox={s.inbox.ids.has(id) ? s.inbox.name : undefined}
-      project={s.project?.ids?.has(id) ? s.project.name : undefined} bookmark={s.bookmark?.ids?.has(id) ? s.bookmark.name : undefined} />;
+      project={s.project?.ids?.has(id) ? s.project.name : undefined} bookmark={s.bookmark?.ids?.has(id) ? s.bookmark.name : undefined}
+      methods={methods} />;
 
   return (
     <main className={`topics-page${side ? " side-open" : ""}`}>
@@ -170,7 +173,7 @@ export function TopicsView() {
         {sections.map(([name, entries]) => (
           <section key={name || "all"}>
             {name && <h3 className="list-sub">{name} <span className="faint">· {entries.length}</span></h3>}
-            <ul className="papers">{entries.map(row(s.group === "subtopic"))}</ul>
+            <ul className="papers">{entries.map(row(s.group === "subtopic", shownMethods(name)))}</ul>
           </section>
         ))}
         {also.length > 0 && (
@@ -178,7 +181,7 @@ export function TopicsView() {
             <h3 className="list-sub">
               {T.topics.tagged_here} <span className="faint">· {T.topics.tagged_here_note}</span>
             </h3>
-            <ul className="papers">{also.map(row(false))}</ul>
+            <ul className="papers">{also.map(row(false, shownMethods("")))}</ul>
           </>
         )}
         <PickedBar />
