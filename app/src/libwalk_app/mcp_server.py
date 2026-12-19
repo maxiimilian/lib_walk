@@ -8,6 +8,7 @@ component list or renames.json, is picked up within seconds (watch()); the UI se
   uv run libwalk-mcp                               # stdio (in app/), e.g. for Claude Code:
   claude mcp add libwalk -- uv run --project /path/to/lib_walk/app libwalk-mcp
   uv run libwalk-mcp --http                        # streamable HTTP on [mcp] host:port/mcp of the config
+  uv run libwalk-server                            # the same over HTTP, inside the UI's server (one model in memory)
 """
 
 import argparse
@@ -471,9 +472,20 @@ def get_embeddings(facet: Facet, paper_ids: list[str] | None = None, texts: list
     }
 
 
+def serve_http(host: str = cfg.mcp.host, port: int = cfg.mcp.port) -> None:
+    """Streamable HTTP on host:port/mcp (uvicorn; blocks). The UI server runs it in a thread of its own process, so
+    the two share the library and the encoder; uvicorn leaves the signals to the main thread there."""
+    # Host headers this server answers to; others are refused (DNS rebinding protection). Behind Docker or a
+    # proxy, clients use another name and port than the bound ones: list the name in mcp.allowed_hosts.
+    names = [host, "localhost", "127.0.0.1", *cfg.mcp.allowed_hosts]
+    security = TransportSecuritySettings(allowed_hosts=[h for n in names for h in (n, f"{n}:*")])
+    mcp.run("streamable-http", host=host, port=port, transport_security=security)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--http", action="store_true", help="serve streamable HTTP instead of stdio")
+    parser.add_argument("--http", action="store_true",
+                        help="serve streamable HTTP instead of stdio (libwalk-server does this too, sharing its model)")
     parser.add_argument("--host", default=cfg.mcp.host)
     parser.add_argument("--port", type=int, default=cfg.mcp.port)
     args = parser.parse_args()
@@ -481,11 +493,7 @@ def main() -> None:
     Thread(target=load_encoder, daemon=True).start()
     Thread(target=watch, daemon=True).start()
     if args.http:
-        # Host headers this server answers to; others are refused (DNS rebinding protection). Behind Docker or a
-        # proxy, clients use another name and port than the bound ones: list the name in mcp.allowed_hosts.
-        names = [args.host, "localhost", "127.0.0.1", *cfg.mcp.allowed_hosts]
-        security = TransportSecuritySettings(allowed_hosts=[h for n in names for h in (n, f"{n}:*")])
-        mcp.run("streamable-http", host=args.host, port=args.port, transport_security=security)
+        serve_http(args.host, args.port)
     else:
         mcp.run()
 

@@ -104,7 +104,7 @@ only, one facet at a time, tuned by hand in an interactive UI.
   desktop, and is the fallback while there is no copy. The PDFs do not come through the API (WebDAV files cannot be
   downloaded through it): `paths.pdfs` is a pathlib glob for them, `data/local/webdav/*.zip` for a copy of the WebDAV
   storage or `~/Zotero/storage/*/*.pdf` for a local Zotero's live files (uncompressed, one folder per attachment).
-- Layout (December 2026): three uv projects. `app/` (the UI server, the MCP server, the web UI) runs on the user's laptop
+- Layout (December 2026): three uv projects. `app/` (the UI server with the MCP server, the web UI) runs on the user's laptop
   (a Mac) for now; later again on the user's VPS, in Docker behind the user's own reverse proxy, with the MCP server on
   the Tailscale address only (the VPS was too full in December 2026). `pipeline/` (steps 0-6, the `lw` command) runs on
   demand on the laptop (a few new papers: docling in-process, Qwen through OpenRouter) or the GPU workstation. `core/` holds what both import
@@ -572,8 +572,16 @@ state, what machines share), `bundle/` (what the app reads), `app/` (what the ap
 
 `app/src/libwalk_app/mcp_server.py` (`libwalk-mcp`) serves the same data read-only to LLM clients outside the app over
 MCP (the app's assistant runs the tools in the UI server, which loads the library through this module; stdio by
-default; `.mcp.json` registers it for Claude Code in this repo; `--http` serves streamable HTTP on `[mcp]` host:port/mcp, answering Host
-headers of its own address, localhost and `mcp.allowed_hosts`, any port). Both servers read the library through
+default; `.mcp.json` registers it for Claude Code in this repo; streamable HTTP on `[mcp]` host:port/mcp, answering Host
+headers of its own address, localhost and `mcp.allowed_hosts`, any port, from `libwalk-server`'s process, or alone with
+`--http`).
+
+The app's server (`app/.../serve.py`, `libwalk-server`, December 2026) runs `server.py` under gunicorn rather than
+Flask's development server: one worker process (each would load its own bge-m3 and library) with `server.threads`
+threads (gthread, whose worker keeps reporting alive while the assistant's answers stream; checked that chunks arrive
+as written), and the MCP server's uvicorn in a thread of that worker, so the two share one model: 2.2 GB for both
+where each had loaded its own. The master imports only the config (36 MB); the app loads in the worker after the fork.
+gunicorn 27's control socket (`~/.gunicorn`) is turned off. Both servers read the library through
 `core/.../library.py` (papers.json with current topic names and components), so they show the same topics.
 Tools: `library_overview` (topic tree with counts of primaries and of tags, label counts, model components by domain,
 the 60 most common methods), `search_papers` (semantic, per facet, contribution or all, with acronym expansion and
@@ -592,7 +600,7 @@ item is missing from the database, or there is no database, step 4 takes the tit
 Code: `core/src/libwalk_core/` (`config.py`: settings and every path; `bundle.py`; `library.py`: facets, facet texts,
 labels under current names; `topic_tree.py`, `components.py`, `yaml_io.py`, `llm.py`, `tokens.py`: the LLM's
 tokenizer; `zotero_api.py`), `pipeline/src/libwalk_pipeline/` (the steps, `cli.py`: `lw`, `bundles.py`: the bundle and this machine's bundles, `sync.py`: pull and push,
-`paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`server.py`,
+`paper_text.py`, `vocabulary.py`, `zotero_db.py`, `status.py`) and `app/src/libwalk_app/` (`serve.py`: gunicorn, `server.py`,
 `mcp_server.py`, `chat.py`, `literature.py`, `zotero_live.py`: reading Zotero collections live, for `inbox.py` and `paper_lists.py`, `cluster_labels.py`,
 `acronyms.py`, `status.py`: duplicates). Steps do not import each other, and the app imports nothing of the pipeline. Each project has a short README.md (what it is, how to run it;
 the root README.md sets up the machines) and its own `tests/` for the pure logic: `uv run
@@ -638,8 +646,9 @@ collection names, include_secondary, projects_root, bookmarks_root, inbox_collec
 variables. `uv run --project core python -m libwalk_core.config` prints the merged settings.
 
 Docker, for the app on the server (`app/compose.yml`, `app/Dockerfile`, built from the repository's root): one image
-(1.3 GB, torch from the CPU index through app/uv.lock) for `ui` and `mcp`, published on `UI_BIND` and `MCP_BIND` from
-the root `.env`. The checkout's `data/` (with `data/curated/`) and `config/` are mounted (the Hugging Face cache is a Docker volume, `hf`), so the containers
+(1.3 GB, torch from the CPU index through app/uv.lock) and one container, `app`, whose two ports are published on
+`UI_BIND` and `MCP_BIND` from the root `.env` (two containers, `ui` and `mcp`, until December 2026: each loaded bge-m3,
+~2.3 GB apiece). The checkout's `data/` (with `data/curated/`) and `config/` are mounted (the Hugging Face cache is a Docker volume, `hf`), so the containers
 see a pushed bundle and an edited list at once; containers run as `HOST_UID:HOST_GID` (UID itself is read-only in
 bash and zsh). The pipeline has no container any more (it ran in one, with a vLLM service, until December 2026): it
 runs on machines with uv.
@@ -663,9 +672,9 @@ uv run lw bundle                                                  # the bundle f
 # in app/
 ./run.sh                                                          # builds the UI, starts both servers below
 (cd web && npm install && npm run build)                          # UI, after every change in web/
-uv run libwalk-server                                             # UI on [server] host:port
+uv run libwalk-server                                             # UI on [server] host:port, MCP on [mcp] host:port/mcp
 ./run_dev.sh                                                      # UI with live reload on :5173, API from :8050 (no MCP server)
-uv run libwalk-mcp --http                                         # MCP for other LLMs on [mcp] host:port/mcp
+uv run libwalk-mcp --http                                         # the MCP server alone (its own copy of the model)
 docker compose --env-file .env -f app/compose.yml up -d --build   # on the server, from the checkout (README.md)
 # in each of core/, pipeline/, app/
 uv run --with pytest pytest -q tests

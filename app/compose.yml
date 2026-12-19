@@ -1,4 +1,5 @@
-# The app on the server: the UI (for a reverse proxy in front of it) and the MCP server (on the Tailscale address only).
+# The app on the server: the UI (for a reverse proxy in front of it) and the MCP server (on the Tailscale address only),
+# both from one process (libwalk-server under gunicorn), so the embedding model is in memory once.
 # From the repository's checkout on the server, with settings in .env at its root (gitignored):
 #
 #   UI_BIND=127.0.0.1                   # the address the reverse proxy reaches the UI on (port UI_PORT, 8050)
@@ -6,39 +7,33 @@
 #   OPENROUTER_API_KEY=...  ZOTERO_API_KEY=...  OPENALEX_API_KEY=...  CLUSTER_UI_PASSWORD=...   # each optional
 #   ZC_CONFIG=local                     # with a config/local.yaml that `extends: vps`, for your own settings
 #
-#   docker compose --env-file .env -f app/compose.yml up -d --build
+#   docker compose --env-file .env -f app/compose.yml up -d --build --remove-orphans   # (removes the former ui and mcp)
 #
-# The containers always get that .env (env_file below); --env-file is for the variables this file itself uses
+# The container always gets that .env (env_file below); --env-file is for the variables this file itself uses
 # (UI_BIND, MCP_BIND, the ports, HOST_UID, HOST_GID), which otherwise take their defaults.
 #
 # The checkout's data/ (the hand-kept lists in data/curated/, edited here and committed; the bundles `lw push` sends;
-# the app's state) is mounted, so the containers see a new bundle as soon as it is
+# the app's state) is mounted, so the container sees a new bundle as soon as it is
 # published. So is config/, for a config/local.yaml of this server.
 
 name: libwalk
 
-x-app: &app
-  build: { context: .., dockerfile: app/Dockerfile }
-  image: libwalk-app
-  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-  env_file:                           # keys, the password, ZC_CONFIG (the image's default: vps)
-    - { path: ../.env, required: false }
-  volumes:
-    - ../data:/src/data
-    - ../config:/src/config:ro
-    - hf:/hf                          # the embedding model, downloaded at the first start
-  restart: unless-stopped
-
 services:
-  ui:
-    <<: *app
-    command: ["libwalk-server"]
-    ports: ["${UI_BIND:-127.0.0.1}:${UI_PORT:-8050}:8050"]
-
-  mcp:
-    <<: *app
-    command: ["libwalk-mcp", "--http"]
-    ports: ["${MCP_BIND:-127.0.0.1}:${MCP_PORT:-8060}:8060"]
+  app:
+    build: { context: .., dockerfile: app/Dockerfile }
+    image: libwalk-app
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    env_file:                         # keys, the password, ZC_CONFIG (the image's default: vps)
+      - { path: ../.env, required: false }
+    volumes:
+      - ../data:/src/data
+      - ../config:/src/config:ro
+      - hf:/hf                        # the embedding model, downloaded at the first start
+    command: ["libwalk-server"]       # the UI on 8050, the MCP server on 8060
+    ports:
+      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8050}:8050"
+      - "${MCP_BIND:-127.0.0.1}:${MCP_PORT:-8060}:8060"
+    restart: unless-stopped
 
 volumes:
   hf:

@@ -3,22 +3,23 @@
 The web app and the MCP server. Both read the bundle the pipeline builds (`data/bundle`) and the hand-kept lists
 (`data/curated/`), and reload within seconds when either changes. No GPU needed; torch comes in its CPU build.
 
-- `libwalk-server` (`server.py`): the UI and its API on `server.host:port` (8050). Map of each facet's clusters, topic
+- `libwalk-server` (`serve.py`, `server.py`): the UI and its API on `server.host:port` (8050), under gunicorn (one
+  worker process with `server.threads` threads), and the MCP server over HTTP on `mcp.host:port` (8060) from the same
+  process, so the embedding model (bge-m3, ~2.3 GB) is in memory once; `--no-mcp` leaves the MCP server out. Map of each facet's clusters, topic
   tree with filters, status page, and an assistant (`chat.py`) that uses the MCP tools with the LLM picked in its
   panel (any under `llms` in the config). Writes only to `data/app/` (saved clusters, cached group names) and, when
   asked, to `data/curated/not_duplicates.yaml` and Zotero collections.
 - `libwalk-mcp` (`mcp_server.py`): the library's search tools for other LLM clients, over stdio (`.mcp.json` registers
-  it for Claude Code) or `--http` on `mcp.host:port` (8060).
+  it for Claude Code), or alone with `--http` on `mcp.host:port` (8060), loading a model of its own.
 - `web/`: the UI, React + TypeScript + Vite; build it after every change.
 
 ```bash
-./run.sh                                       # all of it: sync, build the UI, start both servers (Ctrl+C stops them)
+./run.sh                                       # all of it: sync, build the UI, start the server (Ctrl+C stops it)
 
 # or one by one
 uv sync
 (cd web && npm ci && npm run build)            # the UI into web/dist
-uv run libwalk-server
-uv run libwalk-mcp --http
+uv run libwalk-server                          # the UI and the MCP server over HTTP
 ./run_dev.sh                                   # the UI with live reload on :5173, with its API server on :8050
 ```
 
@@ -32,8 +33,8 @@ Installing from another machine needs https (e.g. the reverse proxy).
 
 ## On a server, in Docker
 
-`compose.yml` and `Dockerfile` (built from the repository's root; the image builds the UI itself) run both servers
-with the `vps` profile. The checkout's `data/` and `config/` are mounted, so a bundle `lw push` sends shows at once.
+`compose.yml` and `Dockerfile` (built from the repository's root; the image builds the UI itself) run the server
+(the UI and the MCP server, one container) with the `vps` profile. The checkout's `data/` and `config/` are mounted, so a bundle `lw push` sends shows at once.
 Settings in `.env` at the repository's root (not committed):
 
 ```bash
@@ -48,7 +49,7 @@ ZC_CONFIG=local                   # optional: a config/local.yaml with `extends:
 ```
 
 ```bash
-docker compose --env-file .env -f app/compose.yml up -d --build
+docker compose --env-file .env -f app/compose.yml up -d --build --remove-orphans
 ```
 
 ## Tests

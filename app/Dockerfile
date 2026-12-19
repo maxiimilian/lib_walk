@@ -1,4 +1,4 @@
-# The app: the UI server and the MCP server, on the CPU (torch's CPU build, from app/uv.lock). Built from the
+# The app: the UI server (gunicorn) with the MCP server in the same process, on the CPU (torch's CPU build, from app/uv.lock). Built from the
 # repository's root, as it needs core/ and config/:  docker compose -f app/compose.yml build
 FROM node:24-bookworm-slim AS web
 WORKDIR /web

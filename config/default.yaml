@@ -80,12 +80,14 @@ server:
   # libwalk-server, the app's UI
   host: 127.0.0.1
   port: 8050
+  threads: 16                       # requests served at once (gunicorn's threads; the assistant's answers stream)
   # Ask for a password (HTTP basic auth) when the environment variable this names is set, e.g. on a public server.
   user: zotero
   password_env: CLUSTER_UI_PASSWORD
 
 mcp:
-  # libwalk-mcp --http, for LLM clients outside the app (the app's assistant runs the tools in its own server)
+  # The MCP server over HTTP, for LLM clients outside the app: libwalk-server serves it from its own process
+  # (sharing the model), or libwalk-mcp --http alone. The app's assistant runs the tools in the UI's server either way.
   host: 127.0.0.1
   port: 8060
   allowed_hosts: []                 # other names clients reach it by (Host header), e.g. ["myserver.example"]

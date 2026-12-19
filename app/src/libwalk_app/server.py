@@ -8,7 +8,9 @@ level by level (by topic and contribution labels, another facet's clusters, then
 It reads the bundle the pipeline published and the hand-kept lists in data/curated/ (the topic tree is edited by hand
 there); a new bundle or an edit is picked up within seconds (mcp_server.watch), and the next page load shows it.
 Run it (`uv run libwalk-server` in app/), then open http://localhost:8050 (host and port: [server] in the config; from
-another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address).
+another machine ssh -L 8050:localhost:8050 <host>, or a profile with the Tailscale address). serve.py runs it under
+gunicorn, one worker process with threads, and start() serves the MCP server over HTTP from the same process ([mcp]
+host:port), so both share one copy of the embedding model.
 
 Semantic search compares a query's bge-m3 embedding with each paper's embedding of the facet
 on screen. It runs on CPU (~0.1 s per query), so the UI needs no GPU. Acronyms in the query can be
@@ -27,6 +29,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 from threading import Lock, Thread
 
 # config first: it picks the GPUs before torch is imported
@@ -447,15 +450,17 @@ def check_password():
     return Response("Password required", 401, {"WWW-Authenticate": 'Basic realm="LibWalk"'})
 
 
-def main() -> None:
+def start(serve_mcp: bool) -> Flask:
+    """Load the library and the encoder, start watching for changes and (serve_mcp) the MCP server over HTTP on
+    [mcp] host:port, in this process, so the two servers share one copy of bge-m3 (~2.3 GB) and of the library."""
     Thread(target=mcp_server.load_encoder, daemon=True).start()
     mcp_server.load()
     Thread(target=mcp_server.watch, daemon=True).start()
     sync()
     lock = " (password required)" if secret(cfg.server.password_env) else ""
-    print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{cfg.server.host}:{cfg.server.port}{lock}")
-    app.run(host=cfg.server.host, port=cfg.server.port, threaded=True)
-
-
-if __name__ == "__main__":
-    main()
+    print(f"Serving {len(payload_gz) / 1e6:.1f} MB of clustering data on http://{cfg.server.host}:{cfg.server.port}{lock}",
+          file=sys.stderr, flush=True)
+    if serve_mcp:
+        Thread(target=mcp_server.serve_http, daemon=True, name="mcp").start()
+        print(f"MCP server on http://{cfg.mcp.host}:{cfg.mcp.port}/mcp", file=sys.stderr, flush=True)
+    return app
