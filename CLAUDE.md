@@ -724,6 +724,9 @@ each GPU's memory, so they cannot run at the same time.
 - The official vLLM Docker image is built for CUDA 13 (driver >= 580), so on this workstation (driver 550) vLLM runs
   from `pipeline/vllm_server/` on the host.
 - The MCP server over stdio must print nothing to stdout (it is the protocol): its messages go to stderr.
+- bge-m3's repository has only `pytorch_model.bin`; after loading it, transformers also downloaded the Hub's safetensors
+  conversion (`refs/pr/130`, another 2.27 GB per cache) without ever loading it. `config.py` sets
+  `DISABLE_SAFETENSORS_CONVERSION=1` (December 2026); caches from before still hold that copy.
 - Throughput on GPU 2 alone: step 3 ~5.5 h for the library (bound by long prompts), step 2 ~1.5 h
   (extraction ~1 h, merging and alias check the rest).
 

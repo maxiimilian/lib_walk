@@ -130,6 +130,10 @@ _gpus = getattr(cfg.devices, "cuda_visible_devices", None)  # not set: leave it 
 if _gpus is not None and "CUDA_VISIBLE_DEVICES" not in os.environ:
     os.environ["CUDA_VISIBLE_DEVICES"] = str(_gpus)
 
+# bge-m3's repository has only pytorch_model.bin, which transformers loads; it then also downloads the Hub's
+# safetensors conversion (refs/pr/130, another 2.27 GB) "for next time", but goes on loading the .bin. Not that.
+os.environ.setdefault("DISABLE_SAFETENSORS_CONVERSION", "1")
+
 # ---------- where everything is ----------
 # data/ holds everything that is not code:
 #   curated/  the hand-kept lists, in git (always in the checkout, whatever paths.data_dir says)
